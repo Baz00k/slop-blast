@@ -12,3 +12,6 @@ test-results
 docs
 README.md
 .DS_Store
+scripts
+e2e
+compose*.yaml

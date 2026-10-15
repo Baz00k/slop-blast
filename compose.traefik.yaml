@@ -1,0 +1,17 @@
+# Connect to your EXISTING Traefik; this does not install a proxy or manage TLS.
+services:
+  slop-blast:
+    networks:
+      - traefik
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:-traefik}
+      traefik.http.routers.slop-blast.rule: Host(`${SLOP_BLAST_DOMAIN:?Set SLOP_BLAST_DOMAIN to your HTTPS hostname}`)
+      traefik.http.routers.slop-blast.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.slop-blast.tls: "true"
+      traefik.http.routers.slop-blast.service: slop-blast
+      traefik.http.services.slop-blast.loadbalancer.server.port: "8080"
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}

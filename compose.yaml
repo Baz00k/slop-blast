@@ -1,9 +1,6 @@
 services:
   slop-blast:
-    image: slop-blast:local
-    build: .
-    ports:
-      - "127.0.0.1:8080:8080"
+    image: ${SLOP_BLAST_IMAGE:-ghcr.io/baz00k/slop-blast:v1.1.0}
     restart: unless-stopped
     read_only: true
     tmpfs:

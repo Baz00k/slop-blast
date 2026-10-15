@@ -1,0 +1,9 @@
+services:
+  slop-blast:
+    image: slop-blast:local
+    pull_policy: build
+    build:
+      context: .
+      args:
+        VERSION: ${SLOP_BLAST_VERSION:-1.1.0}
+        REVISION: ${SLOP_BLAST_REVISION:-unknown}

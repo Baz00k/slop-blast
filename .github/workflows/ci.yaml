@@ -12,91 +12,122 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node 24
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0, Node 24
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
+      - name: Enforce release version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/check-release.mjs "$RELEASE_TAG"
       - run: npm ci
       - run: npm run format:check
       - run: npm test
       - run: npm run build
       - name: Install Chromium
-        if: hashFiles('playwright.config.*') != ''
         run: npx --no-install playwright install --with-deps chromium
-      - name: Browser tests
-        if: hashFiles('playwright.config.*') != ''
+      - name: All Playwright projects
         run: npm run test:e2e
       - name: Browser test report
-        if: failure() && hashFiles('playwright-report/**') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
         with:
           name: playwright-report
           path: playwright-report/
+          if-no-files-found: ignore
           retention-days: 7
       - name: Build container
-        run: docker build --tag slop-blast:ci .
-      - name: Smoke test hardened container
-        shell: bash
+        env:
+          REVISION: ${{ github.sha }}
+        run: docker build --build-arg VERSION="$(node -p "require('./package.json').version")" --build-arg REVISION="$REVISION" --tag slop-blast:ci .
+      - name: Smoke test hardened container and restart
+        run: bash scripts/smoke-container.sh slop-blast:ci
+      - name: Validate Compose examples
         run: |
-          set -euo pipefail
-          docker run --detach --name slop-blast-ci --read-only --tmpfs /tmp:rw,size=32m,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true --publish 127.0.0.1:8080:8080 slop-blast:ci
-          trap 'docker logs slop-blast-ci; docker rm --force slop-blast-ci' EXIT
-          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
-          curl --fail --silent --head http://127.0.0.1:8080/ | grep -qi 'cache-control: no-store'
-          curl --fail --silent http://127.0.0.1:8080/a/shared/challenge > /dev/null
-          curl --fail --silent http://127.0.0.1:8080/icon-192.png > /dev/null
-          curl --fail --silent --head http://127.0.0.1:8080/sw.js | grep -qi 'cache-control: no-store'
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml config --quiet
+          SLOP_BLAST_DOMAIN=play.example.com docker compose -f compose.yaml -f compose.traefik.yaml config --quiet
 
   publish:
     needs: check
-    # Never publish PR code, public-repository builds, or arbitrary dispatch refs.
-    if: >-
-      github.event_name == 'push' && github.event.repository.private == true &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    # Releases only: no moving main/latest tags and no publishing from PRs/dispatch.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    concurrency:
+      group: ghcr-release-${{ github.repository }}
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Lowercase image name
-        id: image
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Validate version and image name
+        id: release
         env:
+          RELEASE_TAG: ${{ github.ref_name }}
           REPOSITORY: ${{ github.repository }}
-        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        run: |
+          node scripts/check-release.mjs "$RELEASE_TAG"
+          echo "image=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0, Node 24
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1, Node 24
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0, Node 24
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+      - name: Refuse to overwrite published tags
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.release.outputs.image }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          REVISION: ${{ github.sha }}
+        run: bash scripts/check-image-tags.sh "$IMAGE" "$RELEASE_TAG" "sha-$REVISION"
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0, Node 24
         id: meta
         with:
-          images: ${{ steps.image.outputs.name }}
+          images: ${{ steps.release.outputs.image }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=ref,event=branch
-            type=ref,event=tag
-            type=sha
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+            type=raw,value=${{ github.ref_name }}
+            type=sha,format=long
+          labels: |
+            org.opencontainers.image.version=${{ steps.release.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0, Node 24
+        id: build
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.release.outputs.version }}
+            REVISION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Record immutable digest
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "Published \`$IMAGE@$DIGEST\` (amd64 + arm64)." >> "$GITHUB_STEP_SUMMARY"
