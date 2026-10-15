@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, ChevronRight, CircleHelp, Crown, Flame, Grid2X2, Heart, Maximize, Moon, Palette, Play, Plus, RotateCcw, Settings2, Share2, ShieldCheck, Sparkles, Sun, Trophy, Volume2, VolumeX, WifiOff, X, Zap } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, Check, ChevronRight, CircleHelp, Crown, Flame, Grid2X2, Heart, Palette, Play, RotateCcw, Settings2, Share2, ShieldCheck, Sparkles, Sun, Trophy, Volume2, VolumeX, WifiOff, X, Zap } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { canPlace, newGame, placePiece, previewLines, type GameState, type Piece } from './game/engine';
 import { challengeSeed, dailySeed, loadGame, loadSettings, loadStats, randomSeed, read, save, type Theme } from './storage';
@@ -8,14 +8,18 @@ import Modal from './Modal';
 
 type Mode = 'classic' | 'daily' | 'challenge';
 type Panel = 'help' | 'settings' | 'stats' | 'restart' | 'install' | 'share' | 'daily' | null;
-type Drag = { index: number; x: number; y: number; touch: boolean; cell: number; moved: boolean; startX: number; startY: number };
+type Drag = { pointerId: number; index: number; x: number; y: number; touch: boolean; cell: number; moved: boolean; startX: number; startY: number };
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 const format = (n: number) => n.toLocaleString();
 const themes: { id: Theme; name: string; caption: string }[] = [{ id: 'classic', name: 'Arcade', caption: 'The original glow' }, { id: 'bloom', name: 'Bloom', caption: 'A softer kind of focus' }, { id: 'mono', name: 'Midnight', caption: 'Cool, calm, collected' }];
 const initialChallenge = challengeSeed();
-const savedMode = read<Mode>('mode', 'classic', (v): v is Mode => v === 'classic' || v === 'daily');
-const initialMode: Mode = initialChallenge ? 'challenge' : savedMode;
-const initialSeed = initialChallenge ?? (initialMode === 'daily' ? dailySeed() : undefined);
+type Session = { mode: Mode; seed: number };
+const session = read<Session | null>('session', null, (v): v is Session => {
+  const s = v as Session | null;
+  return !!s && ['classic', 'daily', 'challenge'].includes(s.mode) && Number.isInteger(s.seed) && s.seed >= 0 && s.seed <= 0xffffffff;
+});
+const initialMode: Mode = initialChallenge ? 'challenge' : session?.mode ?? 'classic';
+const initialSeed = initialChallenge ?? session?.seed ?? (initialMode === 'daily' ? dailySeed() : undefined);
 const keyFor = (mode: Mode, seed?: number) => mode === 'classic' ? 'classic' : `${mode}:${seed}`;
 function PieceView({ piece, cell = 23, className = '' }: { piece: Piece; cell?: number; className?: string }) {
   return <span className={`piece ${className}`} style={{ gridTemplateColumns: `repeat(${piece.shape[0].length}, ${cell}px)`, gridAutoRows: `${cell}px` }} aria-hidden="true">
@@ -39,6 +43,7 @@ export default function App() {
   const [shareUrl, setShareUrl] = useState('');
   const [focusCell, setFocusCell] = useState(0);
   const boardRef = useRef<HTMLDivElement>(null);
+  const replayRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<Drag | null>(null);
   const gameRef = useRef(game); gameRef.current = game;
   const { needRefresh: [needRefresh, setNeedRefresh], offlineReady: [offlineReady, setOfflineReady], updateServiceWorker } = useRegisterSW();
@@ -49,9 +54,10 @@ export default function App() {
 
   useEffect(() => { document.documentElement.dataset.theme = settings.theme; save('settings', settings); }, [settings]);
   useEffect(() => {
-    save('mode', mode);
+    save('session', { mode, seed: game.seed });
     if (!save(`game:${keyFor(mode, game.seed)}`, game)) setStorageWarning(true);
   }, [game, mode]);
+  useEffect(() => { if (game.over) replayRef.current?.focus(); }, [game.over]);
   useEffect(() => { save('stats', stats); }, [stats]);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(''), 3500); return () => clearTimeout(id); }, [toast]);
   useEffect(() => { if (!effect) return; const id = setTimeout(() => setEffect(null), 900); return () => clearTimeout(id); }, [effect]);
@@ -62,7 +68,7 @@ export default function App() {
   }, []);
 
   function reset(nextMode = mode, resume = false) {
-    const seed = nextMode === 'daily' ? dailySeed() : nextMode === 'challenge' ? (initialChallenge ?? game.seed) : randomSeed();
+    const seed = nextMode === 'daily' ? (!resume && mode === 'daily' ? game.seed : dailySeed()) : nextMode === 'challenge' ? (initialChallenge ?? game.seed) : randomSeed();
     const url = new URL(location.href);
     if (nextMode === 'challenge') url.searchParams.set('seed', String(seed));
     else url.searchParams.delete('seed');
@@ -86,37 +92,39 @@ export default function App() {
     const rect = boardRef.current?.getBoundingClientRect();
     const piece = gameRef.current.tray[d.index];
     if (!rect || !piece) return null;
-    const cell = (rect.width - 16) / 8;
-    const x = d.x - piece.shape[0].length * cell / 2;
-    const y = d.y - piece.shape.length * cell / 2 - (d.touch ? 82 : 18);
-    return { row: Math.round((y - rect.top - 8) / cell), col: Math.round((x - rect.left - 8) / cell) };
+    const pitch = (rect.width - 13) / 8;
+    const x = d.x - (piece.shape[0].length * pitch - 3) / 2;
+    const y = d.y - (piece.shape.length * pitch - 3) / 2 - (d.touch ? 82 : 18);
+    return { row: Math.round((y - rect.top - 8) / pitch), col: Math.round((x - rect.left - 8) / pitch) };
   }
   useEffect(() => {
     const move = (e: PointerEvent) => {
       const current = dragRef.current;
-      if (!current) return;
+      if (!current || e.pointerId !== current.pointerId) return;
       e.preventDefault();
       const next = { ...current, x: e.clientX, y: e.clientY, moved: current.moved || Math.hypot(e.clientX - current.startX, e.clientY - current.startY) > 6 };
       dragRef.current = next; setDrag(next); setHover(next.moved ? targetAt(next) : null);
     };
-    const end = () => {
+    const end = (e: PointerEvent) => {
       const current = dragRef.current;
-      if (!current) return;
+      if (!current || e.pointerId !== current.pointerId) return;
       const target = current.moved ? targetAt(current) : null;
       const piece = gameRef.current.tray[current.index];
       if (target && piece && canPlace(gameRef.current.board, piece, target.row, target.col)) commitRef.current(current.index, target.row, target.col);
       else if (current.moved) setHover(null);
       dragRef.current = null; setDrag(null);
     };
-    const cancel = () => { dragRef.current = null; setDrag(null); setHover(null); };
-    window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', cancel); window.addEventListener('blur', cancel);
-    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', cancel); window.removeEventListener('blur', cancel); };
+    const cancel = () => { dragRef.current = null; setDrag(null); setHover(null); setSelected(null); };
+    const cancelPointer = (e: PointerEvent) => { if (e.pointerId === dragRef.current?.pointerId) cancel(); };
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
+    window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', cancelPointer); window.addEventListener('lostpointercapture', cancelPointer); window.addEventListener('blur', cancel); window.addEventListener('keydown', escape);
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', cancelPointer); window.removeEventListener('lostpointercapture', cancelPointer); window.removeEventListener('blur', cancel); window.removeEventListener('keydown', escape); };
   }, []);
   function beginDrag(e: ReactPointerEvent, index: number) {
-    if (e.button !== 0 || game.over || panel) return;
+    if (e.button !== 0 || game.over || panel || dragRef.current) return;
     e.preventDefault(); setSelected(index);
-    const cell = ((boardRef.current?.getBoundingClientRect().width ?? 400) - 16) / 8;
-    const next = { index, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, cell, touch: e.pointerType !== 'mouse', moved: false };
+    const cell = ((boardRef.current?.getBoundingClientRect().width ?? 400) - 13) / 8;
+    const next = { pointerId: e.pointerId, index, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, cell, touch: e.pointerType !== 'mouse', moved: false };
     dragRef.current = next; setDrag(next);
     e.currentTarget.setPointerCapture(e.pointerId);
   }
@@ -148,7 +156,7 @@ export default function App() {
           <div className="game-topline"><div className="mode-label"><span className="live-dot" />{mode === 'classic' ? 'CLASSIC' : mode === 'daily' ? 'DAILY PUZZLE' : 'FRIEND CHALLENGE'}</div><button className="game-help" onClick={() => setPanel('help')} aria-label="Game instructions"><CircleHelp size={17} /></button></div>
           <div className="score-row"><div className="best-score"><Crown size={18} /><span>BEST<strong>{format(Math.max(stats.best, game.score))}</strong></span></div><div className="current-score"><span>SCORE</span><strong key={game.score}>{format(game.score)}</strong></div><div className={`combo-score ${game.combo ? 'lit' : ''}`}><Flame size={19} /><span>COMBO<strong>{game.combo ? `×${game.combo}` : '—'}</strong></span></div></div>
           <div className="board-wrap">
-            <div className="board" ref={boardRef} role="grid" aria-label="8 by 8 puzzle board. Select a piece, then use arrow keys and Enter to place." onPointerLeave={() => { if (!drag) setHover(null); }}>
+            <div className="board" inert={game.over} ref={boardRef} role="grid" aria-label="8 by 8 puzzle board. Select a piece, then use arrow keys and Enter to place." onPointerLeave={() => { if (!drag) setHover(null); }}>
               {game.board.map((row, r) => <div className="board-row" role="row" key={r}>{row.map((value, c) => {
                 const ghost = validHover && activePiece && hover && activePiece.shape[r - hover.row]?.[c - hover.col];
                 const line = preview.rows.includes(r) || preview.cols.includes(c);
@@ -162,12 +170,12 @@ export default function App() {
             </div>
             {effect && <div className="clear-celebration" key={effect.id} aria-hidden="true"><span>{effect.allClear ? 'Clean sweep!' : effect.lines > 1 ? `${effect.lines} lines. Lovely!` : effect.combo > 1 ? `Combo ×${effect.combo}!` : 'Nice & clear!'}</span><strong>+{effect.points}</strong>{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ '--i': i } as CSSProperties} />)}</div>}
           </div>
-          <div className="tray" aria-label="Available pieces">{game.tray.map((piece, index) => <button key={piece?.id ?? `empty-${index}`} className={`tray-slot ${selected === index ? 'selected' : ''} ${drag?.index === index && drag.moved ? 'dragging' : ''}`} disabled={!piece || game.over} aria-label={piece ? `Piece ${index + 1}, ${piece.shape.length} rows by ${piece.shape[0].length} columns, ${piece.shape.flat().filter(Boolean).length} blocks. Select to place.` : `Piece ${index + 1} used`} aria-pressed={selected === index} onPointerDown={e => beginDrag(e, index)} onClick={e => { if (e.detail === 0) { setSelected(index); setHover(null); } }}>
+          <div className="tray" aria-label="Available pieces">{game.tray.map((piece, index) => <button key={piece?.id ?? `empty-${index}`} className={`tray-slot ${selected === index ? 'selected' : ''} ${drag?.index === index && drag.moved ? 'dragging' : ''}`} disabled={!piece || game.over} aria-label={piece ? `Piece ${index + 1}, ${piece.shape.length} rows by ${piece.shape[0].length} columns, ${piece.shape.flat().filter(Boolean).length} blocks. Shape: ${piece.shape.map((row, i) => `row ${i + 1}: ${row.map(v => v ? 'filled' : 'empty').join(', ')}`).join('; ')}. Select to place.` : `Piece ${index + 1} used`} aria-pressed={selected === index} onPointerDown={e => beginDrag(e, index)} onClick={e => { if (e.detail === 0) { setSelected(index); setHover(null); } }}>
             {piece ? <PieceView piece={piece} /> : <span className="used-piece"><Check size={18} /></span>}
           </button>)}</div>
           <div className="game-hint"><span className="hint-dot" />{game.over ? 'Every good game makes room for another.' : selected !== null ? 'Find your spot. Tap or release to place.' : 'Drag a block. Fill a line. Find your flow.'}</div>
           <div className="game-toolbar"><button onClick={() => setPanel('restart')}><RotateCcw size={16} /><span>New game</span></button><span className="toolbar-divider" /><button onClick={() => setSettings(s => ({ ...s, sound: !s.sound }))} aria-label={settings.sound ? 'Mute sound' : 'Enable sound'}>{settings.sound ? <Volume2 size={18} /> : <VolumeX size={18} />}</button><button onClick={() => setPanel('settings')} aria-label="Choose a theme"><Palette size={18} /></button><span className="toolbar-spacer" /><button onClick={() => void share()}><Share2 size={16} /><span>Challenge a friend</span></button></div>
-          {game.over && <div className="game-over"><div className="game-over-inner"><div className="over-icon"><Sparkles size={30} /></div><span className="eyebrow">A LITTLE BREATHER</span><h2>That's a wrap.</h2><p>No more room, but plenty of good moves.</p><strong>{format(game.score)}<small>FINAL SCORE</small></strong><button className="primary-button" onClick={() => reset()}><Play size={17} fill="currentColor" /> Let's go again</button><button className="text-button" onClick={() => void share()}><Share2 size={16} /> Share this challenge</button></div></div>}
+          {game.over && <div className="game-over" role="region" aria-labelledby="game-over-title"><div className="game-over-inner"><div className="over-icon"><Sparkles size={30} /></div><span className="eyebrow">A LITTLE BREATHER</span><h2 id="game-over-title">That's a wrap.</h2><p>No more room, but plenty of good moves.</p><strong>{format(game.score)}<small>FINAL SCORE</small></strong><button ref={replayRef} className="primary-button" onClick={() => reset()}><Play size={17} fill="currentColor" /> Let's go again</button><button className="text-button" onClick={() => void share()}><Share2 size={16} /> Share this challenge</button></div></div>}
         </section>
 
         <aside className="right-rail">
@@ -183,7 +191,6 @@ export default function App() {
     {drag?.moved && game.tray[drag.index] && <div className="floating-piece" style={{ left: drag.x, top: drag.y - (drag.touch ? 82 : 18), transform: 'translate(-50%, -50%)' }}><PieceView piece={game.tray[drag.index]!} cell={drag.cell - 3} /></div>}
     <div className="sr-only" role="status" aria-live="polite">Score {game.score}. {effect ? `${effect.lines} lines cleared, ${effect.points} points.` : ''}{game.over ? 'Game over. No pieces fit.' : ''}</div>
     {toast && <div className="toast" role="status"><Check size={17} />{toast}<button aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></button></div>}
-    {(needRefresh || offlineReady) && <div className="pwa-notice"><WifiOff size={16} /><span>{needRefresh ? 'A fresh version is ready. Your game is saved.' : 'Ready for offline play.'}</span>{needRefresh && <button onClick={() => void updateServiceWorker(true)}>Update</button>}<button aria-label="Dismiss update notice" onClick={() => { setNeedRefresh(false); setOfflineReady(false); }}><X size={15} /></button></div>}
     {storageWarning && <div className="storage-warning" role="alert">Storage is unavailable. This run won't survive closing the app.<button onClick={() => setStorageWarning(false)} aria-label="Dismiss storage warning"><X size={16} /></button></div>}
 
     {panel && <Modal title={panel === 'help' ? 'A little guide to a good time.' : panel === 'settings' ? 'Make it feel like you.' : panel === 'stats' ? 'Your personal bests.' : panel === 'restart' ? 'A fresh canvas?' : panel === 'daily' ? 'One day. Same possibilities.' : panel === 'share' ? 'Your blocks. Their turn.' : 'A little fun, one tap away.'} onClose={closePanel}>
@@ -194,6 +201,7 @@ export default function App() {
       {panel === 'daily' && <><div className="modal-sun"><Sun size={50} /></div><p className="modal-intro">A fresh shared sequence each day, starting at midnight UTC. No timer. Play at your own pace.</p><div className="scoring-box"><ShieldCheck size={22} /><div><strong>Same sequence. Fair comparison.</strong><p>Everyone gets the same pieces, in the same order. The choices are yours. Replays are welcome.</p></div></div><p className="fine-print">Your Classic run stays saved while you play. Daily progress resumes on this device.</p><button className="primary-button" onClick={() => reset('daily', true)}><Play size={17} /> Play today's puzzle</button></>}
       {panel === 'install' && <><p className="modal-intro">Put Slop Blast on your home screen. Full-screen play, even without a connection after the first load.</p><ol className="rules"><li><strong>iPhone or iPad</strong>Open in Safari, tap Share, then “Add to Home Screen” and turn on “Open as Web App” if shown.</li><li><strong>Android</strong>Open in Chrome, tap the menu ⋮, then “Add to Home screen” or “Install app”.</li><li><strong>Desktop</strong>Look for the install icon in your browser's address bar, or use its app installation menu.</li></ol><p className="fine-print">Installation needs HTTPS (or localhost). Your saved game belongs to this browser/device. Opening an installed app in a different browser may use a different save.</p></>}
       {panel === 'share' && <><p className="modal-intro">I scored {format(game.score)}. Can you find a little more room? Copy this link to play the exact same piece sequence.</p><input className="share-input" aria-label="Challenge link" value={shareUrl} readOnly onFocus={e => e.target.select()} /><p className="fine-print">No account needed. Scores aren't uploaded; compare them with your friends.</p></>}
+      {(panel === 'settings' || panel === 'install') && (needRefresh || offlineReady) && <div className="update-box"><WifiOff size={16} /><span>{needRefresh ? 'A fresh version is ready. Your game is saved.' : 'Ready for offline play.'}</span>{needRefresh && <button onClick={() => void updateServiceWorker(true)}>Update</button>}<button aria-label="Dismiss update notice" onClick={() => { setNeedRefresh(false); setOfflineReady(false); }}><X size={15} /></button></div>}
     </Modal>}
   </div>;
 }

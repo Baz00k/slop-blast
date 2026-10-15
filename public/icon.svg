@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Slop Blast: mint blocks forming an S">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#a1ffe0"/>
+      <stop offset="1" stop-color="#35cdb7"/>
+    </linearGradient>
+    <linearGradient id="back" x2="0.8" y2="1">
+      <stop stop-color="#21315e"/>
+      <stop offset="1" stop-color="#141f46"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#141f46"/>
+  <rect x="16" y="16" width="480" height="480" rx="100" fill="url(#back)"/>
+  <g fill="#08132f" opacity=".45" transform="translate(0 8)">
+    <rect x="147" y="115" width="66" height="66" rx="14"/>
+    <rect x="223" y="115" width="66" height="66" rx="14"/>
+    <rect x="299" y="115" width="66" height="66" rx="14"/>
+    <rect x="147" y="191" width="66" height="66" rx="14"/>
+    <rect x="223" y="223" width="66" height="66" rx="14"/>
+    <rect x="299" y="255" width="66" height="66" rx="14"/>
+    <rect x="147" y="331" width="66" height="66" rx="14"/>
+    <rect x="223" y="331" width="66" height="66" rx="14"/>
+    <rect x="299" y="331" width="66" height="66" rx="14"/>
+  </g>
+  <g fill="url(#tile)" stroke="#bdffe9" stroke-opacity=".38" stroke-width="2">
+    <rect x="147" y="115" width="66" height="66" rx="14"/>
+    <rect x="223" y="115" width="66" height="66" rx="14"/>
+    <rect x="299" y="115" width="66" height="66" rx="14"/>
+    <rect x="147" y="191" width="66" height="66" rx="14"/>
+    <rect x="223" y="223" width="66" height="66" rx="14"/>
+    <rect x="299" y="255" width="66" height="66" rx="14"/>
+    <rect x="147" y="331" width="66" height="66" rx="14"/>
+    <rect x="223" y="331" width="66" height="66" rx="14"/>
+    <rect x="299" y="331" width="66" height="66" rx="14"/>
+  </g>
+  <path d="M329 89v18m-9-9h18" stroke="#a1ffe0" stroke-width="5" stroke-linecap="round"/>
+</svg>
