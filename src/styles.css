@@ -1913,10 +1913,9 @@ nav .nav-item {
     margin-bottom: 23px;
   }
   .play-layout {
-    grid-template-columns: minmax(
-        300px,
-        min(560px, calc(100dvh - 370px))
-      ) minmax(220px, 280px);
+    grid-template-columns:
+      minmax(300px, min(560px, calc(100dvh - 370px)))
+      minmax(220px, 280px);
     justify-content: center;
   }
   .game-card {
