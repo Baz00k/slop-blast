@@ -8,7 +8,7 @@ Make a little room. A free, ad-free block puzzle for your browser and home scree
 
 Place pieces on the board to complete rows and columns. Each placed block earns **1 point**. Clearing lines adds **10 × lines² × combo**, and clearing the entire board adds **100 points**. Your combo extends when you clear again within three moves.
 
-**Every fresh three-piece set has a solution.** The deterministic dealer checks your board and constructs a legal way to place all three pieces, allowing different orders and clears between moves. It never uses score, session length, spending, or performance targets. Your choices can still block the remaining pieces; sets never change after they are dealt. This is our explicit fairness contract, not a claim to reproduce the original's unpublished algorithm.
+**Under Rules 2, every fresh three-piece set has a solution.** The deterministic dealer checks your board and constructs a legal way to place all three pieces, allowing different orders and clears between moves. It never uses score, session length, spending, or performance targets. Your choices can still block the remaining pieces; sets never change after they are dealt. This is our explicit fairness contract, not a claim to reproduce the original's unpublished algorithm.
 
 Daily puzzles and friend links share a starting seed. Identical boards and moves produce identical future sets; different choices can produce different sets so every new tray remains solvable. Shared scores are self-reported, not verified by a server or an authoritative leaderboard.
 

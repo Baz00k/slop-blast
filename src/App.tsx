@@ -399,7 +399,10 @@ export default function App() {
   async function share() {
     const url = new URL(location.pathname, location.origin);
     url.searchParams.set("seed", String(game.seed));
-    const text = `I scored ${format(game.score)} in Slop Blast. Same start, fair trays. Your move!`;
+    const text =
+      game.rulesVersion === 2
+        ? `I scored ${format(game.score)} in Slop Blast. Same start, fair trays. Your move!`
+        : `I scored ${format(game.score)} in a legacy Slop Blast run. Try this seed with the current rules; pieces may differ.`;
     setShareUrl(url.href);
     if (navigator.share) {
       try {
@@ -1255,9 +1258,10 @@ export default function App() {
                 <div>
                   <strong>Same start. Always a way forward.</strong>
                   <p>
-                    Everyone starts with the same pieces. Later sets depend on
-                    your board so they always have a solution when dealt.
-                    Identical moves give identical sets. Replays are welcome.
+                    Players using the same rules version start with the same
+                    pieces. Later sets depend on your board so they always have
+                    a solution when dealt. Identical moves give identical sets.
+                    Replays are welcome.
                   </p>
                 </div>
               </div>
@@ -1304,8 +1308,9 @@ export default function App() {
             <>
               <p className="modal-intro">
                 I scored {format(game.score)}. Can you find a little more room?
-                Copy this link to play the same starting puzzle. Later sets
-                follow your board, with at least one solution in every new set.
+                {game.rulesVersion === 2
+                  ? "Copy this link to play the same starting puzzle under Rules 2. Later sets follow your board, with at least one solution in every new set."
+                  : "This score is from a legacy run. The link starts this seed with current rules, so its pieces may differ. Scores from different rules aren't directly comparable."}
               </p>
               <input
                 className="share-input"
