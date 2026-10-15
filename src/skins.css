@@ -1,0 +1,138 @@
+/* Cosmetics are independent of board values and never consume gameplay RNG. */
+[data-skin="gem"] .block {
+  border-radius: 2px;
+  background: var(--block-color);
+  box-shadow:
+    inset 0 3px 0 #ffffff75,
+    inset 3px 0 0 #ffffff32,
+    inset 0 -4px 0 #0004,
+    inset -3px 0 0 #0002,
+    0 2px 3px #0002;
+}
+[data-skin="gem"] .block::after {
+  inset: 5px;
+  height: auto;
+  border-radius: 1px;
+  background: linear-gradient(135deg, #fff2, #0000000a);
+}
+[data-skin="jelly"] .block {
+  border-radius: 24%;
+  background:
+    radial-gradient(ellipse at 28% 15%, #ffffff6b, transparent 62%),
+    var(--block-color);
+  box-shadow:
+    inset 0 2px 1px #ffffff87,
+    inset 0 -4px 2px #0002,
+    0 2px 4px #0003;
+}
+[data-skin="jelly"] .block::after {
+  inset: 13% 22% auto;
+  height: 20%;
+  border-radius: 50%;
+  background: #ffffff38;
+}
+[data-skin="candy"] .block {
+  border-radius: 16%;
+  background:
+    repeating-linear-gradient(135deg, #fff2 0 5px, transparent 5px 11px),
+    var(--block-color);
+  box-shadow:
+    inset 0 2px 0 #ffffff8c,
+    inset 0 -3px 0 #0003,
+    0 2px 3px #0002;
+}
+[data-skin="pixel"] .block {
+  border-radius: 0;
+  background: var(--block-color);
+  box-shadow:
+    inset 3px 3px 0 #ffffff66,
+    inset -3px -3px 0 #0004;
+}
+[data-skin="pixel"] .block::after {
+  inset: 30%;
+  height: auto;
+  background: #ffffff21;
+}
+.skin-picker {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 16px 0 22px;
+}
+.skin-option {
+  position: relative;
+  min-height: 84px;
+  border: 1px solid #dce5dd;
+  background: #fff;
+  border-radius: 10px;
+  padding: 12px 7px 9px;
+}
+.skin-option.chosen {
+  border-color: #689879;
+  background: #eef6ef;
+}
+.skin-option > span {
+  display: flex;
+  gap: 3px;
+  justify-content: center;
+  margin-bottom: 11px;
+}
+.skin-option .block {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+}
+.skin-option strong {
+  font-size: 11px;
+}
+.skin-option > svg {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  color: #56866a;
+}
+.setting-heading {
+  font-size: 12px;
+  margin: 23px 0 7px;
+  color: #596e60;
+}
+.skin-toast {
+  position: absolute;
+  z-index: 3;
+  top: 40%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #fff7d3;
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: 0 2px 10px #111b3c;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.version-label {
+  margin-top: 22px;
+  padding-top: 15px;
+  border-top: 1px solid #e2e8e1;
+  font-size: 10px;
+  color: #7f8e83;
+}
+.backup-controls {
+  display: flex;
+  gap: 8px;
+  margin: 13px 0;
+}
+.backup-controls > button {
+  flex: 1;
+  margin: 0;
+}
+.restore-input {
+  display: block;
+  margin: 15px 0;
+  font-size: 12px;
+  width: 100%;
+}
+@media (max-width: 360px) {
+  .skin-picker {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

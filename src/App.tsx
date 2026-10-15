@@ -53,6 +53,9 @@ import {
 } from "./storage";
 import { playSound } from "./audio";
 import Modal from "./Modal";
+import { nextSkin, skins, validAppearance, type Appearance } from "./skins";
+import { version } from "../package.json";
+import { exportBackup, parseBackup, restoreBackup } from "./backup";
 
 type Mode = "classic" | "daily" | "challenge";
 type Panel =
@@ -63,6 +66,7 @@ type Panel =
   | "install"
   | "share"
   | "daily"
+  | "restore"
   | null;
 type Drag = {
   pointerId: number;
@@ -144,6 +148,13 @@ export default function App() {
       newGame(initialSeed ?? randomSeed()),
   );
   const [settings, setSettings] = useState(loadSettings);
+  const [appearance, setAppearance] = useState(() =>
+    read<Appearance>(
+      "appearance",
+      { skin: "gem", autoSkins: true },
+      validAppearance,
+    ),
+  );
   const [stats, setStats] = useState(loadStats);
   const [panel, setPanel] = useState<Panel>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -161,6 +172,8 @@ export default function App() {
   const [storageWarning, setStorageWarning] = useState(false);
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
   const [shareUrl, setShareUrl] = useState("");
+  const [pendingBackup, setPendingBackup] = useState<string | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
   const [focusCell, setFocusCell] = useState(0);
   const boardRef = useRef<HTMLDivElement>(null);
   const replayRef = useRef<HTMLButtonElement>(null);
@@ -188,6 +201,10 @@ export default function App() {
     document.documentElement.dataset.theme = settings.theme;
     save("settings", settings);
   }, [settings]);
+  useEffect(() => {
+    document.documentElement.dataset.skin = appearance.skin;
+    save("appearance", appearance);
+  }, [appearance]);
   useEffect(() => {
     save("session", { mode, seed: game.seed });
     if (!save(`game:${keyFor(mode, game.seed)}`, game)) setStorageWarning(true);
@@ -259,6 +276,12 @@ export default function App() {
     if (settings.sound) playSound(result.lineCount > 0, result.state.combo);
     if (settings.haptics && navigator.vibrate)
       navigator.vibrate(result.lineCount ? [15, 25, 25] : 8);
+    if (result.allClear && appearance.autoSkins) {
+      setAppearance((current) => ({
+        ...current,
+        skin: nextSkin(current.skin),
+      }));
+    }
     if (result.lineCount)
       setEffect({
         cells: result.cleared,
@@ -367,7 +390,7 @@ export default function App() {
   async function share() {
     const url = new URL(location.pathname, location.origin);
     url.searchParams.set("seed", String(game.seed));
-    const text = `I scored ${format(game.score)} in Slop Blast. Same blocks. Your move!`;
+    const text = `I scored ${format(game.score)} in Slop Blast. Same start, fair trays. Your move!`;
     setShareUrl(url.href);
     if (navigator.share) {
       try {
@@ -396,6 +419,20 @@ export default function App() {
     await installEvent.prompt();
     await installEvent.userChoice;
     setInstallEvent(null);
+  }
+  function downloadBackup() {
+    try {
+      const url = URL.createObjectURL(
+        new Blob([exportBackup()], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `slop-blast-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setToast("Couldn't export. Browser storage may be unavailable.");
+    }
   }
   const nav = (id: Mode, label: string, icon: React.ReactNode) => (
     <button
@@ -740,7 +777,7 @@ export default function App() {
                 brain break.
               </h2>
               <p>
-                Same blocks for everyone.
+                Same start for everyone.
                 <br />A new possibility every day.
               </p>
               <button onClick={() => setPanel("daily")}>
@@ -894,7 +931,9 @@ export default function App() {
                       ? "One day. Same possibilities."
                       : panel === "share"
                         ? "Your blocks. Their turn."
-                        : "A little fun, one tap away."
+                        : panel === "restore"
+                          ? "Restore your saved games?"
+                          : "A little fun, one tap away."
           }
           onClose={closePanel}
         >
@@ -933,8 +972,10 @@ export default function App() {
               </div>
               <p className="fine-print">
                 Your run ends when none of the remaining pieces fits. No
-                revives, paid boosts, timers, or forced breaks. Piece sequences
-                are seeded and never change to help or hurt you.
+                revives, paid boosts, timers, or forced breaks. Every new set
+                has a solution: plan the order and use clears to make room. Your
+                moves can block the remaining pieces. Dealing never targets your
+                score.
               </p>
               <p className="fine-print">
                 Keyboard: Tab to a piece and press Enter. Tab to the grid, use
@@ -970,6 +1011,55 @@ export default function App() {
                   </button>
                 ))}
               </div>
+              <h3 className="setting-heading">Block skins</h3>
+              <p className="fine-print">
+                Change your blocks any time, without changing your game.
+              </p>
+              <div className="skin-picker">
+                {skins.map((skin) => (
+                  <button
+                    key={skin.id}
+                    className={`skin-option ${appearance.skin === skin.id ? "chosen" : ""}`}
+                    aria-pressed={appearance.skin === skin.id}
+                    onClick={() =>
+                      setAppearance((current) => ({
+                        ...current,
+                        skin: skin.id,
+                      }))
+                    }
+                  >
+                    <span data-skin={skin.id}>
+                      <i className="block color-3" />
+                      <i className="block color-2" />
+                      <i className="block color-1" />
+                    </span>
+                    <strong>{skin.name}</strong>
+                    {appearance.skin === skin.id && <Check size={12} />}
+                  </button>
+                ))}
+              </div>
+              <label className="setting-row">
+                <span>
+                  <Sparkles size={19} />
+                  <span>
+                    <strong>Fresh look on a clean sweep</strong>
+                    <small>
+                      Cycle block skins when you clear the whole board
+                    </small>
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={appearance.autoSkins}
+                  onChange={(event) =>
+                    setAppearance((current) => ({
+                      ...current,
+                      autoSkins: event.target.checked,
+                    }))
+                  }
+                />
+                <span className="toggle" />
+              </label>
               <label className="setting-row">
                 <span>
                   <Volume2 size={19} />
@@ -1008,6 +1098,50 @@ export default function App() {
                 Animations follow your device's reduced-motion preference.
                 Everything saves on this device, with no accounts or tracking.
               </p>
+              <div className="version-label">
+                Slop Blast {version} · Rules {game.rulesVersion ?? 1}
+                {!game.rulesVersion || game.rulesVersion === 1
+                  ? " · Legacy run. Start a new game for guaranteed-solvable sets."
+                  : " · Guaranteed-solvable sets"}
+              </div>
+              <h3 className="setting-heading">Keep your progress</h3>
+              <p className="fine-print">
+                Server restarts won't affect saves on this device. Export a
+                backup to move them or protect them from cleared browser data.
+              </p>
+              <div className="backup-controls">
+                <button className="secondary-button" onClick={downloadBackup}>
+                  Export saves
+                </button>
+                <button
+                  className="secondary-button"
+                  onClick={() => restoreInputRef.current?.click()}
+                >
+                  Import saves
+                </button>
+              </div>
+              <input
+                ref={restoreInputRef}
+                className="sr-only"
+                type="file"
+                accept="application/json,.json"
+                aria-label="Import save file"
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  try {
+                    if (file.size > 2_000_000)
+                      throw new Error("Backup is too large.");
+                    const text = await file.text();
+                    parseBackup(text);
+                    setPendingBackup(text);
+                    setPanel("restore");
+                  } catch {
+                    setToast("That file isn't a valid Slop Blast backup.");
+                  }
+                }}
+              />
             </>
           )}
           {panel === "stats" && (
@@ -1044,6 +1178,42 @@ export default function App() {
               </p>
             </>
           )}
+          {panel === "restore" && (
+            <>
+              <p className="modal-intro">
+                Matching saved games, preferences and records will be replaced
+                by this backup. Export your current saves first if you want to
+                keep both.
+              </p>
+              <button
+                className="primary-button"
+                onClick={() => {
+                  try {
+                    if (!pendingBackup) return;
+                    restoreBackup(pendingBackup);
+                    const url = new URL(location.href);
+                    url.searchParams.delete("seed");
+                    location.replace(url.href);
+                  } catch {
+                    setToast(
+                      "Restore failed. Check available browser storage.",
+                    );
+                  }
+                }}
+              >
+                Restore and reload
+              </button>
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  setPendingBackup(null);
+                  setPanel("settings");
+                }}
+              >
+                Keep current saves
+              </button>
+            </>
+          )}
           {panel === "restart" && (
             <>
               <p className="modal-intro">
@@ -1067,16 +1237,17 @@ export default function App() {
                 <Sun size={50} />
               </div>
               <p className="modal-intro">
-                A fresh shared sequence each day, starting at midnight UTC. No
-                timer. Play at your own pace.
+                A fresh shared starting puzzle each day, starting at midnight
+                UTC. No timer. Play at your own pace.
               </p>
               <div className="scoring-box">
                 <ShieldCheck size={22} />
                 <div>
-                  <strong>Same sequence. Fair comparison.</strong>
+                  <strong>Same start. Always a way forward.</strong>
                   <p>
-                    Everyone gets the same pieces, in the same order. The
-                    choices are yours. Replays are welcome.
+                    Everyone starts with the same pieces. Later sets depend on
+                    your board so they always have a solution when dealt.
+                    Identical moves give identical sets. Replays are welcome.
                   </p>
                 </div>
               </div>
@@ -1123,7 +1294,8 @@ export default function App() {
             <>
               <p className="modal-intro">
                 I scored {format(game.score)}. Can you find a little more room?
-                Copy this link to play the exact same piece sequence.
+                Copy this link to play the same starting puzzle. Later sets
+                follow your board, with at least one solution in every new set.
               </p>
               <input
                 className="share-input"

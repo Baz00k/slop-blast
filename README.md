@@ -8,9 +8,13 @@ Make a little room. A free, ad-free block puzzle for your browser and home scree
 
 Place pieces on the board to complete rows and columns. Each placed block earns **1 point**. Clearing lines adds **10 × lines² × combo**, and clearing the entire board adds **100 points**. Your combo extends when you clear again within three moves.
 
-Pieces come from a seeded random sequence, independent of the board. Planning matters, but the game is **not luck-free**: it does not secretly choose pieces to fit the spaces you have left.
+**Every fresh three-piece set has a solution.** The deterministic dealer checks your board and constructs a legal way to place all three pieces, allowing different orders and clears between moves. It never uses score, session length, spending, or performance targets. Your choices can still block the remaining pieces; sets never change after they are dealt. This is our explicit fairness contract, not a claim to reproduce the original's unpublished algorithm.
 
-The daily challenge gives players a shared seed, and share links let friends try the same challenge. Shared scores are self-reported, not verified by a server or an authoritative leaderboard. A matching seed means a matching piece sequence, not a guarantee of a winning run.
+Daily puzzles and friend links share a starting seed. Identical boards and moves produce identical future sets; different choices can produce different sets so every new tray remains solvable. Shared scores are self-reported, not verified by a server or an authoritative leaderboard.
+
+Four original **block skins** change the blocks themselves, independently of the three overall themes. A clean sweep cycles skins automatically; disable this in Settings or choose a fixed skin at any time without altering the run.
+
+Existing 1.0 saved runs retain their old rules and are labeled **Legacy** in Settings. Start a new game to use guaranteed-solvable sets. Saves are not silently discarded or retroactively changed.
 
 ## Install on your home screen
 
@@ -22,11 +26,11 @@ Open the deployed app over **HTTPS** first and let it finish loading.
 
 The installed app opens in its own window. Once cached, the game works without a connection; loading a shared link on a new device still requires a first online visit. Install availability varies by browser. If the install option is missing, you can still play in the browser.
 
-Saves belong to the browser profile and this exact site origin. They do not sync between devices. Clearing site data, using a private session, changing the domain, or the browser reclaiming storage can remove progress. A share link shares a challenge, not your local save. The app has no analytics; your hosting provider or reverse proxy may still keep ordinary access logs.
+Saves belong to the browser profile and this exact site origin. **Server/container restarts do not erase them.** They do not sync between devices. Clearing site data, using a private session, changing the domain, or the browser reclaiming storage can remove progress. Settings provides **Export saves / Import saves** for portable backups. Import validates data and asks before replacing matching saves. A share link shares a challenge, not your local save. The app has no analytics; your hosting provider or reverse proxy may still keep ordinary access logs.
 
 ## Run locally
 
-Requires Node.js 22 and npm.
+Requires Node.js 22.12+ (Node 24 recommended) and npm.
 
 ```sh
 npm ci
@@ -55,13 +59,19 @@ These are commands to run, not a claim that tests have passed in your environmen
 Requires Docker with the Compose plugin.
 
 ```sh
-docker compose up --build -d
+docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml up --build -d
 curl --fail http://localhost:8080/healthz
 ```
 
-Open <http://localhost:8080>. The included Compose configuration binds only to loopback. For real phones or public hosting, put an **HTTPS reverse proxy** in front of the container; plain HTTP on a LAN IP does not provide the secure context needed for service workers and reliable PWA installation. Localhost is a browser exception.
+Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.1.0` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
 
-The image builds with Node.js 22, then serves only static files using unprivileged nginx on port 8080. There is no database or persistent server volume. See [Deployment](docs/deployment.md) for HTTPS, private GHCR authentication, updates, cache rules, and verification.
+The image builds with Node.js 24, then serves only static files using unprivileged nginx on port 8080. Nginx is a static file server here, not a second reverse proxy. There is no database or persistent server volume. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification.
+
+## Fidelity and verification
+
+The familiar 8×8 / three-piece / simultaneous-clear / no-rotation loop is retained. Our scoring is explicit rather than claimed identical to the original. [Gameplay research](docs/gameplay-fidelity.md) distinguishes publisher evidence from unpublished or version-dependent rules, including adaptive generation and automatic skin swaps. Skins are original artwork/CSS, not extracted assets.
+
+Unit tests cover generator witnesses, adversarial boards, scoring, legacy saves and backup validation. Browser tests cover production offline play, real Chromium touch input, visual text visibility, short phone layouts, skin changes, saves, and dialogs. Physical-device and Safari testing remain separate release checks; emulation is not a claim of physical-device coverage.
 
 ## Original work
 

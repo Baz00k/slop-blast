@@ -2,6 +2,8 @@ export type Cell = number;
 export type Board = Cell[][];
 export type Piece = { id: string; shape: number[][]; color: number };
 export type GameState = {
+  /** Missing means legacy v1; never silently upgrade a saved game. */
+  rulesVersion?: 1 | 2;
   board: Board;
   tray: (Piece | null)[];
   score: number;
@@ -98,7 +100,10 @@ function random(rng: number): { rng: number; value: number } {
   return { rng: next, value: ((value ^ (value >>> 14)) >>> 0) / 4294967296 };
 }
 
-function deal(rng: number, round: number): { rng: number; tray: Piece[] } {
+function legacyDeal(
+  rng: number,
+  round: number,
+): { rng: number; tray: Piece[] } {
   const tray: Piece[] = [];
   for (let slot = 0; slot < 3; slot++) {
     const shapeDraw = random(rng);
@@ -115,13 +120,174 @@ function deal(rng: number, round: number): { rng: number; tray: Piece[] } {
   return { rng, tray };
 }
 
+// Two uint32 words avoid BigInt allocations in the bounded three-piece search.
+type Bits = { low: number; high: number };
+type MaskPlacement = Bits & { row: number; col: number };
+export type TrayPlacement = { index: number; row: number; col: number };
+
+function boardBits(board: Board): Bits {
+  let low = 0;
+  let high = 0;
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      if (!board[r]![c]) continue;
+      const bit = r * BOARD_SIZE + c;
+      if (bit < 32) low |= 1 << bit;
+      else high |= 1 << (bit - 32);
+    }
+  }
+  return { low, high };
+}
+
+function shapePlacements(shape: number[][]): MaskPlacement[] {
+  const placements: MaskPlacement[] = [];
+  for (let row = 0; row <= BOARD_SIZE - shape.length; row++) {
+    for (let col = 0; col <= BOARD_SIZE - shape[0]!.length; col++) {
+      let low = 0;
+      let high = 0;
+      shape.forEach((cells, r) =>
+        cells.forEach((cell, c) => {
+          if (!cell) return;
+          const bit = (row + r) * BOARD_SIZE + col + c;
+          if (bit < 32) low |= 1 << bit;
+          else high |= 1 << (bit - 32);
+        }),
+      );
+      placements.push({ low, high, row, col });
+    }
+  }
+  return placements;
+}
+
+const CATALOGUE_PLACEMENTS = SHAPES.map(shapePlacements);
+const LINE_MASKS: Bits[] = Array.from({ length: 16 }, (_, index) =>
+  boardBits(
+    Array.from({ length: 8 }, (_, r) =>
+      Array.from(
+        { length: 8 },
+        (_, c) => +(index < 8 ? r === index : c === index - 8),
+      ),
+    ),
+  ),
+);
+
+function fits(board: Bits, placement: Bits): boolean {
+  return !(board.low & placement.low) && !(board.high & placement.high);
+}
+
+function placeAndClear(board: Bits, placement: Bits): Bits {
+  const low = board.low | placement.low;
+  const high = board.high | placement.high;
+  let clearLow = 0;
+  let clearHigh = 0;
+  // Detect every full line before removing any, including intersecting lines.
+  for (const line of LINE_MASKS) {
+    if ((low & line.low) === line.low && (high & line.high) === line.high) {
+      clearLow |= line.low;
+      clearHigh |= line.high;
+    }
+  }
+  return { low: low & ~clearLow, high: high & ~clearHigh };
+}
+
+/** Exact proof search for at most three fixed-orientation pieces; null slots are used.
+ * At most 3*64 + 6*64^2 + 6*64^3 checks, independent of wall-clock timing. Not used
+ * by dealing: the constructive dealer has a much smaller fixed work bound.
+ */
+export function solveTray(
+  board: Board,
+  tray: (Piece | null)[],
+): TrayPlacement[] | null {
+  if (tray.length > 3) return null;
+  const placements = tray.map((piece) =>
+    piece ? shapePlacements(piece.shape) : [],
+  );
+  const keys = tray.map((piece) => JSON.stringify(piece?.shape));
+  const remaining = tray.reduce(
+    (mask, piece, index) => (piece ? mask | (1 << index) : mask),
+    0,
+  );
+  function search(board: Bits, remaining: number): TrayPlacement[] | null {
+    if (!remaining) return [];
+    const tried = new Set<string>();
+    for (let index = 0; index < tray.length; index++) {
+      if (!(remaining & (1 << index)) || tried.has(keys[index]!)) continue;
+      tried.add(keys[index]!);
+      const rest = remaining & ~(1 << index);
+      for (const placement of placements[index]!) {
+        if (!fits(board, placement)) continue;
+        const tail = rest ? search(placeAndClear(board, placement), rest) : [];
+        if (tail)
+          return [{ index, row: placement.row, col: placement.col }, ...tail];
+      }
+    }
+    return null;
+  }
+  return search(boardBits(board), remaining);
+}
+
+/** V2 depends only on occupancy, PRNG cursor and round, never score/history.
+ * Choose uniformly among currently legal shapes, then their legal placements.
+ * Three simulated placements form a witness, even when later pieces need clears.
+ * A stable board has an empty cell; any legal placement leaves a stable nonfull
+ * board after clearing, so the mono guarantees the next step always exists.
+ * Work is bounded by three catalogue scans (each <= SHAPES.length * 64).
+ * The same seed AND moves replay identically, not a board-independent sequence.
+ */
+function fairDeal(
+  board: Board,
+  rng: number,
+  round: number,
+): { rng: number; tray: Piece[] } {
+  let working = boardBits(board);
+  const shapes: number[][][] = [];
+  for (let slot = 0; slot < 3; slot++) {
+    const candidates = CATALOGUE_PLACEMENTS.map((placements, index) => ({
+      index,
+      placements: placements.filter((placement) => fits(working, placement)),
+    })).filter((candidate) => candidate.placements.length);
+    // Unreachable on engine-produced (simultaneously cleared) boards.
+    if (!candidates.length) throw new Error("Cannot deal on a full board");
+    const shapeDraw = random(rng);
+    const placementDraw = random(shapeDraw.rng);
+    rng = placementDraw.rng;
+    const candidate =
+      candidates[Math.floor(shapeDraw.value * candidates.length)]!;
+    const placement =
+      candidate.placements[
+        Math.floor(placementDraw.value * candidate.placements.length)
+      ]!;
+    shapes.push(SHAPES[candidate.index]!);
+    working = placeAndClear(working, placement);
+  }
+  // Hide the construction order without changing its guaranteed existence.
+  for (let i = shapes.length - 1; i > 0; i--) {
+    const draw = random(rng);
+    rng = draw.rng;
+    const j = Math.floor(draw.value * (i + 1));
+    [shapes[i], shapes[j]] = [shapes[j]!, shapes[i]!];
+  }
+  const tray = shapes.map((shape, slot) => {
+    const draw = random(rng);
+    rng = draw.rng;
+    return {
+      id: `${round}-${slot}`,
+      shape: shape.map((row) => [...row]),
+      color: 1 + Math.floor(draw.value * 7),
+    };
+  });
+  return { rng, tray };
+}
+
 export function newGame(seed: number): GameState {
   const normalizedSeed = seed >>> 0;
-  const first = deal(normalizedSeed, 1);
+  const board = Array.from({ length: BOARD_SIZE }, () =>
+    Array<number>(BOARD_SIZE).fill(0),
+  );
+  const first = fairDeal(board, normalizedSeed, 1);
   return {
-    board: Array.from({ length: BOARD_SIZE }, () =>
-      Array<number>(BOARD_SIZE).fill(0),
-    ),
+    rulesVersion: 2,
+    board,
     tray: first.tray,
     score: 0,
     bestCombo: 0,
@@ -266,7 +432,10 @@ export function placePiece(
   let round = state.round;
   if (tray.every((item) => item === null)) {
     round++;
-    const next = deal(rng, round);
+    const next =
+      state.rulesVersion === 2
+        ? fairDeal(board, rng, round)
+        : legacyDeal(rng, round);
     tray = next.tray;
     rng = next.rng;
   }
@@ -324,6 +493,12 @@ function validShape(value: unknown): value is number[][] {
 export function validateGameState(value: unknown): value is GameState {
   if (!value || typeof value !== "object") return false;
   const state = value as Record<string, unknown>;
+  if (
+    state.rulesVersion !== undefined &&
+    state.rulesVersion !== 1 &&
+    state.rulesVersion !== 2
+  )
+    return false;
   if (
     !Array.isArray(state.board) ||
     state.board.length !== BOARD_SIZE ||

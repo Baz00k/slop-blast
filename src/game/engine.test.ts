@@ -7,6 +7,7 @@ import {
   newGame,
   placePiece,
   previewLines,
+  solveTray,
   validateGameState,
   type Board,
   type GameState,
@@ -45,6 +46,7 @@ describe("catalogue and initialization", () => {
       lines: 0,
       round: 1,
       over: false,
+      rulesVersion: 2,
     });
     expect(validateGameState(state)).toBe(true);
   });
@@ -301,9 +303,33 @@ describe("scoring, clearing, and immutable transitions", () => {
 });
 
 describe("deterministic dealing and game over", () => {
-  it("redeals only when every slot is consumed, without adapting to history", () => {
+  it.each([undefined, 1] as const)(
+    "retains the original Mulberry32 refill for legacy version %s",
+    (rulesVersion) => {
+      const state = {
+        ...fixture(),
+        rulesVersion,
+        rng: 0,
+        tray: [mono(), null, null],
+      };
+      const result = placePiece(state, 0, 0, 0)!.state;
+      expect(result.rulesVersion).toBe(rulesVersion);
+      expect(result.rng).toBe(2399460286);
+      expect(result.tray).toEqual(
+        [8, 7, 15].map((index, slot) => ({
+          id: `2-${slot}`,
+          shape: SHAPES[index],
+          color: [1, 2, 4][slot],
+        })),
+      );
+    },
+  );
+
+  it("legacy dealing stays board-independent and only refills after every slot is consumed", () => {
     const first = fixture();
     const second = fixture();
+    delete first.rulesVersion;
+    second.rulesVersion = 1;
     Object.assign(second, {
       score: 900,
       combo: 5,
@@ -373,7 +399,191 @@ describe("deterministic dealing and game over", () => {
   });
 });
 
+/** Refill onto a requested stable, nonempty board using the normal public move. */
+function refill(board: Board, seed: number): GameState {
+  const state = fixture(clone(board));
+  const row = board.findIndex((cells) => cells.some(Boolean));
+  const col = board[row]!.findIndex(Boolean);
+  state.board[row]![col] = 0;
+  state.tray = [{ ...mono(), color: board[row]![col]! }, null, null];
+  state.rng = seed >>> 0;
+  return placePiece(state, 0, row, col)!.state;
+}
+
+function verifyWitness(state: GameState): void {
+  const before = clone(state);
+  const witness = solveTray(state.board, state.tray);
+  expect(witness).not.toBeNull();
+  expect(witness).toHaveLength(state.tray.filter(Boolean).length);
+  expect(new Set(witness!.map((move) => move.index)).size).toBe(
+    witness!.length,
+  );
+  let replay = state;
+  for (const move of witness!) {
+    expect(
+      canPlace(replay.board, replay.tray[move.index]!, move.row, move.col),
+    ).toBe(true);
+    const result = placePiece(replay, move.index, move.row, move.col);
+    expect(result).not.toBeNull();
+    replay = result!.state;
+  }
+  expect(state).toEqual(before);
+}
+
+describe("fair v2 dealing and exact tray proofs", () => {
+  it("finds a non-slot-order witness requiring simultaneous intersecting clears", () => {
+    const board = Array.from({ length: 8 }, (_, r) =>
+      Array.from({ length: 8 }, (_, c) => (r === c ? 0 : 1)),
+    );
+    const state = fixture(board);
+    state.tray = [
+      { ...mono("horizontal"), shape: [[1, 1, 1, 1, 1]] },
+      { ...mono("vertical"), shape: [[1], [1], [1], [1], [1]] },
+      mono("clear"),
+    ];
+    expect(hasMoves(board, state.tray.slice(0, 2))).toBe(false);
+    const witness = solveTray(board, state.tray)!;
+    expect(witness[0]!.index).toBe(2);
+    const first = witness[0]!;
+    expect(
+      placePiece(state, first.index, first.row, first.col)!.lineCount,
+    ).toBe(2);
+    verifyWitness(state);
+  });
+
+  it("returns null for individually legal but jointly impossible pieces, handles holes and used slots", () => {
+    const large = {
+      ...mono(),
+      shape: Array.from({ length: 5 }, () => Array<number>(5).fill(1)),
+    };
+    expect(canPlace(empty(), large, 0, 0)).toBe(true);
+    // One 5x5 square leaves no room for another and cannot clear a line.
+    expect(
+      solveTray(empty(), [large, { ...large, id: "other" }, null]),
+    ).toBeNull();
+    const board = Array.from({ length: 8 }, (_, r) =>
+      Array.from({ length: 8 }, (_, c) => (r + c) % 2),
+    );
+    const impossible = { ...mono(), shape: [[1, 1]] };
+    expect(solveTray(board, [impossible, null, mono("b")])).toBeNull();
+    expect(solveTray(empty(), [null, null, null])).toEqual([]);
+    const hole = {
+      ...mono(),
+      shape: [
+        [1, 0],
+        [1, 1],
+      ],
+    };
+    const state = fixture();
+    state.board[0]![1] = 3;
+    state.tray = [null, hole, mono("last")];
+    verifyWitness(state);
+  });
+
+  it("guarantees all three pieces across randomized densities and adversarial stable boards", () => {
+    let cursor = 0x12345678;
+    const next = () => {
+      cursor = (Math.imul(cursor, 1664525) + 1013904223) >>> 0;
+      return cursor / 4294967296;
+    };
+    for (let sample = 0; sample < 600; sample++) {
+      const density = (sample % 10) / 10;
+      const board = Array.from({ length: 8 }, (_, r) =>
+        Array.from({ length: 8 }, (_, c) =>
+          r === c ? 0 : next() < density ? 1 + Math.floor(next() * 7) : 0,
+        ),
+      );
+      board[0]![1] = 1;
+      const state = refill(board, cursor);
+      expect(state.board).toEqual(board);
+      expect(state.over).toBe(false);
+      expect(validateGameState(state)).toBe(true);
+      verifyWitness(state);
+    }
+    for (let seed = 0; seed < 60; seed++) {
+      verifyWitness(newGame(seed));
+      for (const board of [
+        Array.from({ length: 8 }, (_, r) =>
+          Array.from({ length: 8 }, (_, c) => +(r !== c)),
+        ),
+        Array.from({ length: 8 }, (_, r) =>
+          Array.from({ length: 8 }, (_, c) => (r + c) % 2),
+        ),
+      ])
+        verifyWitness(refill(board, seed));
+    }
+  });
+
+  it("replays identical states, ignores score/history/colors, and can vary with board occupancy", () => {
+    const board = Array.from({ length: 8 }, (_, r) =>
+      Array.from({ length: 8 }, (_, c) => +(r !== c)),
+    );
+    const state = fixture(board);
+    state.board[0]![1] = 0;
+    state.tray = [mono(), null, null];
+    const changed = clone(state);
+    Object.assign(changed, {
+      score: 99999,
+      moves: 99,
+      lines: 123,
+      combo: 7,
+      bestCombo: 9,
+    });
+    changed.board = changed.board.map((row) =>
+      row.map((cell) => (cell ? 7 : 0)),
+    );
+    freeze(state);
+    const a = placePiece(state, 0, 0, 1)!.state;
+    const b = placePiece(changed, 0, 0, 1)!.state;
+    expect(a).toEqual(placePiece(state, 0, 0, 1)!.state);
+    expect(a.tray).toEqual(b.tray);
+    expect(a.rng).toBe(b.rng);
+    const sparse = empty();
+    sparse[0]![1] = 1;
+    expect(refill(board, 42).tray).not.toEqual(refill(sparse, 42).tray);
+  });
+
+  it("keeps 300 successive witnessed rounds alive without false terminal refills", () => {
+    let state = newGame(875);
+    for (let round = 1; round <= 300; round++) {
+      expect(state.round).toBe(round);
+      expect(state.over).toBe(false);
+      const witness = solveTray(state.board, state.tray)!;
+      expect(witness).toHaveLength(3);
+      for (const { index, row, col } of witness)
+        state = placePiece(state, index, row, col)!.state;
+    }
+  });
+
+  it("benchmarks bounded constructive refills and exact adversarial solves", () => {
+    const board = Array.from({ length: 8 }, (_, r) =>
+      Array.from({ length: 8 }, (_, c) => +(r !== c)),
+    );
+    const started = performance.now();
+    for (let seed = 0; seed < 1000; seed++) {
+      const state = refill(board, seed);
+      if (!solveTray(state.board, state.tray)) throw new Error("Unfair tray");
+    }
+    const elapsed = performance.now() - started;
+    console.info(
+      `Fair engine: 1000 dense-board refills + exact solves in ${elapsed.toFixed(1)}ms`,
+    );
+    // Generous CI regression ceiling, not a device-specific latency promise.
+    expect(elapsed).toBeLessThan(5000);
+  });
+});
+
 describe("persisted state validation", () => {
+  it.each([undefined, 1, 2])(
+    "preserves supported rules version %s without migrating",
+    (rulesVersion) => {
+      const state = clone({ ...newGame(123), rulesVersion });
+      const before = clone(state);
+      expect(validateGameState(state)).toBe(true);
+      expect(state).toEqual(before);
+    },
+  );
+
   it("accepts JSON round trips without modifying their contents", () => {
     const state = clone(newGame(123));
     const before = clone(state);
@@ -405,6 +615,10 @@ describe("persisted state validation", () => {
     ["rng", 1.2],
     ["rng", 4294967296],
     ["over", "false"],
+    ["rulesVersion", 0],
+    ["rulesVersion", 3],
+    ["rulesVersion", null],
+    ["rulesVersion", "2"],
   ])("rejects invalid %s = %s", (key, value) => {
     expect(validateGameState({ ...newGame(1), [key]: value })).toBe(false);
   });

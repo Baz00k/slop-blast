@@ -1,0 +1,21 @@
+export const skins = [
+  { id: "gem", name: "Gems", caption: "Classic beveled blocks" },
+  { id: "jelly", name: "Jellies", caption: "Soft & glossy" },
+  { id: "candy", name: "Candy", caption: "A little extra color" },
+  { id: "pixel", name: "Pixels", caption: "A tiny arcade" },
+] as const;
+export type Skin = (typeof skins)[number]["id"];
+export type Appearance = { skin: Skin; autoSkins: boolean };
+export function validAppearance(value: unknown): value is Appearance {
+  const v = value as Appearance | null;
+  return (
+    !!v &&
+    skins.some((skin) => skin.id === v.skin) &&
+    typeof v.autoSkins === "boolean"
+  );
+}
+export function nextSkin(current: Skin): Skin {
+  return skins[
+    (skins.findIndex((skin) => skin.id === current) + 1) % skins.length
+  ].id;
+}
