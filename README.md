@@ -63,7 +63,7 @@ docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml up --
 curl --fail http://localhost:8080/healthz
 ```
 
-Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.1.0` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
+Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.1.1` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
 
 The image builds with Node.js 24, then serves only static files using unprivileged nginx on port 8080. Nginx is a static file server here, not a second reverse proxy. There is no database or persistent server volume. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification.
 

@@ -55,11 +55,12 @@
 }
 .skin-picker {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin: 16px 0 22px;
 }
 .skin-option {
+  min-width: 0;
   position: relative;
   min-height: 84px;
   border: 1px solid #dce5dd;
@@ -79,8 +80,8 @@
 }
 .skin-option .block {
   display: inline-block;
-  width: 20px;
-  height: 20px;
+  width: clamp(14px, 4.1vw, 20px);
+  height: clamp(14px, 4.1vw, 20px);
 }
 .skin-option strong {
   font-size: 11px;

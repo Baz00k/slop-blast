@@ -5,5 +5,5 @@ services:
     build:
       context: .
       args:
-        VERSION: ${SLOP_BLAST_VERSION:-1.1.0}
+        VERSION: ${SLOP_BLAST_VERSION:-1.1.1}
         REVISION: ${SLOP_BLAST_REVISION:-unknown}

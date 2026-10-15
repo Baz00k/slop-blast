@@ -70,5 +70,9 @@ test('phone game and touch controls fit above navigation, including short viewpo
     expect(tray!.y).toBeGreaterThanOrEqual(board!.y + board!.height - 1);
     expect(toolbar!.y + toolbar!.height, `Toolbar hidden at ${width}x${height}`).toBeLessThanOrEqual(nav!.y + 1);
     for (const selector of ['.current-score strong', '.mode-label']) expect((await page.locator(selector).boundingBox())!.height).toBeGreaterThan(8);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const sizes = await page.locator('.modal').evaluate(el => ({ client: el.clientWidth, scroll: el.scrollWidth }));
+    expect(sizes.scroll, `Settings content overflows at ${width}px`).toBeLessThanOrEqual(sizes.client);
+    await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   }
 });
