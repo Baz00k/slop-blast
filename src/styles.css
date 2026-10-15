@@ -228,6 +228,9 @@ nav .nav-item {
   border-radius: 50%;
   background: #68b39a;
 }
+.mobile-title {
+  display: none;
+}
 .page-header h1 {
   font-family: Manrope, sans-serif;
   font-size: 31px;
@@ -1891,6 +1894,277 @@ nav .nav-item {
   .mobile-nav {
     padding-top: 8px;
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+}
+/* Phone play space: reserve room for the tray and real touch targets before
+   sizing the square board. Navigation stays in flow, never over the game. */
+@media (max-width: 600px) {
+  .main-content {
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  .page-header {
+    height: 48px;
+    padding: 0 16px;
+    margin: 0 auto;
+    max-width: 470px;
+    gap: 8px;
+  }
+  .page-header .eyebrow,
+  .page-header p,
+  .page-header .desktop-title,
+  .main-footer {
+    display: none;
+  }
+  .page-header .mobile-title {
+    display: block;
+    font-size: 21px;
+    margin: 0;
+    line-height: 28px;
+    letter-spacing: -0.6px;
+  }
+  .header-actions {
+    padding: 0;
+    margin: 0;
+    gap: 0;
+  }
+  .header-actions .icon-button {
+    width: 44px;
+    height: 44px;
+    color: #bac8e4;
+  }
+  .header-actions .icon-button svg {
+    width: 20px;
+  }
+  .play-layout {
+    max-width: 470px;
+    padding: 0 10px;
+  }
+  .game-card {
+    width: min(
+      100%,
+      max(
+        276px,
+        calc(
+          100dvh - 291px - env(safe-area-inset-top) -
+            env(safe-area-inset-bottom)
+        )
+      )
+    );
+    margin: 0 auto;
+    padding: 8px 12px 0;
+    border-radius: 16px;
+  }
+  .game-topline {
+    position: absolute;
+    top: 10px;
+    left: 16px;
+    padding: 0;
+  }
+  .mode-label {
+    font-size: 10px;
+    letter-spacing: 1px;
+    line-height: 14px;
+    color: #b5c5e6;
+  }
+  .game-help {
+    display: none;
+  }
+  .score-row {
+    height: 74px;
+    padding: 12px 2px 6px;
+    grid-template-columns: 1fr 1.2fr 1fr;
+  }
+  .current-score > span,
+  .best-score > span,
+  .combo-score > span {
+    font-size: 10px;
+    letter-spacing: 1px;
+    line-height: 13px;
+  }
+  .current-score > span {
+    color: #b7c6e5;
+  }
+  .current-score > strong {
+    font-size: 36px;
+    line-height: 40px;
+    margin-top: 0;
+  }
+  .best-score,
+  .combo-score {
+    gap: 5px;
+    padding-top: 14px;
+  }
+  .combo-score {
+    color: #b2c0df;
+  }
+  .best-score > span,
+  .combo-score > span {
+    gap: 3px;
+  }
+  .best-score strong,
+  .combo-score strong {
+    font-size: 17px;
+  }
+  .board {
+    width: 100%;
+    aspect-ratio: 1;
+    padding: 5px;
+    gap: 3px;
+  }
+  .tray {
+    min-height: 82px;
+    height: 82px;
+    padding: 5px 0;
+    gap: 4px;
+  }
+  .tray-slot {
+    height: 72px;
+    padding: 0;
+  }
+  .tray-slot .piece {
+    transform: scale(0.9);
+  }
+  .game-hint {
+    display: none;
+  }
+  .game-toolbar {
+    min-height: 49px;
+    margin: 0 -12px;
+    padding: 2px 6px;
+    gap: 0;
+  }
+  .game-toolbar button {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0 5px;
+    font-size: 11px;
+    gap: 5px;
+    color: #c1cde5;
+  }
+  .game-toolbar button > svg {
+    width: 18px;
+  }
+  .game-toolbar button:last-child span {
+    max-width: 69px;
+    white-space: normal;
+    text-align: left;
+    line-height: 14px;
+  }
+  .toolbar-divider {
+    display: none;
+  }
+  .mobile-nav {
+    position: static;
+    max-width: 450px;
+    margin: 4px auto 0;
+    min-height: 48px;
+    padding: 0 6px;
+    background: transparent;
+    border: 0;
+    backdrop-filter: none;
+  }
+  .mobile-nav button {
+    min-height: 44px;
+    min-width: 64px;
+    padding: 3px 6px;
+    gap: 3px;
+    font-size: 11px;
+    line-height: 14px;
+    color: #b0bfdd;
+  }
+  .mobile-nav button svg {
+    width: 18px;
+    height: 18px;
+  }
+  .modal-backdrop {
+    padding: max(10px, env(safe-area-inset-top)) 12px
+      max(10px, env(safe-area-inset-bottom));
+  }
+  .modal {
+    padding: 20px;
+    max-height: calc(
+      100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+    );
+    overscroll-behavior: contain;
+    scroll-padding: 16px;
+  }
+  .modal-close {
+    position: sticky;
+    top: 0;
+    float: right;
+    margin: -10px -10px 0 0;
+    width: 44px;
+    height: 44px;
+    z-index: 2;
+    background: #fcfdfb;
+    box-shadow: 0 2px 8px #2531450d;
+  }
+  .modal h2 {
+    font-size: 23px;
+    margin-top: 8px;
+  }
+  .modal-intro,
+  .rules {
+    font-size: 13px;
+    color: #596772;
+  }
+  .fine-print,
+  .theme-option > small,
+  .setting-row small,
+  .stats-grid span {
+    font-size: 11px;
+    color: #64716a;
+  }
+  .theme-option {
+    padding: 7px;
+    min-width: 0;
+  }
+  .theme-option > strong {
+    font-size: 12px;
+  }
+  .theme-picker {
+    gap: 6px;
+  }
+  .setting-row {
+    min-height: 64px;
+  }
+  .primary-button,
+  .secondary-button {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .game-over {
+    inset: 0 0 49px;
+    overflow: auto;
+  }
+  .sr-only {
+    position: fixed;
+  }
+  .toast {
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  [data-theme="bloom"] .mode-label,
+  [data-theme="bloom"] .current-score > span,
+  [data-theme="bloom"] .game-toolbar button,
+  [data-theme="bloom"] .header-actions .icon-button,
+  [data-theme="bloom"] .mobile-nav button,
+  [data-theme="bloom"] .combo-score {
+    color: #74585a;
+  }
+  [data-theme="bloom"] .best-score {
+    color: #80592f;
+  }
+  [data-theme="bloom"] .mobile-nav {
+    background: transparent;
+  }
+  [data-theme="bloom"] .mobile-nav button.active {
+    color: #375e4b;
+  }
+}
+@media (max-width: 360px), (max-width: 600px) and (max-height: 600px) {
+  .tray-slot .piece {
+    transform: scale(0.76);
   }
 }
 .update-box {

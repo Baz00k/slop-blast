@@ -62,4 +62,49 @@ describe("portable save backups", () => {
     restoreBackup(text);
     expect(values.get("unrelated")).toBe("keep me");
   });
+  it("round-trips more than 200 historical runs and refuses unimportable exports", () => {
+    const game = JSON.stringify(newGame(1));
+    for (let i = 1; i <= 201; i++) values.set(`slop:game:challenge:${i}`, game);
+    expect(Object.keys(parseBackup(exportBackup()).entries)).toHaveLength(201);
+    for (let i = 202; i <= 2001; i++)
+      values.set(`slop:game:challenge:${i}`, game);
+    expect(() => exportBackup()).toThrow("Invalid backup size");
+  });
+  it("rolls successful writes back in reverse order when quota runs out", () => {
+    const original = {
+      "slop:stats":
+        JSON.stringify({ best: 1, combo: 0, games: 0, lines: 0 }) +
+        " ".repeat(300),
+      "slop:appearance": JSON.stringify({ skin: "gem", autoSkins: true }),
+    };
+    for (const [key, value] of Object.entries(original)) values.set(key, value);
+    const quota = [...values.values()].reduce(
+      (sum, value) => sum + value.length,
+      0,
+    );
+    const entries = {
+      "slop:stats": JSON.stringify({ best: 99, combo: 0, games: 0, lines: 0 }),
+      "slop:appearance":
+        JSON.stringify({ skin: "candy", autoSkins: false }) + " ".repeat(200),
+      "slop:game:classic": JSON.stringify(newGame(123)),
+    };
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        const nextSize =
+          [...values.entries()]
+            .filter(([k]) => k !== key)
+            .reduce((sum, [, v]) => sum + v.length, 0) + value.length;
+        if (nextSize > quota) throw new Error("Quota exceeded");
+        values.set(key, value);
+      },
+      removeItem: (key: string) => values.delete(key),
+    });
+    expect(() =>
+      restoreBackup(
+        JSON.stringify({ format: "slop-blast-backup", version: 1, entries }),
+      ),
+    ).toThrow("Quota exceeded");
+    expect(Object.fromEntries(values)).toEqual(original);
+  });
 });

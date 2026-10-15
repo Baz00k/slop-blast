@@ -55,7 +55,7 @@ export function parseBackup(text: string): Backup {
   )
     throw new Error("Not a supported Slop Blast backup.");
   const entries = Object.entries(backup.entries);
-  if (!entries.length || entries.length > 200)
+  if (!entries.length || entries.length > 2000)
     throw new Error("Invalid backup size.");
   for (const [key, raw] of entries) {
     if (
@@ -82,7 +82,7 @@ export function exportBackup(): string {
       /* Skip old corrupt entries. */
     }
   }
-  return JSON.stringify(
+  const text = JSON.stringify(
     {
       format: "slop-blast-backup",
       version: 1,
@@ -92,6 +92,9 @@ export function exportBackup(): string {
     null,
     2,
   );
+  // Never offer a download that our own importer cannot read.
+  parseBackup(text);
+  return text;
 }
 /** Validate first and roll back any partial writes if browser storage is full. */
 export function restoreBackup(text: string): void {
@@ -99,11 +102,16 @@ export function restoreBackup(text: string): void {
   const previous = Object.fromEntries(
     Object.keys(backup.entries).map((key) => [key, localStorage.getItem(key)]),
   );
+  const written: string[] = [];
   try {
-    for (const [key, value] of Object.entries(backup.entries))
+    for (const [key, value] of Object.entries(backup.entries)) {
       localStorage.setItem(key, value);
+      written.push(key);
+    }
   } catch (error) {
-    for (const [key, value] of Object.entries(previous)) {
+    // Undo later expansions before restoring earlier, larger values.
+    for (const key of written.reverse()) {
+      const value = previous[key];
       try {
         if (value === null) localStorage.removeItem(key);
         else localStorage.setItem(key, value);

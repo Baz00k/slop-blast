@@ -294,16 +294,26 @@ export default function App() {
   }
   const commitRef = useRef(commit);
   commitRef.current = commit;
+  function boardGeometry() {
+    const first =
+      boardRef.current?.querySelector<HTMLElement>('[role="gridcell"]');
+    const second = first?.nextElementSibling as HTMLElement | null;
+    if (!first || !second) return null;
+    const cell = first.getBoundingClientRect();
+    const pitch = second.getBoundingClientRect().left - cell.left;
+    return { left: cell.left, top: cell.top, pitch, gap: pitch - cell.width };
+  }
   function targetAt(d: Drag) {
-    const rect = boardRef.current?.getBoundingClientRect();
+    const geometry = boardGeometry();
     const piece = gameRef.current.tray[d.index];
-    if (!rect || !piece) return null;
-    const pitch = (rect.width - 13) / 8;
-    const x = d.x - (piece.shape[0].length * pitch - 3) / 2;
-    const y = d.y - (piece.shape.length * pitch - 3) / 2 - (d.touch ? 82 : 18);
+    if (!geometry || !piece) return null;
+    const { pitch, gap, left, top } = geometry;
+    const x = d.x - (piece.shape[0].length * pitch - gap) / 2;
+    const y =
+      d.y - (piece.shape.length * pitch - gap) / 2 - (d.touch ? 82 : 18);
     return {
-      row: Math.round((y - rect.top - 8) / pitch),
-      col: Math.round((x - rect.left - 8) / pitch),
+      row: Math.round((y - top) / pitch),
+      col: Math.round((x - left) / pitch),
     };
   }
   useEffect(() => {
@@ -370,8 +380,7 @@ export default function App() {
     if (e.button !== 0 || game.over || panel || dragRef.current) return;
     e.preventDefault();
     setSelected(index);
-    const cell =
-      ((boardRef.current?.getBoundingClientRect().width ?? 400) - 13) / 8;
+    const cell = boardGeometry()?.pitch ?? 45;
     const next = {
       pointerId: e.pointerId,
       index,
@@ -493,9 +502,10 @@ export default function App() {
             <div className="eyebrow">
               <span className="live-dot" /> A LITTLE PLAY GOES A LONG WAY
             </div>
-            <h1>
+            <h1 className="desktop-title">
               Make a little room<span>.</span>
             </h1>
+            <h1 className="mobile-title">Slop Blast</h1>
             <p>Clear some blocks. Clear your mind.</p>
           </div>
           <div className="header-actions">
