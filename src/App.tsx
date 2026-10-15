@@ -982,10 +982,10 @@ export default function App() {
               </div>
               <p className="fine-print">
                 Your run ends when none of the remaining pieces fits. No
-                revives, paid boosts, timers, or forced breaks. Every new set
-                has a solution: plan the order and use clears to make room. Your
-                moves can block the remaining pieces. Dealing never targets your
-                score.
+                revives, paid boosts, timers, or forced breaks.{" "}
+                {game.rulesVersion === 2
+                  ? "Every new set has a solution: plan the order and use clears to make room. Your moves can block the remaining pieces. Dealing never targets your score."
+                  : "This saved run uses legacy random dealing. Start a new game for guaranteed-solvable sets; your records stay saved."}
               </p>
               <p className="fine-print">
                 Keyboard: Tab to a piece and press Enter. Tab to the grid, use
