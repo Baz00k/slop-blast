@@ -1905,6 +1905,71 @@ nav .nav-item {
   line-height: 1.7;
   margin-top: 20px;
 }
+@media (min-width: 981px) and (max-height: 900px) {
+  .main-content {
+    padding-top: 28px;
+  }
+  .page-header {
+    margin-bottom: 23px;
+  }
+  .play-layout {
+    grid-template-columns: minmax(
+        300px,
+        min(560px, calc(100dvh - 370px))
+      ) minmax(220px, 280px);
+    justify-content: center;
+  }
+  .game-card {
+    padding-top: 16px;
+  }
+  .score-row {
+    padding-top: 8px;
+    padding-bottom: 14px;
+  }
+  .current-score > strong {
+    font-size: 38px;
+  }
+  .tray {
+    min-height: 96px;
+    padding-top: 12px;
+    padding-bottom: 3px;
+  }
+  .tray-slot {
+    height: 76px;
+  }
+  .game-hint {
+    min-height: 28px;
+    padding-bottom: 8px;
+  }
+  .game-toolbar {
+    min-height: 45px;
+    padding-top: 13px;
+    padding-bottom: 13px;
+  }
+  .right-rail {
+    gap: 19px;
+  }
+  .daily-art {
+    height: 50px;
+    margin-bottom: 9px;
+  }
+  .daily-card {
+    padding-top: 18px;
+    padding-bottom: 18px;
+  }
+  .daily-card h2 {
+    font-size: 22px;
+  }
+  .daily-card p {
+    margin-bottom: 17px;
+  }
+  .how-step {
+    margin-top: 13px;
+  }
+  .quote-card {
+    display: none;
+  }
+}
 .update-box > span {
   flex: 1;
 }

@@ -637,7 +637,20 @@ export default function App() {
                   }}
                 >
                   {piece ? (
-                    <PieceView piece={piece} />
+                    <PieceView
+                      piece={piece}
+                      cell={Math.min(
+                        23,
+                        Math.floor(
+                          (76 - (piece.shape.length - 1) * 2) /
+                            piece.shape.length,
+                        ),
+                        Math.floor(
+                          (94 - (piece.shape[0].length - 1) * 2) /
+                            piece.shape[0].length,
+                        ),
+                      )}
+                    />
                   ) : (
                     <span className="used-piece">
                       <Check size={18} />
@@ -791,7 +804,8 @@ export default function App() {
             <ShieldCheck size={14} /> Always free. Always ad-free.
           </span>
           <span>
-            One more line? We get it. <span className="footer-star">✳</span>
+            One more line? We get it.{" "}
+            <Sparkles className="footer-star" size={17} />
           </span>
         </footer>
         <nav className="mobile-nav" aria-label="Mobile navigation">

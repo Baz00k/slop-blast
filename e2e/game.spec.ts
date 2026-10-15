@@ -363,3 +363,52 @@ test('phone widths keep the board, tray and dialogs inside the viewport', async 
     await page.getByRole('button', { name: 'Close dialog' }).click();
   }
 });
+
+test('Daily survives reload and replays its original seed after UTC midnight', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-10-15T23:59:50Z') });
+  await loadFixture(page);
+  const dailyButton = page.getByRole('navigation', { name: test.info().project.name.startsWith('phone') ? 'Mobile navigation' : 'Game modes' }).getByRole('button', { name: test.info().project.name.startsWith('phone') ? 'Daily' : 'Daily puzzle', exact: true });
+  await dailyButton.click();
+  await page.getByRole('dialog').getByRole('button', { name: "Play today's puzzle" }).click();
+  const key = 'slop:game:daily:20261015';
+  await expectSaved(page, newGame(20261015), key);
+  await page.clock.setSystemTime(new Date('2026-10-16T00:00:10Z'));
+  await page.getByRole('button', { name: 'New game', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Replay the same puzzle' }).click();
+  await expectSaved(page, newGame(20261015), key);
+  await page.reload();
+  await expect(page.locator('.mode-label')).toHaveText('DAILY PUZZLE');
+  await expectSaved(page, newGame(20261015), key);
+});
+
+test('leaving a challenge clears its URL and restores Classic after reload', async ({ page }) => {
+  await page.goto('/?seed=711');
+  await expect(page.locator('.mode-label')).toHaveText('FRIEND CHALLENGE');
+  await page.getByRole('navigation', { name: test.info().project.name.startsWith('phone') ? 'Mobile navigation' : 'Game modes' }).getByRole('button', { name: 'Classic', exact: true }).click();
+  await expect(page).toHaveURL('http://127.0.0.1:4173/');
+  await expect(page.locator('.mode-label')).toHaveText('CLASSIC');
+  const classic = await saved(page);
+  await page.reload();
+  await expect(page.locator('.mode-label')).toHaveText('CLASSIC');
+  await expectSaved(page, classic);
+});
+
+test('other pointers cannot commit a drag and Escape cancels it', async ({ page }) => {
+  test.skip(test.info().project.name.startsWith('phone'), 'Physical mouse pointer ownership test');
+  const initial = basicFixture();
+  await loadFixture(page, initial);
+  await pieceButton(page, 2).scrollIntoViewIfNeeded();
+  const source = await pieceButton(page, 2).boundingBox();
+  const destination = await dragDestination(page, initial.tray[2]!, 3, 2, false);
+  await page.mouse.move(source!.x + source!.width / 2, source!.y + source!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(destination.x, destination.y, { steps: 8 });
+  await expect(page.locator('.floating-piece')).toHaveCount(1);
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 99 })));
+  await expect(page.locator('.floating-piece')).toHaveCount(1);
+  await expectSaved(page, initial);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.floating-piece')).toHaveCount(0);
+  await page.mouse.up();
+  await expectSaved(page, initial);
+});
