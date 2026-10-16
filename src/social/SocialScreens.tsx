@@ -12,9 +12,18 @@ export function FriendsScreen(props: ScreenProps) {
 
 export function LeaderboardsScreen({
   initialMode,
+  initialScope,
   ...props
-}: ScreenProps & { initialMode: "classic" | "daily" }) {
+}: ScreenProps & {
+  initialMode: "classic" | "daily";
+  initialScope?: "global" | "friends";
+}) {
   return (
-    <SocialPanel {...props} section="leaderboard" initialMode={initialMode} />
+    <SocialPanel
+      {...props}
+      section="leaderboard"
+      initialMode={initialMode}
+      initialScope={initialScope}
+    />
   );
 }

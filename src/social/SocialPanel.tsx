@@ -38,12 +38,14 @@ export default function SocialPanel({
   account,
   section = "account",
   initialMode = "classic",
+  initialScope = "global",
   onAccount,
   social,
 }: {
   account: AccountController;
   section?: Section;
   initialMode?: "classic" | "daily";
+  initialScope?: "global" | "friends";
   onAccount?: () => void;
   social?: AccountSync;
 }) {
@@ -54,7 +56,7 @@ export default function SocialPanel({
   const [friends, setFriends] = useState<FriendEntry[]>([]);
   const [passkeys, setPasskeys] = useState<PasskeyEntry[]>([]);
   const [mode, setMode] = useState<"classic" | "daily">(initialMode);
-  const [scope, setScope] = useState<"global" | "friends">("global");
+  const [scope, setScope] = useState<"global" | "friends">(initialScope);
   const [ranking, setRanking] = useState<{
     entries: LeaderboardEntry[];
     day: string | null;
@@ -66,6 +68,7 @@ export default function SocialPanel({
   const user = account.session?.user;
   const disabled = !account.online || !account.ready || !!account.busy;
   const available = !!account.session?.enabled;
+  const showFeedback = account.online && tab === account.feedbackScope;
   const refresh = () => setReload((value) => value + 1);
   useEffect(() => {
     setConfirm(null);
@@ -78,7 +81,8 @@ export default function SocialPanel({
     if (!available || (tab !== "leaderboard" && !user)) return;
     if (!account.online) {
       setLoading(false);
-      setViewError("You're offline. Reconnect to load this view.");
+      setViewError("");
+      setRanking(null);
       return;
     }
     let active = true;
@@ -125,15 +129,22 @@ export default function SocialPanel({
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode]);
+  useEffect(() => {
+    setScope(user ? initialScope : "global");
+  }, [initialScope, user?.id]);
   const mutate = async (
     description: string,
     path: string,
     method: string,
     body: unknown,
   ) => {
-    const success = await account.run(description, async () => {
-      await account.call(path, method, body);
-    });
+    const success = await account.run(
+      description,
+      async () => {
+        await account.call(path, method, body);
+      },
+      "friends",
+    );
     if (success) {
       setConfirm(null);
       refresh();
@@ -158,13 +169,13 @@ export default function SocialPanel({
   };
   return (
     <div className="social-panel">
-      {!account.online && (tab !== "account" || !user) && (
+      {!account.online && (
         <p className="social-message" role="status">
           <WifiOff size={17} />
           Offline. Reconnect to use account features.
         </p>
       )}
-      {!account.session && (
+      {tab === "account" && account.online && !account.session && (
         <p className="social-message" role="status">
           {account.error || "Checking account availability…"}
           <Button
@@ -189,23 +200,25 @@ export default function SocialPanel({
           </div>
         </div>
       )}
-      {account.busy && (
+      {showFeedback && account.busy && (
         <p className="social-message" role="status" aria-live="polite">
           {account.busy}
         </p>
       )}
-      {account.error && account.session && (
-        <p className="social-error" role="alert">
-          {account.error}
-        </p>
-      )}
-      {account.notice && (
+      {showFeedback &&
+        account.error &&
+        (tab !== "account" || account.session) && (
+          <p className="social-error" role="alert">
+            {account.error}
+          </p>
+        )}
+      {showFeedback && tab === "account" && account.notice && (
         <p className="social-message" role="status">
           <Check size={17} />
           {account.notice}
         </p>
       )}
-      {viewError && (
+      {account.online && viewError && (
         <p className="social-error" role="alert">
           {viewError}{" "}
           <Button
@@ -233,42 +246,45 @@ export default function SocialPanel({
           </div>
           {user && social && (
             <>
-              {!social.conflict &&
-                (!account.online || social.syncState !== "off") && (
+              {account.online &&
+                !social.conflict &&
+                social.syncState !== "off" && (
                   <p className="social-copy" role="status">
-                    {!account.online
-                      ? "Offline"
-                      : {
-                          off: "",
-                          loading: "Loading saved progress…",
-                          saving: "Saving…",
-                          saved: "Saved",
-                          queued: "Waiting to save…",
-                          conflict: "Choose a game to continue.",
-                          error:
-                            "Couldn't save. Your game is still on this device.",
-                        }[social.syncState]}
+                    {
+                      {
+                        off: "",
+                        loading: "Loading saved progress…",
+                        saving: "Saving…",
+                        saved: "Saved",
+                        queued: "Waiting to save…",
+                        conflict: "Choose a game to continue.",
+                        error:
+                          "Couldn't save. Your game is still on this device.",
+                      }[social.syncState]
+                    }
                   </p>
                 )}
-              {social.notice && (
+              {account.online && social.notice && (
                 <p className="social-copy" role="status">
                   {social.notice}
                 </p>
               )}
-              {social.error && !social.conflict && (
+              {account.online && social.error && !social.conflict && (
                 <p className="social-error" role="alert">
                   {social.error}
                 </p>
               )}
-              {social.syncState === "error" && !social.conflict && (
-                <Button
-                  variant="action"
-                  disabled={disabled}
-                  onClick={() => void social.retrySync()}
-                >
-                  Try saving again
-                </Button>
-              )}
+              {account.online &&
+                social.syncState === "error" &&
+                !social.conflict && (
+                  <Button
+                    variant="action"
+                    disabled={disabled}
+                    onClick={() => void social.retrySync()}
+                  >
+                    Try saving again
+                  </Button>
+                )}
               {social.conflict && (
                 <div className="social-confirm">
                   <p>Both games changed. Choose which one to continue.</p>
@@ -385,7 +401,7 @@ export default function SocialPanel({
                   Refresh
                 </Button>
               </div>
-              {loading ? (
+              {account.online && loading ? (
                 <p role="status" className="social-copy">
                   Loading passkeys…
                 </p>
@@ -406,12 +422,14 @@ export default function SocialPanel({
                             className="social-danger"
                             disabled={disabled}
                             onClick={() =>
-                              void mutate(
-                                "Removing passkey…",
-                                "passkeys",
-                                "DELETE",
-                                { id: key.id },
-                              )
+                              void account
+                                .removePasskey(key.id)
+                                .then((success) => {
+                                  if (success) {
+                                    setConfirm(null);
+                                    refresh();
+                                  }
+                                })
                             }
                           >
                             Confirm remove
@@ -438,6 +456,7 @@ export default function SocialPanel({
                   ))}
                 </ul>
               ) : (
+                account.online &&
                 !viewError && (
                   <p className="social-copy">
                     No passkeys loaded. Refresh to try again.
@@ -445,17 +464,8 @@ export default function SocialPanel({
                 )
               )}
               <p className="social-copy">
-                Your last passkey cannot be removed. Adding or removing a key
-                and signing out everywhere require recent verification.
+                Your last passkey cannot be removed.
               </p>
-              <Button
-                variant="secondary"
-                disabled={disabled}
-                onClick={() => void account.authenticate()}
-              >
-                <ShieldCheck size={17} />
-                Verify my passkey again
-              </Button>
               <label className="social-field">
                 New passkey label <span>(optional)</span>
                 <input
@@ -516,8 +526,7 @@ export default function SocialPanel({
                 </div>
               ) : (
                 <Button
-                  variant="action"
-                  className="social-inline social-spaced"
+                  variant="secondary"
                   disabled={disabled}
                   onClick={() => setConfirm("logout-all")}
                 >
@@ -627,7 +636,7 @@ export default function SocialPanel({
                   Refresh
                 </Button>
               </div>
-              {loading ? (
+              {account.online && loading ? (
                 <p role="status" className="social-copy">
                   Loading friends…
                 </p>
@@ -731,6 +740,7 @@ export default function SocialPanel({
                   ))}
                 </ul>
               ) : (
+                account.online &&
                 !viewError && (
                   <p className="social-empty">No friends or requests yet.</p>
                 )
@@ -822,7 +832,7 @@ export default function SocialPanel({
             aria-labelledby={`leaderboard-tab-${mode}`}
             aria-busy={loading}
           >
-            {loading ? (
+            {!account.online ? null : loading ? (
               <p className="social-empty" role="status">
                 Loading leaderboard…
               </p>

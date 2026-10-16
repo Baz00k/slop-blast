@@ -19,6 +19,7 @@ function account(signedIn = true): AccountController {
     busy: "",
     error: "",
     notice: "",
+    feedbackScope: "account",
     call: async <T>(): Promise<T> => {
       throw new Error("Unexpected API call during server render");
     },
@@ -26,6 +27,7 @@ function account(signedIn = true): AccountController {
     refresh: vi.fn<AccountController["refresh"]>(),
     authenticate: vi.fn<AccountController["authenticate"]>(),
     addPasskey: vi.fn<AccountController["addPasskey"]>(),
+    removePasskey: vi.fn<AccountController["removePasskey"]>(),
     logout: vi.fn<AccountController["logout"]>(),
     setNotice: vi.fn(),
     setError: vi.fn(),
@@ -58,6 +60,9 @@ describe("account dialog content", () => {
     expect(markup).toContain("Sign out everywhere");
     expect(markup).not.toContain("social-tabs");
     expect(markup).not.toMatch(/revision|Start ranked|Submit verified|Cloud/);
+    expect(markup).not.toMatch(
+      /Verify my passkey again|recent verification|Passkey verified/,
+    );
     expect(markup).not.toMatch(/Your corner|A little|without an email/);
     expect(markup.match(/Losing every passkey/g)).toHaveLength(1);
   });
@@ -66,17 +71,28 @@ describe("account dialog content", () => {
     const buttons = actions(
       render(createElement(SocialPanel, { account: account() })),
     );
-    expect(buttons.length).toBeGreaterThan(4);
+    expect(buttons.map((button) => button.text.trim())).toEqual([
+      "Refresh",
+      "Add another passkey",
+      "Sign out on this device",
+      "Sign out everywhere",
+    ]);
     for (const button of buttons) {
       expect(button.attributes).toMatch(
         /data-variant="(?:action|default|secondary)"/,
       );
       expect(button.attributes).toMatch(/class="[^\"]+"/);
     }
-    for (const text of ["Refresh", "Sign out everywhere"])
-      expect(
-        buttons.find((button) => button.text.trim() === text)?.attributes,
-      ).toContain('data-variant="action"');
+    expect(
+      buttons.find((button) => button.text.trim() === "Refresh")?.attributes,
+    ).toContain('data-variant="action"');
+    const signOut = buttons.find(
+      (button) => button.text.trim() === "Sign out everywhere",
+    )!;
+    expect(signOut.attributes).toContain('data-variant="secondary"');
+    expect(signOut.attributes).toMatch(/w-full/);
+    expect(signOut.attributes).toMatch(/justify-center/);
+    expect(signOut.attributes).not.toContain("social-inline");
   });
 
   it("offers passkey authentication with one concise access-loss warning", () => {
@@ -148,6 +164,134 @@ describe("account dialog content", () => {
   });
 });
 
+describe("scoped account feedback and offline views", () => {
+  it.each(["account", "friends", "leaderboard"] as const)(
+    "keeps account feedback scoped away from %s unless it is Account",
+    (section) => {
+      const markup = render(
+        createElement(SocialPanel, {
+          account: {
+            ...account(),
+            busy: "Account action pending",
+            error: "Account action failed",
+            notice: "Signed in as player_one.",
+          },
+          section,
+        }),
+      );
+      for (const text of [
+        "Account action pending",
+        "Account action failed",
+        "Signed in as player_one.",
+      ])
+        expect(markup.includes(text)).toBe(section === "account");
+    },
+  );
+
+  it.each([
+    "Passkey verified. You can retry the protected action.",
+    "Signed in as player_one.",
+  ])(
+    "never leaks a stale successful authentication notice to Leaderboards: %s",
+    (notice) => {
+      const markup = render(
+        createElement(LeaderboardsScreen, {
+          account: { ...account(), notice },
+          onAccount: vi.fn(),
+          initialMode: "classic",
+        }),
+      );
+      expect(markup).not.toContain(notice);
+    },
+  );
+
+  it.each(["account", "friends", "leaderboard"] as const)(
+    "shows Friends mutation feedback only on Friends, not %s",
+    (section) => {
+      const markup = render(
+        createElement(SocialPanel, {
+          account: {
+            ...account(),
+            feedbackScope: "friends",
+            error: "Friend request failed",
+            busy: "Sending request…",
+          },
+          section,
+        }),
+      );
+      expect(markup.includes("Friend request failed")).toBe(
+        section === "friends",
+      );
+      expect(markup.includes("Sending request…")).toBe(section === "friends");
+    },
+  );
+
+  it.each(["account", "friends", "leaderboard"] as const)(
+    "renders just one offline notice on %s with no disabled retry or stale account feedback",
+    (section) => {
+      const markup = render(
+        createElement(SocialPanel, {
+          account: {
+            ...account(),
+            online: false,
+            error: "You're offline. Reconnect.",
+            notice: "Signed in as player_one.",
+          },
+          social: sync({
+            syncState: "error",
+            error: "You're offline. Reconnect.",
+            notice: "Offline",
+          }),
+          section,
+        }),
+      );
+      expect(markup.match(/Offline|offline/g)).toHaveLength(1);
+      expect(markup).not.toMatch(
+        /Checking account availability|Try again|Try saving again|Signed in as/,
+      );
+    },
+  );
+
+  it.each(["account", "friends", "leaderboard"] as const)(
+    "does not claim to be checking account availability offline without a session on %s",
+    (section) => {
+      const markup = render(
+        createElement(SocialPanel, {
+          account: { ...account(), session: null, online: false, ready: false },
+          section,
+        }),
+      );
+      expect(markup.match(/Offline|offline/g)).toHaveLength(1);
+      expect(markup).not.toMatch(
+        /Checking account availability|Retry|Try again/,
+      );
+    },
+  );
+
+  it("keeps online availability failures actionable only in Account", () => {
+    const unavailable = {
+      ...account(),
+      session: null,
+      ready: false,
+      error: "Server could not be reached",
+    };
+    const markup = render(createElement(SocialPanel, { account: unavailable }));
+    expect(markup).toContain("Server could not be reached");
+    expect(
+      actions(markup).find((button) => button.text === "Retry")?.attributes,
+    ).not.toMatch(/\sdisabled(?:=|\s|$)/);
+    const leaderboard = render(
+      createElement(SocialPanel, {
+        account: unavailable,
+        section: "leaderboard",
+      }),
+    );
+    expect(leaderboard).not.toMatch(
+      /Server could not be reached|Checking account availability|Retry/,
+    );
+  });
+});
+
 describe("dedicated social screens", () => {
   it("renders Friends with a real username request form, without Account tabs", () => {
     const markup = render(
@@ -202,4 +346,20 @@ describe("dedicated social screens", () => {
       ).toContain('data-variant="action"');
     },
   );
+  it("forwards the requested Friends leaderboard scope", () => {
+    const markup = render(
+      createElement(LeaderboardsScreen, {
+        account: account(),
+        onAccount: vi.fn(),
+        initialMode: "daily",
+        initialScope: "friends",
+      }),
+    );
+    expect(
+      actions(markup).find((button) => button.text === "Friends")?.attributes,
+    ).toContain('aria-pressed="true"');
+    expect(
+      actions(markup).find((button) => button.text === "Everyone")?.attributes,
+    ).toContain('aria-pressed="false"');
+  });
 });

@@ -5,13 +5,25 @@ import {
   startRegistration,
   WebAuthnAbortService,
   type PublicKeyCredentialCreationOptionsJSON,
-  type PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
-import type { Profile, SocialSession } from "../social-types";
+import type { SocialSession } from "../social-types";
 import { writeSocial, SOCIAL_PREFIX } from "./proof";
-import { errorMessage, SocialError, SupersededError } from "./client";
+import { errorMessage, SupersededError } from "./client";
 import { SessionAccess } from "./session";
 import { clientId } from "./id";
+import {
+  authenticateAccount,
+  withRecentAuthentication,
+} from "./accountActions";
+
+const ceremonies = {
+  supported: browserSupportsWebAuthn,
+  register: (optionsJSON: PublicKeyCredentialCreationOptionsJSON) =>
+    startRegistration({ optionsJSON }),
+  authenticate: (
+    optionsJSON: Parameters<typeof startAuthentication>[0]["optionsJSON"],
+  ) => startAuthentication({ optionsJSON }),
+};
 
 export function useAccount() {
   const [session, setSession] = useState<SocialSession | null>(null);
@@ -19,6 +31,9 @@ export function useAccount() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [feedbackScope, setFeedbackScope] = useState<"account" | "friends">(
+    "account",
+  );
   const access = useRef<SessionAccess | null>(null);
   if (!access.current) access.current = new SessionAccess();
   const transport = access.current;
@@ -33,7 +48,10 @@ export function useAccount() {
       refreshing: transport.refreshing,
     });
   };
-  transport.onError = setError;
+  transport.onError = (message) => {
+    setFeedbackScope("account");
+    setError(message);
+  };
   transport.onInvalidate = () => WebAuthnAbortService.cancelCeremony();
   const operation = useRef(false);
   const alive = useRef(true);
@@ -48,9 +66,14 @@ export function useAccount() {
     [transport],
   );
   const run = useCallback(
-    async (label: string, action: () => Promise<void>) => {
+    async (
+      label: string,
+      action: () => Promise<void>,
+      scope: "account" | "friends" = "account",
+    ) => {
       if (operation.current) return false;
       operation.current = true;
+      setFeedbackScope(scope);
       setBusy(label);
       setError("");
       setNotice("");
@@ -58,7 +81,10 @@ export function useAccount() {
         await action();
         return true;
       } catch (error) {
-        if (alive.current) setError(errorMessage(error));
+        if (alive.current) {
+          setFeedbackScope(scope);
+          setError(errorMessage(error));
+        }
         return false;
       } finally {
         operation.current = false;
@@ -70,79 +96,75 @@ export function useAccount() {
   const authenticate = useCallback(
     (username?: string, label?: string) =>
       run(username ? "Creating account…" : "Waiting for passkey…", async () => {
-        if (!browserSupportsWebAuthn())
-          throw new SocialError(
-            "Passkeys aren't available here. Use a recent browser over HTTPS (or localhost).",
-          );
-        await transport.prepareAuthentication();
-        const generation = transport.epoch;
         const existing = transport.session?.user;
-        if (username && existing)
-          throw new SocialError("Sign out before creating another account.");
-        const response = username
-          ? await startRegistration({
-              optionsJSON: await call<PublicKeyCredentialCreationOptionsJSON>(
-                "register/options",
-                "POST",
-                { username },
-              ),
-            })
-          : await startAuthentication({
-              optionsJSON: await call<PublicKeyCredentialRequestOptionsJSON>(
-                "login/options",
-                "POST",
-                {},
-              ),
-            });
-        if (generation !== transport.epoch) throw new SupersededError();
-        const result = await call<{ user: Profile; csrfToken: string }>(
-          username ? "register/verify" : "login/verify",
-          "POST",
-          {
-            response,
-            ...(username && label?.trim() ? { label: label.trim() } : {}),
-          },
-        );
-        // The server refuses cross-account reauthentication; never silently relabel an owned game.
-        adopt({ enabled: true, ...result });
+        await authenticateAccount(transport, ceremonies, username, label);
         writeSocial("session-event", clientId());
-        setNotice(
-          existing
-            ? "Passkey verified. You can retry the protected action."
-            : `Signed in as ${result.user.username}.`,
-        );
+        if (!existing)
+          setNotice(`Signed in as ${transport.session!.user!.username}.`);
       }),
-    [call, adopt, run, transport],
+    [run, transport],
+  );
+  const protectedCall = useCallback(
+    <T>(action: () => Promise<T>) =>
+      withRecentAuthentication(transport, action, async (expected) => {
+        setBusy("Confirm with your passkey…");
+        const verified = await authenticateAccount(
+          transport,
+          ceremonies,
+          undefined,
+          undefined,
+          expected,
+        );
+        writeSocial("session-event", clientId());
+        return verified;
+      }),
+    [transport],
   );
   const addPasskey = useCallback(
     (label: string) =>
       run("Adding passkey…", async () => {
-        const generation = transport.epoch;
-        const optionsJSON = await call<PublicKeyCredentialCreationOptionsJSON>(
-          "passkeys/options",
-          "POST",
-          {},
-        );
+        let generation = transport.epoch;
+        const optionsJSON = await protectedCall(() => {
+          generation = transport.epoch;
+          return call<PublicKeyCredentialCreationOptionsJSON>(
+            "passkeys/options",
+            "POST",
+            {},
+          );
+        });
+        if (!transport.alive || generation !== transport.epoch)
+          throw new SupersededError();
+        setBusy("Adding passkey…");
         const response = await startRegistration({ optionsJSON });
-        if (generation !== transport.epoch) throw new SupersededError();
+        if (!transport.alive || generation !== transport.epoch)
+          throw new SupersededError();
         await call("passkeys/verify", "POST", {
           response,
           ...(label.trim() ? { label: label.trim() } : {}),
         });
         setNotice("Passkey added. Keep another working passkey for recovery.");
       }),
-    [call, run, transport],
+    [call, run, transport, protectedCall],
+  );
+  const removePasskey = useCallback(
+    (id: string) =>
+      run("Removing passkey…", async () => {
+        await protectedCall(() => call("passkeys", "DELETE", { id }));
+        setNotice("Passkey removed.");
+      }),
+    [call, run, protectedCall],
   );
   const logout = useCallback(
     (all = false) =>
       run(all ? "Signing out everywhere…" : "Signing out…", async () => {
-        await call(all ? "logout-all" : "logout", "POST", {});
+        if (all) await protectedCall(() => call("logout-all", "POST", {}));
+        else await call("logout", "POST", {});
         adopt(null);
         writeSocial("session-event", clientId());
         setNotice("Signed out. Games on this device remain available.");
         await refresh();
       }),
-    [call, adopt, refresh, run],
+    [call, adopt, refresh, run, protectedCall],
   );
   useEffect(() => {
     alive.current = true;
@@ -187,11 +209,13 @@ export function useAccount() {
     busy,
     error,
     notice,
+    feedbackScope,
     call,
     run,
     refresh,
     authenticate,
     addPasskey,
+    removePasskey,
     logout,
     setNotice,
     setError,
