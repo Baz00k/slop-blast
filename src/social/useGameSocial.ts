@@ -10,6 +10,7 @@ import type {
   SocialSession,
 } from "../social-types";
 import type { AccountController } from "./useAccount";
+import { clientId } from "./id";
 import { SocialError, SupersededError, errorMessage } from "./client";
 import {
   SOCIAL_PREFIX,
@@ -68,7 +69,8 @@ export function useGameSocial(
   const identity = useRef(userId);
   identity.current = userId;
   const generation = useRef(0);
-  const writer = useRef(crypto.randomUUID());
+  const [writerId] = useState(clientId);
+  const writer = useRef(writerId);
   const link = useRef<{ owner: string; slot: string } | null>(null);
   const writing = useRef(false);
   const cloudReadSerial = useRef(0);
@@ -345,7 +347,7 @@ export function useGameSocial(
             owner,
           ),
           revision: cloudRef.current.revision,
-          mutationId: crypto.randomUUID(),
+          mutationId: clientId(),
         };
       }
       // A timed-out request might have committed. Retry its exact payload and UUID
@@ -404,7 +406,7 @@ export function useGameSocial(
           owner,
           writer: writer.current,
           revision: result.revision,
-          nonce: crypto.randomUUID(),
+          nonce: clientId(),
         });
       } catch (error) {
         if (!valid()) return;

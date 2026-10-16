@@ -11,6 +11,7 @@ import type { Profile, SocialSession } from "../social-types";
 import { writeSocial, SOCIAL_PREFIX } from "./proof";
 import { errorMessage, SocialError, SupersededError } from "./client";
 import { SessionAccess } from "./session";
+import { clientId } from "./id";
 
 export function useAccount() {
   const [session, setSession] = useState<SocialSession | null>(null);
@@ -104,7 +105,7 @@ export function useAccount() {
         );
         // The server refuses cross-account reauthentication; never silently relabel an owned game.
         adopt({ enabled: true, ...result });
-        writeSocial("session-event", crypto.randomUUID());
+        writeSocial("session-event", clientId());
         setNotice(
           existing
             ? "Passkey verified. You can retry the protected action."
@@ -137,7 +138,7 @@ export function useAccount() {
       run(all ? "Signing out everywhere…" : "Signing out…", async () => {
         await call(all ? "logout-all" : "logout", "POST", {});
         adopt(null);
-        writeSocial("session-event", crypto.randomUUID());
+        writeSocial("session-event", clientId());
         setNotice(
           "Signed out. Your local game is still here. Cloud saving is off.",
         );

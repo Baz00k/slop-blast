@@ -209,6 +209,33 @@ test("client hydration preserves existing classic and seeded saves, URL seed, an
   );
 });
 
+test("guest play and local saves work without the secure-context randomUUID API", async ({
+  page,
+}) => {
+  const errors = watchClientErrors(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(crypto, "randomUUID", {
+      configurable: true,
+      value: undefined,
+    });
+  });
+  await page.goto("/?seed=711");
+  expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe("undefined");
+  const initial = newGame(711);
+  await expectSave(page, challengeKey(711), initial);
+  const played = await playMove(page, initial, challengeKey(711));
+  await page.reload();
+  await expectSave(page, challengeKey(711), played);
+  await page
+    .getByRole("button", {
+      name: "Account, friends and leaderboard",
+      exact: true,
+    })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 // game.spec.ts already covers offline classic reloads and moves. This adds a
 // previously unvisited seed URL plus API isolation for a warmed production worker.
 test("the warmed production worker opens offline seed links without caching API responses or falling back to the shell", async ({

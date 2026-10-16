@@ -6,6 +6,7 @@ import {
 } from "../game/replay";
 import type { ReplayMove, RunProof, SaveSnapshot } from "../social-types";
 import { dailySeed, loadGame, STORAGE_PREFIX } from "../storage";
+import { clientId } from "./id";
 export const SOCIAL_PREFIX = "slop:social:v1:";
 export type OwnedProof = {
   owner: string;
@@ -311,7 +312,7 @@ export function archiveLocal(
         localStorage.removeItem(entry.key);
       }
     }
-    const key = `archive:${archive.savedAt}:${crypto.randomUUID()}`;
+    const key = `archive:${archive.savedAt}:${clientId()}`;
     while (!writeSocial(key, archive)) {
       const index = previous.map(isPinned).lastIndexOf(false);
       if (index < 0) throw new Error("Storage full");
