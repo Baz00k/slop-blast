@@ -28,7 +28,7 @@ Installation is optional and browser support varies. A first visit on a new devi
 
 Guest saves belong to this browser profile and site origin, not the container. Restarts do not erase them, but clearing site data, private browsing, storage eviction or changing the domain can lose guest progress. Signed-in games save automatically across devices, with separate Classic, Daily and Challenge slots. Account records are retained on the server; preferences remain device-local.
 
-Accounts use passkeys rather than email or passwords. Add another passkey from an independent provider or security key while you have access: there is no email recovery. Friends require mutual acceptance. Fresh signed-in Classic and Daily games enter their leaderboards automatically when completed, without a total move cutoff. Replay verification establishes legal play, not that a human played it. [Accounts and social play](docs/accounts-and-social.md) covers recovery, privacy and save ownership. Hosting providers and reverse proxies may keep access logs even though the game has no analytics.
+Accounts use passkeys rather than email or passwords. Fresh signed-in Classic and Daily games enter their leaderboards automatically when completed, without a total move cutoff. Score notifications show available positions among friends and everyone. Read [Accounts and social play](docs/accounts-and-social.md) for passkey recovery, save conflicts, friendships and privacy, and [Ranking trust limits](docs/accounts-and-social.md#ranking-trust-limits) for seed selection, repeated attempts and bots. Hosting providers and reverse proxies may keep access logs even though the game has no analytics.
 
 ## Run locally
 

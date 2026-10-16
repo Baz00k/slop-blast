@@ -6,7 +6,7 @@ Guest play needs no account, connectivity or score uploads once the game is cach
 
 Choose a case-insensitive unique username of 3 to 24 ASCII letters, numbers or underscores. It appears in rankings and friend requests. Names suggesting an official role, including `admin`, `support` and `slopblast`, are reserved. There is no email address, password, public user directory, chat or contact upload. Username changes and account deletion are not self-service; contact the operator about deletion and backup retention.
 
-Sign in with the browser's passkey picker. User verification is required, and the authenticator's private key never reaches the server. Add a second passkey from an independent provider or security key before losing access to the first. Credential changes require recent verification, and you cannot remove the last passkey.
+Sign in with the browser's passkey picker. User verification is required, and the authenticator's private key never reaches the server. Add a second passkey from an independent provider or security key before losing access to the first. Adding or removing a passkey and signing out everywhere prompt for verification when needed, then continue the requested action. You cannot remove the last passkey.
 
 Provider synchronization and cross-device QR sign-in depend on the browser and passkey provider. There is no email reset, recovery code or support bypass. Losing every usable passkey and provider recovery path loses account access. Local game data does not prove account ownership.
 
@@ -24,9 +24,15 @@ Friend requests use an exact username and require acceptance. Either player can 
 
 Friends and Leaderboards are separate screens in the navigation. Classic and Daily have separate global and friend rankings. Friend rankings include you and accepted friends. Public results show usernames and scores. A Daily run belongs to its seed's UTC date, even if it ends after midnight.
 
-Fresh signed-in Classic and Daily games rank automatically when completed. The server verifies batches of placements from its own saved game state and computes the score. Each request is bounded, but there is no total move limit. Offline progress queues on the device and verifies after reconnecting. Old positions without a complete move history and chosen-seed Challenges remain playable and synced, but cannot enter verified rankings. Replay verification does not detect bots, solvers or seed foreknowledge. See [Gameplay](gameplay-fidelity.md) for deterministic dealing and scoring.
+Fresh signed-in Classic and Daily games rank automatically when completed. The server verifies batches of placements from its own saved game state and computes the score. Each request is bounded, but there is no total move limit. Offline progress queues on the device and verifies after reconnecting. Old positions without a complete move history and games submitted as Challenge mode remain playable and synced, but unranked. After verification, a score notification links to the leaderboard and shows available top-50 positions, preferring friend competition. A higher previous best is labeled separately; a late Daily result never claims a position on today's board.
 
 Verification checkpoints expire after 90 days without activity. When an account has 100 unfinished checkpoints, starting another game expires the least recently active one rather than blocking play; its ordinary cloud board remains available. The device also bounds its pending verification queue, preserving ordinary recovery copies when older entries must be retired. These retention rules do not limit moves in an active game.
+
+### Ranking trust limits
+
+Verification proves legal placements and server-computed scores, not human play or fair seed selection. Classic currently accepts client-selected seeds: a modified client can practise a favourable seed or relabel a Challenge/Daily seed as Classic. Enforcing seed provenance would require server-issued, single-use Classic starts and a defined offline fallback; it is not enforced today.
+
+Daily seeds are public UTC dates and allow repeated attempts, keeping each player's best result. Bots can use the deterministic dealer's guaranteed-solvable trays to keep scoring indefinitely, then deliberately end the game. There is no bot detection or single-attempt policy. Move counts remain visible beside scores. See [Gameplay](gameplay-fidelity.md) for dealing and scoring, and [Deployment abuse controls](deployment.md#abuse-controls-before-public-registration) for service-level limits.
 
 ## Privacy and security
 
