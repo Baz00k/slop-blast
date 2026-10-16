@@ -16,7 +16,9 @@ export type FinishLeaderboard = {
 export type RankFeedback = {
   detail: string;
   scope: LeaderboardScope;
+  milestone: boolean;
 };
+const MILESTONE_RANK = 10;
 export const savedScoreLabel = (finish: RankedFinish): string =>
   `${finish.mode === "daily" ? "Daily" : "Classic"} score saved: ${finish.score.toLocaleString()}.`;
 
@@ -70,9 +72,13 @@ export function rankFeedback(
     `${entry.score > finish.score ? "Your best: " : ""}#${entry.rank} ${scope}`;
   if (friendRank) ranks.push(placement(friendRank, "among friends"));
   if (overallRank) ranks.push(placement(overallRank, "overall"));
+  // An older, higher personal best is not a milestone earned by this run.
+  const earned = (entry: LeaderboardEntry | undefined) =>
+    !!entry && entry.score === finish.score && entry.rank <= MILESTONE_RANK;
   return {
     detail: ranks.length ? `${ranks.join(" · ")}.` : "",
     scope: competingFriends ? "friends" : "global",
+    milestone: earned(friendRank) || earned(overallRank),
   };
 }
 

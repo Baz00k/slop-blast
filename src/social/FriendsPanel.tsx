@@ -72,7 +72,7 @@ export default function FriendsPanel({
       {!user ? (
         <p className="social-copy">
           Sign in to add friends and manage requests.
-          <Button variant="ghost" onClick={onAccount}>
+          <Button variant="outline" onClick={onAccount}>
             Open Account
           </Button>
         </p>
@@ -115,9 +115,9 @@ export default function FriendsPanel({
               Send friend request
             </Button>
             <Button
-              variant="ghost"
-              className="mt-3"
-
+              variant="outline"
+              size="lg"
+              className="mt-2.5 w-full"
               disabled={disabled || !validName}
               onClick={() => setConfirm("block-name")}
             >
@@ -131,7 +131,6 @@ export default function FriendsPanel({
                 </p>
                 <Button
                   variant="destructive"
-
                   disabled={disabled || !validName}
                   onClick={() =>
                     void mutate("Blocking…", "friends/block", "POST", {
@@ -141,11 +140,7 @@ export default function FriendsPanel({
                 >
                   Confirm block
                 </Button>
-                <Button
-                  variant="ghost"
-
-                  onClick={() => setConfirm(null)}
-                >
+                <Button variant="outline" onClick={() => setConfirm(null)}>
                   Cancel
                 </Button>
               </div>
@@ -154,8 +149,7 @@ export default function FriendsPanel({
           <div className="social-section-heading">
             <h4 className="font-bold">Connections & requests</h4>
             <Button
-              variant="ghost"
-
+              variant="outline"
               disabled={disabled || query.loading}
               onClick={query.refresh}
             >
@@ -166,7 +160,7 @@ export default function FriendsPanel({
             <p className="social-error" role="alert">
               {query.error}{" "}
               <Button
-                variant="ghost"
+                variant="outline"
                 disabled={disabled}
                 onClick={query.refresh}
               >
@@ -180,102 +174,114 @@ export default function FriendsPanel({
             </p>
           ) : friends.length ? (
             <ul className="social-list">
-              {friends.map((entry) => (
-                <li key={entry.id}>
-                  <div>
-                    <strong>{entry.user.username}</strong>
-                    <small>
-                      {
-                        {
-                          accepted: "Friends",
-                          incoming: "Wants to be your friend",
-                          outgoing: "Request sent",
-                          blocked: "Blocked by you",
-                        }[entry.status]
-                      }
-                    </small>
-                  </div>
-                  <div className="social-row-actions">
-                    {entry.status === "incoming" && (
-                      <>
-                        <Button
-                          variant="ghost"
-
-                          disabled={disabled}
-                          onClick={() => friendAction(entry, "accept")}
-                        >
-                          Accept
-                        </Button>
-                        <Button
-                          variant="ghost"
-
-                          disabled={disabled}
-                          onClick={() => friendAction(entry, "remove")}
-                        >
-                          Decline
-                        </Button>
-                      </>
-                    )}
-                    {entry.status === "outgoing" && (
-                      <Button
-                        variant="ghost"
-
-                        disabled={disabled}
-                        onClick={() => friendAction(entry, "remove")}
-                      >
-                        Cancel request
-                      </Button>
-                    )}
-                    {entry.status === "blocked" && (
-                      <Button
-                        variant="ghost"
-
-                        disabled={disabled}
-                        onClick={() => friendAction(entry, "unblock")}
-                      >
-                        Unblock
-                      </Button>
-                    )}
-                    {entry.status === "accepted" &&
-                      (confirm === `friend:${entry.id}` ? (
+              {friends.map((entry) => {
+                const name = entry.user.username;
+                const confirming = (["remove", "block"] as const).find(
+                  (action) => confirm === `${action}:${entry.id}`,
+                );
+                return (
+                  <li key={entry.id}>
+                    <div>
+                      <strong>{name}</strong>
+                      <small>
+                        {confirming === "remove"
+                          ? "Remove from your friends?"
+                          : confirming === "block"
+                            ? "Block this user? This also removes your connection."
+                            : {
+                                accepted: "Friends",
+                                incoming: "Wants to be your friend",
+                                outgoing: "Request sent",
+                                blocked: "Blocked by you",
+                              }[entry.status]}
+                      </small>
+                    </div>
+                    <div className="social-row-actions">
+                      {entry.status === "incoming" && (
                         <>
                           <Button
-                            variant="destructive"
-
+                            variant="secondary"
+                            aria-label={`Accept friend request from ${name}`}
+                            disabled={disabled}
+                            onClick={() => friendAction(entry, "accept")}
+                          >
+                            Accept
+                          </Button>
+                          <Button
+                            variant="outline"
+                            aria-label={`Decline friend request from ${name}`}
                             disabled={disabled}
                             onClick={() => friendAction(entry, "remove")}
                           >
-                            Confirm remove
-                          </Button>
-                          <Button
-                            variant="destructive"
-
-                            disabled={disabled}
-                            onClick={() => friendAction(entry, "block")}
-                          >
-                            Block instead
-                          </Button>
-                          <Button
-                            variant="ghost"
-
-                            onClick={() => setConfirm(null)}
-                          >
-                            Cancel
+                            Decline
                           </Button>
                         </>
-                      ) : (
+                      )}
+                      {entry.status === "outgoing" && (
                         <Button
-                          variant="ghost"
-
+                          variant="outline"
+                          aria-label={`Cancel friend request to ${name}`}
                           disabled={disabled}
-                          onClick={() => setConfirm(`friend:${entry.id}`)}
+                          onClick={() => friendAction(entry, "remove")}
                         >
-                          Remove / block
+                          Cancel request
                         </Button>
-                      ))}
-                  </div>
-                </li>
-              ))}
+                      )}
+                      {entry.status === "blocked" && (
+                        <Button
+                          variant="outline"
+                          aria-label={`Unblock ${name}`}
+                          disabled={disabled}
+                          onClick={() => friendAction(entry, "unblock")}
+                        >
+                          Unblock
+                        </Button>
+                      )}
+                      {entry.status === "accepted" &&
+                        (confirming ? (
+                          <>
+                            <Button
+                              variant="destructive"
+                              aria-label={`Confirm ${confirming} ${name}`}
+                              disabled={disabled}
+                              onClick={() => friendAction(entry, confirming)}
+                            >
+                              {confirming === "remove"
+                                ? "Confirm remove"
+                                : "Confirm block"}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              aria-label={`Cancel ${confirming} ${name}`}
+                              onClick={() => setConfirm(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              variant="outline"
+                              aria-label={`Remove ${name} from friends`}
+                              disabled={disabled}
+                              onClick={() => setConfirm(`remove:${entry.id}`)}
+                            >
+                              Remove
+                            </Button>
+                            <Button
+                              variant="outline"
+                              aria-label={`Block ${name}`}
+                              disabled={disabled}
+                              onClick={() => setConfirm(`block:${entry.id}`)}
+                            >
+                              Block
+                            </Button>
+                          </>
+                        ))}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             query.data &&

@@ -338,9 +338,9 @@ export default function AccountPanel({
             </div>
           ) : (
             <Button
-              variant="ghost"
-              className="mt-3 text-muted-foreground"
-
+              variant="outline"
+              size="lg"
+              className="mx-auto mt-3 flex w-fit"
               disabled={disabled}
               onClick={() => setConfirm("logout-all")}
             >

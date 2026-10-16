@@ -249,6 +249,7 @@ export default function App() {
     fragments: { row: number; col: number; color: number }[];
   } | null>(null);
   const [toast, setToast] = useState("");
+  const [newBest, setNewBest] = useState<number | null>(null);
   const [storageWarning, setStorageWarning] = useState(false);
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
   const [installed, setInstalled] = useState(isStandalone);
@@ -274,6 +275,7 @@ export default function App() {
     (snapshot: SaveSnapshot) => {
       setGame(snapshot.game);
       gameRef.current = snapshot.game;
+      setNewBest(null);
       setMode(snapshot.mode);
       setSelected(null);
       setHover(null);
@@ -432,6 +434,7 @@ export default function App() {
     replaceGameSearch(nextMode, seed, true);
     const next = (resume && loadGame(keyFor(nextMode, seed))) || newGame(seed);
     social.transition(nextMode, next, !!resume);
+    setNewBest(null);
     setGame(next);
     gameRef.current = next;
     setMode(nextMode);
@@ -452,6 +455,14 @@ export default function App() {
     }
     // Record every successful move synchronously, outside React state updaters.
     social.recordMove(current, result.state, { index, row, col });
+    if (result.state.over) {
+      const previousBest = Math.max(records?.best ?? 0, stats.best);
+      setNewBest(
+        previousBest > 0 && result.state.score > previousBest
+          ? result.state.score
+          : null,
+      );
+    }
     setGame(result.state);
     gameRef.current = result.state;
     setSelected(null);
@@ -1028,6 +1039,11 @@ export default function App() {
                     That's a wrap.
                   </h2>
                   <p>No pieces fit.</p>
+                  {newBest === game.score && (
+                    <p className="mt-1.5 font-bold text-(--gold)" role="status">
+                      New high score!
+                    </p>
+                  )}
                   <strong>
                     {format(game.score)}
                     <small>FINAL SCORE</small>

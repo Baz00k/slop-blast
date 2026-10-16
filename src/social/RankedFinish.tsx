@@ -3,13 +3,14 @@ import { Trophy, X } from "lucide-react";
 import { Button } from "../components/ui/button";
 import type { AccountController } from "./useAccount";
 import {
-  rankFeedback,
   readRankFeedback,
   savedScoreLabel,
   type LeaderboardScope,
   type RankedFinish as Finish,
   type RankFeedback,
 } from "./rank-feedback";
+
+const NOTIFICATION_MS = 8000;
 
 type Props = {
   finish: Finish | null;
@@ -67,8 +68,18 @@ export default function RankedFinish({
     };
   }, [finish, key, owner, visible, account.online, account.call]);
 
-  if (!visible || !finish) return null;
-  const feedback = result?.key === key ? result.feedback : rankFeedback(finish);
+  const feedback = result?.key === key ? result.feedback : null;
+  const shown = visible && !!feedback?.milestone;
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(() => {
+      setDismissed(key);
+      onDismiss?.();
+    }, NOTIFICATION_MS);
+    return () => clearTimeout(timer);
+  }, [shown, key, onDismiss]);
+
+  if (!shown || !finish || !feedback) return null;
   return (
     <div className="ranked-finish" role="status" aria-live="polite">
       <Trophy size={20} aria-hidden="true" />
