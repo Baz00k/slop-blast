@@ -1,14 +1,14 @@
 # ADR: optional passkey profiles (phase 2)
 
-Status: proposed; research checked 2026-10-16. No implementation or release change. Finish the core game and validate the v1.1 tagged-release CI before starting this phase.
+Status: proposed account design; research checked 2026-10-16. Authentication, persistence and verified scores are not implemented. The approved [backend foundation](backend-foundation.md) migrates the app to TanStack Start first; it does not authorize the account features in this proposal.
 
 ## Decision and boundaries
 
-Keep the static, offline-first guest game as the default. Later, offer an optional passkey-only profile for opted-in save sync and completed-run scores/friend comparisons. Show profile/save-score invitations after a game finishes, never as a prerequisite or mid-run interruption. No email, passwords, OAuth, chat, feeds, or mandatory accounts. Existing self-reported challenge links remain usable without a profile. Current baseline: [deployment](deployment.md), [engine](../src/game/engine.ts).
+Keep the client-side, offline-first guest game as the default. Later, offer an optional passkey-only profile for opted-in save sync and completed-run scores/friend comparisons. Show profile/save-score invitations after a game finishes, never as a prerequisite or mid-run interruption. No email, passwords, OAuth, chat, feeds, or mandatory accounts. Existing self-reported challenge links remain usable without a profile. Current baseline: [deployment](deployment.md), [engine](../src/game/engine.ts).
 
 ### Hosting and durability
 
-- Add an **optional self-hosted Docker API**, separately from static nginx. Route same-origin `/api` through the existing Traefik, with explicit route priority over the static catch-all. Keep its port private; do not bundle another proxy. No API means guest play still works.
+- Build account endpoints in the consolidated **TanStack Start Node server**, using same-origin server routes/functions behind the existing Traefik. Keep its port private; do not bundle another proxy. The earlier separate-nginx/API plan is superseded. Account/API unavailability must not prevent cached guest play.
 - Start with one API instance and SQLite on a durable named volume, mounting the database directory (including journal/WAL files), never the container writable layer. Store profiles, credentials, sessions, challenges, opt-in saves, and score submissions with foreign keys and unique credential/submission IDs. A volume survives container replacement; it is not a backup. [5]
 - Use numbered, transactional schema migrations before serving traffic; fail closed on unsupported schemas. Back up before migrations and document compatible image/schema rollback pairs. Schedule encrypted off-host SQLite-consistent snapshots using the Online Backup API or `VACUUM INTO`, not a blind copy of a live database file. Define retention and acceptable data loss. Rehearse restore into a fresh volume with the matching API/schema, integrity checks, credential login, and score/save checks; invalidate restored sessions/challenges. [6]
 

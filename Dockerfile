@@ -10,18 +10,21 @@ RUN node -e 'if (process.env.VERSION !== JSON.parse(require("fs").readFileSync("
 ENV VITE_APP_VERSION=${VERSION} VITE_APP_REVISION=${REVISION}
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:stable-alpine AS runtime
+FROM node:24-alpine AS runtime
 ARG VERSION=1.3.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Slop Blast" \
       org.opencontainers.image.source="https://github.com/baz00k/slop-blast" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
-COPY nginx.conf /etc/nginx/nginx.conf
-COPY --from=build /app/dist /usr/share/nginx/html
-USER 101:101
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY --from=build /app/dist ./dist
+COPY server/http.mjs server/index.mjs server/options.mjs ./server/
+USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
-ENTRYPOINT ["nginx"]
-CMD ["-g", "daemon off;"]
+CMD ["node", "server/index.mjs"]

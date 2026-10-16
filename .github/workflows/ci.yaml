@@ -35,6 +35,7 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: node --test scripts/latest-release.test.mjs
+      - run: npm run test:server
       - run: npm run build
       - name: Install Chromium
         run: npx --no-install playwright install --with-deps chromium

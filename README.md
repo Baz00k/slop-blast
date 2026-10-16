@@ -2,7 +2,7 @@
 
 # Slop Blast
 
-Make a little room. A free, ad-free block puzzle for your browser and home screen, built with React, TypeScript, and Vite. Play offline after the first successful load. No accounts, analytics, or game server: your progress and preferences are saved locally on your device.
+Make a little room. A free, ad-free block puzzle for your browser and home screen, built with React, TypeScript, TanStack Start, Tailwind CSS and shadcn/ui. Play offline after the first successful load. Accounts, cloud saves and leaderboards are not implemented yet: your progress and preferences are saved locally on your device.
 
 ## Play
 
@@ -47,12 +47,12 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. For production output:
+Open the URL printed by Vite. To build and run the production Node server:
 
 ```sh
 npm test
 npm run build
-npm run preview
+npm start
 ```
 
 Install Chromium and run the desktop and phone browser suites:
@@ -62,7 +62,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-These are commands to run, not a claim that tests have passed in your environment. Vite's preview server is for checking a build, not production hosting.
+These are commands to run, not a claim that tests have passed in your environment. `npm start` serves the production build on port 8080; `HOST` and `PORT` configure the bind address. `npm run preview` is an alias for the same production server, not Vite's static preview.
 
 ## Run with Docker
 
@@ -75,7 +75,7 @@ curl --fail http://localhost:8080/healthz
 
 Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.3.0` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
 
-The image builds with Node.js 24, then serves only static files using unprivileged nginx on port 8080. Nginx is a static file server here, not a second reverse proxy. There is no database or persistent server volume. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification.
+Source builds now run a non-root Node.js 24 server on port 8080, serving both the Start application and built client assets. No nginx or second reverse proxy is bundled. There is no database or persistent server volume yet. `/healthz` checks the HTTP runtime; `/api/health` exercises a Start server route. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification. The published 1.3.0 image predates this migration; use the source-build override to test this branch.
 
 Prefer the pinned release for controlled upgrades. To follow new stable releases automatically on your next pull, set `SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:latest`. The `latest` channel is verified against the highest published stable version; pulling and recreating the container is still required. Settings shows the app version, and an installed PWA may need its pending update accepted.
 
@@ -85,7 +85,7 @@ The familiar 8×8 / three-piece / simultaneous-clear / no-rotation loop is retai
 
 Unit tests cover generator witnesses, adversarial boards, scoring, audio lifecycle and backup validation. Browser tests cover production offline play, Chromium touch input, rolling digits, clear previews, installed display modes, daily seeds, phone scroll lock, themes, skins, saves, and dialogs. Physical-device testing remains separate; emulation and audio scheduling are not a claim of physical audio/haptic output.
 
-Dependabot checks npm, Docker and GitHub Actions weekly. The app uses the current stable TypeScript 7/Vite 8/React 19 toolchain; Node types track the deployed Node 24 LTS runtime. [Stack evaluation](docs/stack-evolution.md) explains why a TanStack Start/account migration is staged rather than bundled into gameplay fixes.
+Dependabot checks npm, Docker and GitHub Actions weekly. The app uses the stable TypeScript 7/Vite 8/React 19 toolchain; Node types track the deployed Node 24 LTS runtime. [Backend foundation](docs/backend-foundation.md) explains the client/server boundary, UI conventions, offline caching and remaining account work.
 
 ## Original work
 

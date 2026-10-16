@@ -36,8 +36,13 @@ strong.odometer-score {
   content: attr(data-digit);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .score-reel-strip {
-    transition: none !important;
+/* Important declarations in a layer beat unlayered important declarations.
+   Match the legacy reduced-motion layer so this specific rule wins over its
+   universal minimum-duration rule and reels snap with no transition at all. */
+@layer components {
+  @media (prefers-reduced-motion: reduce) {
+    .score-reel-strip {
+      transition: none !important;
+    }
   }
 }

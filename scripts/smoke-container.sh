@@ -21,7 +21,7 @@ endpoint() {
 }
 endpoint
 ready() {
-  curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 "$base/healthz"
+  curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 1 --max-time 3 --retry-max-time 45 "$base/healthz"
 }
 ready
 curl --fail --silent "$base/" > "$scratch/before.html"
@@ -31,7 +31,13 @@ curl --fail --silent "$base$asset" > "$scratch/before.js"
 curl --fail --silent --head "$base/" | grep -qi 'cache-control: no-store'
 curl --fail --silent --head "$base/sw.js" | grep -qi 'cache-control: no-store'
 curl --fail --silent --head "$base$asset" | grep -qi 'cache-control:.*immutable'
-curl --fail --silent "$base/a/shared/challenge" > /dev/null
+curl --fail --silent "$base/api/health" | grep -q '"status":"ok"'
+curl --fail --silent --head "$base/api/health" | grep -qi 'cache-control: no-store'
+curl --fail --silent --dump-header "$scratch/headers" "$base/" > /dev/null
+grep -qi 'content-security-policy:.*sha256-' "$scratch/headers"
+test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$base/a/unknown/page")" = 404
+test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$base/api/missing")" = 404
+test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$base/_serverFn/missing")" != 200
 curl --fail --silent "$base/icon-192.png" > /dev/null
 test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$base/assets/missing.js")" = 404
 docker restart "$name" >/dev/null
@@ -39,6 +45,7 @@ endpoint
 ready
 curl --fail --silent "$base/" > "$scratch/after.html"
 curl --fail --silent "$base$asset" > "$scratch/after.js"
-cmp "$scratch/before.html" "$scratch/after.html"
+# SSR bootstrap identifiers may legitimately differ per request; the built assets may not.
+grep -q 'Slop Blast' "$scratch/after.html"
 cmp "$scratch/before.js" "$scratch/after.js"
-echo 'Container restart preserved the app shell and hashed asset bytes.'
+echo 'Node server, security headers, API routing and hashed assets passed the restart smoke test.'

@@ -79,7 +79,7 @@ test("all-clear cycles block skin and manual skins preserve the entire run", asy
     ).toEqual(expected);
   }
   await page
-    .getByRole("checkbox", { name: /Fresh look on a clean sweep/ })
+    .getByRole("switch", { name: /Fresh look on a clean sweep/ })
     .uncheck();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-skin", "gem");

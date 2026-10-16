@@ -327,16 +327,16 @@ test("all skins and sound/haptic preferences persist", async ({ page }) => {
     await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   }
-  await dialog.getByRole("checkbox", { name: /Little sounds/ }).check();
-  await dialog.getByRole("checkbox", { name: /A little feedback/ }).uncheck();
+  await dialog.getByRole("switch", { name: /Little sounds/ }).check();
+  await dialog.getByRole("switch", { name: /A little feedback/ }).uncheck();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "bloom");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(
-    dialog.getByRole("checkbox", { name: /Little sounds/ }),
+    dialog.getByRole("switch", { name: /Little sounds/ }),
   ).toBeChecked();
   await expect(
-    dialog.getByRole("checkbox", { name: /A little feedback/ }),
+    dialog.getByRole("switch", { name: /A little feedback/ }),
   ).not.toBeChecked();
   await expect
     .poll(() =>
@@ -801,7 +801,7 @@ test("enabled haptic preference calls the Vibration API and disabled preference 
     );
   await expect.poll(calls).toEqual([8, [15, 25, 25]]);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const feedback = page.getByRole("checkbox", { name: /A little feedback/ });
+  const feedback = page.getByRole("switch", { name: /A little feedback/ });
   await expect(feedback).toBeEnabled();
   await feedback.uncheck();
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
@@ -829,7 +829,7 @@ test("haptic preference is disabled and unchecked when vibration is unavailable"
   );
   await loadFixture(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const feedback = page.getByRole("checkbox", { name: /A little feedback/ });
+  const feedback = page.getByRole("switch", { name: /A little feedback/ });
   await expect(feedback).toBeDisabled();
   await expect(feedback).not.toBeChecked();
   await expect(page.getByRole("dialog")).toContainText(
@@ -930,7 +930,7 @@ test("enabled sound schedules Web Audio notes for preview, placement and clears;
         ).__audioNotes,
     );
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("checkbox", { name: /Little sounds/ }).check();
+  await page.getByRole("switch", { name: /Little sounds/ }).check();
   await expect.poll(async () => (await notes()).length).toBe(1);
   await expect(
     page.getByRole("button", { name: "Test sound", exact: true }),
@@ -953,7 +953,7 @@ test("enabled sound schedules Web Audio notes for preview, placement and clears;
     expect(note.connected).toBe(true);
   }
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("checkbox", { name: /Little sounds/ }).uncheck();
+  await page.getByRole("switch", { name: /Little sounds/ }).uncheck();
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await selectAndPlace(page, 2, 4, 4);
   await expectSaved(

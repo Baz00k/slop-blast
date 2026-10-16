@@ -1,12 +1,22 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { workboxOptions } from "./runtime/workbox.mjs";
 
 export default defineConfig({
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   plugins: [
+    tailwindcss(),
+    tanstackStart(),
     react(),
     VitePWA({
+      // Start owns the document, so the root route links the manifest explicitly.
+      injectRegister: false,
       registerType: "prompt",
+      outDir: "dist/client",
       includeAssets: ["icon.svg", "apple-touch-icon.png"],
       manifest: {
         name: "Slop Blast",
@@ -28,10 +38,9 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
-        navigateFallbackDenylist: [/^\/api\//],
-      },
+      // npm run build finalizes this worker AFTER both Start environments build
+      // and the anonymous offline shell is rendered (runtime/build-offline.mjs).
+      workbox: workboxOptions,
     }),
   ],
 });
