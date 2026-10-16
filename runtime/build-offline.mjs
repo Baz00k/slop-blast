@@ -33,9 +33,9 @@ html = html.replace(
 );
 await writeFile("dist/client/offline.html", html);
 
-// VitePWA's client-environment hook runs before Start's server is available.
-// Rebuild its generated worker here so the final precache includes offline.html,
-// every lazy browser game chunk, fonts, CSS, icons and the manifest.
+// Generate the worker only after Start's server can render the offline shell.
+// Precache offline.html, every lazy browser game chunk, fonts, CSS, icons and
+// the manifest.
 const { count, size, warnings } = await generateSW({
   ...workboxOptions,
   swDest: "dist/client/sw.js",

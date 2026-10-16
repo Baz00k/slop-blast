@@ -42,7 +42,7 @@ export default defineConfig({
           },
         ],
       },
-      // nub run build finalizes this worker AFTER both Start environments build
+      // nub run build generates the worker AFTER both Start environments build
       // and the anonymous offline shell is rendered (runtime/build-offline.mjs).
       workbox: workboxOptions,
     }),
