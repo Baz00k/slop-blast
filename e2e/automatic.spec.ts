@@ -1047,11 +1047,9 @@ test("Account uses shared button variants without cloud tabs or manual ranking c
   });
   await expect(signOutAll).toHaveCSS("justify-content", "center");
   expect((await signOutAll.boundingBox())!.width).toBeLessThan(
-    (
-      await dialog
-        .getByRole("button", { name: "Sign out on this device", exact: true })
-        .boundingBox()
-    )!.width,
+    (await dialog
+      .getByRole("button", { name: "Sign out on this device", exact: true })
+      .boundingBox())!.width,
   );
   await expect(dialog).not.toContainText(
     /revision|mutation|compare.and.swap|confirm upload|cloud saving is off/i,

@@ -75,7 +75,7 @@ export default function AccountPanel({
               <Button
                 variant="action"
                 disabled={disabled}
-                onClick={() => void social.retrySync()}
+                onClick={() => social.retrySync()}
               >
                 Try saving again
               </Button>
@@ -94,14 +94,14 @@ export default function AccountPanel({
               <Button
                 variant="secondary"
                 disabled={disabled}
-                onClick={() => void social.keepLocal()}
+                onClick={() => social.keepLocal()}
               >
                 Keep this game
               </Button>
               <Button
                 variant="secondary"
                 disabled={disabled}
-                onClick={() => void social.useRemote()}
+                onClick={() => social.useRemote()}
               >
                 Use other game
               </Button>

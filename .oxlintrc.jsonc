@@ -18,7 +18,7 @@
     "jsx-a11y/prefer-tag-over-role": "off",
     "jsx-a11y/label-has-associated-control": [
       "error",
-      { "controlComponents": ["Switch"] },
+      { "controlComponents": ["Switch", "Input"] },
     ],
   },
   "overrides": [

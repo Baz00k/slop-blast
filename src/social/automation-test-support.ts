@@ -25,7 +25,10 @@ type ProgressRequest = NonNullable<JournalMeta["pending"]>;
 type TestRequest =
   | {
       path:
-        "session" | "records" | `save?${string}` | `play/checkpoint?${string}`;
+        | "session"
+        | "records"
+        | `save?${string}`
+        | `play/checkpoint?${string}`;
       method: "GET";
       body: undefined;
     }
