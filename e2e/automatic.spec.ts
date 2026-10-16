@@ -33,7 +33,7 @@ import type {
 // Chromium generates credentials and signs assertions; the application must
 // verify them and issue its ordinary HttpOnly session cookies. No DB access,
 // fake authentication responses, test-only endpoints, or pre-generated tokens.
-// The response-loss regression delays only a genuine, already-committed save.
+// Timing regressions delay only genuine, already-committed server responses.
 // Parent config must supply PUBLIC_ORIGIN, RP_ID and a clean DB path.
 // Every actor has a separate cookie jar/authenticator; UUID usernames also make
 // fullyParallel projects, retries and reruns independent of one another.
@@ -1679,6 +1679,7 @@ test("signed-in production PWA reloads and saves offline without caching account
 
 test("protected passkey actions prompt only when needed and resume without a verify button", async ({
   makeActor,
+  request: verification,
 }) => {
   test.setTimeout(60_000);
   const actor = await makeActor();
@@ -1700,15 +1701,52 @@ test("protected passkey actions prompt only when needed and resume without a ver
     )
     .toBe(2);
   await requireRecentPasskey(actor, "passkeys");
+  // Keep the real verification response in flight after the server has rotated
+  // its session. Other requests must not race this cookie-delivery window.
+  let confirmVerification!: () => void;
+  const verificationCommitted = new Promise<void>((resolve) => {
+    confirmVerification = resolve;
+  });
+  let releaseVerification!: () => void;
+  const deliverVerification = new Promise<void>((resolve) => {
+    releaseVerification = resolve;
+  });
+  await actor.page.route("**/api/social/login/verify", async (route) => {
+    const request = route.request();
+    // The isolated request fixture must not apply Set-Cookie to the browser
+    // until fulfill delivers it. route.fetch shares the browser's cookie jar.
+    const response = await verification.post(request.url(), {
+      headers: await request.allHeaders(),
+      data: request.postData()!,
+    });
+    confirmVerification();
+    await deliverVerification;
+    await route.fulfill({ response });
+  });
   const firstKeyRow = dialog.getByRole("listitem").filter({
     has: actor.page.getByText(originalKeys[0].label, { exact: true }),
   });
   await firstKeyRow
     .getByRole("button", { name: "Remove", exact: true })
     .click();
-  await firstKeyRow
-    .getByRole("button", { name: "Confirm remove", exact: true })
-    .click();
+  const removed = actor.page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      new URL(response.url()).pathname === "/api/social/passkeys" &&
+      response.status() !== 403,
+  );
+  try {
+    await firstKeyRow
+      .getByRole("button", { name: "Confirm remove", exact: true })
+      .click();
+    await verificationCommitted;
+    // The server has revoked the old session, but the browser hasn't received
+    // its replacement cookie. A test-side poll here legitimately gets a 401.
+    expect((await read(actor, "passkeys")).status).toBe(401);
+  } finally {
+    releaseVerification();
+  }
+  expect((await removed).status()).toBe(200);
   await expect
     .poll(
       async () =>
@@ -1717,6 +1755,7 @@ test("protected passkey actions prompt only when needed and resume without a ver
     )
     .toBe(1);
   await expect(dialog).not.toContainText("Passkey verified");
+  await actor.page.unroute("**/api/social/login/verify");
   await actor.page.unroute("**/api/social/passkeys");
   await dialog.screenshot({
     path: test.info().outputPath("account-actions.png"),
