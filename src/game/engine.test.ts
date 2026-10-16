@@ -72,6 +72,20 @@ describe("catalogue and initialization", () => {
       [1, 1, 1],
       [1, 1, 1],
     ]);
+    expect(SHAPES).toContainEqual([
+      [1, 0],
+      [0, 1],
+    ]);
+    expect(SHAPES).toContainEqual([
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ]);
+    expect(SHAPES).toContainEqual([
+      [1, 1, 1],
+      [0, 0, 1],
+      [0, 0, 1],
+    ]);
   });
 
   it("reproduces seeds including zero and normalizes seeds to uint32", () => {
