@@ -12,7 +12,7 @@ function service() {
   const db = new SocialDatabase(":memory:");
   databases.push(db);
   return new SocialApi(
-    readSocialConfig({ SLOP_PUBLIC_ORIGIN: "https://game.example" })!,
+    readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
     db,
   );
 }

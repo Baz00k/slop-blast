@@ -1,6 +1,33 @@
 import { expect, test } from "@playwright/test";
 import { newGame, placePiece } from "../src/game/engine";
 
+test("a rejected native install prompt falls back to installation instructions", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await expect(page.getByRole("grid")).toBeVisible();
+  await page.evaluate(() => {
+    const event = new Event("beforeinstallprompt", { cancelable: true });
+    Object.assign(event, {
+      prompt: () => Promise.reject(new Error("Install unavailable")),
+      userChoice: Promise.resolve({ outcome: "dismissed" }),
+    });
+    window.dispatchEvent(event);
+  });
+  if (test.info().project.name.startsWith("phone"))
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Install the app", exact: true })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Install Slop Blast", exact: true }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 for (const installedMode of ["browser", "display-mode", "safari"] as const) {
   test(`install controls respect ${installedMode} launch and appinstalled events`, async ({
     page,

@@ -18,6 +18,7 @@ export async function socialRequest<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (signal?.aborted) throw new SupersededError();
   const controller = new AbortController();
   let timedOut = false;
   const abort = () => controller.abort();
@@ -67,11 +68,11 @@ export async function socialRequest<T>(
       );
     return data as T;
   } catch (error) {
+    if (signal?.aborted) throw new SupersededError();
     if (timedOut)
       throw new SocialError(
         "The server took too long. Your local game is safe; try again.",
       );
-    if (signal?.aborted) throw new SupersededError();
     if (error instanceof SocialError) throw error;
     throw new SocialError(
       "Couldn't connect. Keep playing locally and reconnect to try again.",

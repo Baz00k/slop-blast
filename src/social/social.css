@@ -17,34 +17,6 @@
     line-height: 1.55;
     min-width: 0;
   }
-  .social-tabs {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-    padding: 4px;
-    background: var(--surface-raised);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    margin: 18px 0 22px;
-  }
-  .social-tabs button {
-    background: transparent;
-    min-width: 0;
-    min-height: 44px;
-    border-radius: 8px;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    color: var(--muted);
-    font-size: 11px;
-  }
-  .social-tabs button.chosen {
-    color: var(--accent);
-    background: var(--surface);
-    box-shadow: 0 1px 5px #0001;
-  }
   .social-heading {
     display: flex;
     align-items: center;
@@ -85,22 +57,6 @@
   .social-field > span {
     color: var(--muted);
     font-weight: 400;
-  }
-  .social-field input {
-    width: 100%;
-    min-height: 44px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 10px 12px;
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
-    font-size: 14px;
-    box-sizing: border-box;
-  }
-  .social-field input::placeholder {
-    color: var(--muted);
-    opacity: 0.85;
   }
   .social-panel button:disabled,
   .social-panel input:disabled {
@@ -266,7 +222,9 @@
   }
   .social-filters {
     display: flex;
-    align-items: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 12px;
     margin: 18px 0;
   }
@@ -300,10 +258,6 @@
   .social-scope [aria-pressed="true"] {
     color: var(--accent);
     background: var(--accent-soft);
-  }
-  .social-filters {
-    justify-content: space-between;
-    align-items: center;
   }
   .social-screen {
     width: 100%;

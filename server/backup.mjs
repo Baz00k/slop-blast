@@ -4,7 +4,8 @@ import { dirname, resolve } from "node:path";
 
 // Run as the application's OS user. SQLite's online backup API includes committed
 // WAL data; copying the live .sqlite file on its own does not.
-const source = resolve(process.env.SLOP_DB_PATH ?? "data/slop.sqlite");
+if (process.env.DB_PATH === "") throw new Error("DB_PATH cannot be empty.");
+const source = resolve(process.env.DB_PATH ?? "data/slop.sqlite");
 const argument = process.argv[2];
 if (!argument)
   throw new Error("Usage: node server/backup.mjs /data/backups/NAME.sqlite");

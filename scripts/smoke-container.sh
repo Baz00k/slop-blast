@@ -27,8 +27,8 @@ start() {
   --tmpfs /tmp:rw,size=32m,mode=1777 --cap-drop ALL \
   --security-opt no-new-privileges:true \
   --mount "type=volume,source=$volume,target=/data" \
-  --env SLOP_PUBLIC_ORIGIN=https://smoke.example.invalid \
-  --env SLOP_RP_ID=smoke.example.invalid \
+  --env PUBLIC_ORIGIN=https://smoke.example.invalid \
+  --env RP_ID=smoke.example.invalid \
   --publish 127.0.0.1::8080 "$image")
 }
 start
@@ -91,7 +91,7 @@ docker exec "$name" node server/restore.mjs /data/backups/smoke.sqlite /data/bac
 probe=$(docker run --detach --read-only \
   --tmpfs /tmp:rw,size=32m,mode=1777 --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  --env SLOP_PUBLIC_ORIGIN=http://public.example.invalid \
+  --env PUBLIC_ORIGIN=http://public.example.invalid \
   "$image")
 if ! timeout 15 docker wait "$probe" > "$scratch/invalid-config-exit"; then
   echo 'Invalid public HTTP account configuration did not terminate within 15 seconds.' >&2

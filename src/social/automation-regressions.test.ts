@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newGame } from "../game/engine";
 import { STORAGE_PREFIX, save } from "../storage";
-import type { PlayCheckpoint, SaveSnapshot } from "../social-types";
+import type { CloudSave, SaveSnapshot } from "../social-types";
 import {
   GameAutomation,
   MAX_JOURNAL_OUTBOX,
@@ -10,8 +10,10 @@ import {
 import {
   MemoryStorage,
   TestServer,
+  progressRequest,
   terminal,
   witnessed,
+  type SaveRequest,
 } from "./automation-test-support";
 import { SocialError } from "./client";
 import { applyMoves, MoveJournal } from "./journal";
@@ -138,8 +140,11 @@ describe("definitive play refusals", () => {
     const old = ownedTerminal(42);
     const later = ownedTerminal(43, "a", "daily");
     writeSocial("automation:outbox", [old.meta.id, later.meta.id]);
-    const call: AutomationTransport = async (path, method, body: any) => {
-      if (path === "play/progress" && body.runId === old.meta.id)
+    const call: AutomationTransport = async (path, method, body) => {
+      if (
+        path === "play/progress" &&
+        progressRequest(body).runId === old.meta.id
+      )
         throw new SocialError("No", 400, "REPLAY_INVALID");
       return server.call(path, method, body);
     };
@@ -191,15 +196,20 @@ describe("definitive play refusals", () => {
     async (kind) => {
       const server = new TestServer();
       let regress = false;
-      const call: AutomationTransport = async (path, method, body: any) => {
+      const call: AutomationTransport = async <T>(
+        path: string,
+        method?: string,
+        body?: unknown,
+      ): Promise<T> => {
         if (regress && path === "play/progress") {
-          const previous = server.runs.get(`a:${body.runId}`)!;
-          return {
+          const previous = server.runs.get(`a:${progressRequest(body).runId}`)!;
+          const result: typeof previous = {
             ...previous,
             ...(kind === "lower"
               ? { revision: 0, state: newGame(99) }
               : { runId: "new-server-run" }),
-          } as any;
+          };
+          return result as T;
         }
         return server.call(path, method, body);
       };
@@ -402,7 +412,11 @@ describe("bounded journal lifecycle", () => {
       server.calls
         .slice(before)
         .filter((c) => c.path.startsWith("play/") && c.method === "POST")
-        .every((c) => c.body.clientRunId !== owned && c.body.runId !== owned),
+        .every((c) =>
+          c.path === "play/start"
+            ? c.body.clientRunId !== owned
+            : c.path === "play/progress" && c.body.runId !== owned,
+        ),
     ).toBe(true);
     expect(server.cloud("daily").snapshot?.game.moves).toBe(0);
   });
@@ -463,13 +477,13 @@ describe("bounded journal lifecycle", () => {
 
 describe("fork choices and unrelated terminal outbox", () => {
   it("Keep Local downgrades a same-checkpoint fork before retry and asks only once", async () => {
-    const { c, server } = setup();
-    c.setOwner("a");
-    await settle(c);
+    const { c: first, server } = setup();
+    first.setOwner("a");
+    await settle(first);
     const cp = [...server.runs.values()][0]!;
     const remote = applyMoves(cp.state, [{ index: 1, row: 0, col: 0 }]);
     const s = witnessed(99, 1)[0]!;
-    c.recordMove(s.before, s.after, s.move);
+    first.recordMove(s.before, s.after, s.move);
     server.runs.set(`a:${cp.runId}`, { ...cp, revision: 1, state: remote });
     server.setCloud({
       version: 1,
@@ -477,14 +491,38 @@ describe("fork choices and unrelated terminal outbox", () => {
       game: remote,
       checkpoint: { runId: cp.runId, revision: 1, moves: 1 },
     });
-    // A pending ordinary CAS receives SAVE_CONFLICT before progress can expose
-    // the fork; the chooser itself must invalidate the shared-run journal.
-    (c as any).binding.pending = {
+    // Persist an ambiguous ordinary CAS and reload through the public API. Its
+    // retry must reach SAVE_CONFLICT before progress can expose the fork; the
+    // chooser itself must invalidate the still-eligible shared-run journal.
+    const bindingKey = "automation:binding:a:classic";
+    const binding = readSocial<{
+      owner: string;
+      writer: string;
+      base: CloudSave;
+      local: SaveSnapshot;
+      pending: SaveRequest | null;
+    }>(bindingKey)!;
+    const pending: SaveRequest = {
       revision: 0,
       mutationId: crypto.randomUUID(),
       snapshot: { version: 1, mode: "classic", game: s.after },
     };
+    expect(writeSocial(bindingKey, { ...binding, pending })).toBe(true);
+    first.dispose();
+    const c = new GameAutomation("classic", s.after, {
+      call: server.call,
+      replace: vi.fn(),
+      changed: () => {},
+      online: () => true,
+    });
+    c.setOwner("a");
+    const beforeRetry = server.calls.length;
     await c.retrySync();
+    const retried = server.calls.slice(beforeRetry);
+    expect(retried.find((call) => call.method === "PUT")?.body).toEqual(
+      pending,
+    );
+    expect(retried.some((call) => call.path === "play/progress")).toBe(false);
     expect(c.state.conflict).not.toBeNull();
     expect(c.journal?.meta.eligible).toBe(true);
     await c.keepLocal();

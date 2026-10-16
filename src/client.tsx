@@ -1,10 +1,16 @@
 import { StartClient } from "@tanstack/react-start/client";
-import { StrictMode } from "react";
+import { startTransition, StrictMode } from "react";
 import { hydrateRoot } from "react-dom/client";
+import { StartupBoundary } from "./startup-boundary";
 
-hydrateRoot(
-  document,
-  <StrictMode>
-    <StartClient />
-  </StrictMode>,
-);
+// Match Start's default entry: hydration should not block urgent input.
+startTransition(() => {
+  hydrateRoot(
+    document,
+    <StrictMode>
+      <StartupBoundary>
+        <StartClient />
+      </StartupBoundary>
+    </StrictMode>,
+  );
+});

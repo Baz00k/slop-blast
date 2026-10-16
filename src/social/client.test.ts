@@ -140,6 +140,16 @@ describe("social API boundary", () => {
     await pending;
     expect(errorMessage(new SupersededError())).toBe("");
   });
+  it("does not allocate a request for an already cancelled view", async () => {
+    const abort = new AbortController();
+    abort.abort();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await expect(
+      socialRequest("friends", "", "GET", undefined, abort.signal),
+    ).rejects.toBeInstanceOf(SupersededError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("treats cancelled ceremonies as retryable rather than failed accounts", () => {
     expect(
       errorMessage(new DOMException("User denied", "NotAllowedError")),

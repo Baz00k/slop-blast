@@ -27,3 +27,8 @@ it("rejects unknown screen state, invalid seeds and unrelated query input", () =
       }),
     ).toEqual({});
 });
+
+it("only accepts literal screen names, not coerced arrays or objects", () => {
+  for (const view of [["friends"], { toString: () => "records" }, null])
+    expect(validateAppSearch({ view })).toEqual({});
+});

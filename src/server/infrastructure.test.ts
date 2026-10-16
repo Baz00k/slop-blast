@@ -25,7 +25,7 @@ function api() {
   const db = new SocialDatabase(":memory:");
   databases.push(db);
   return new SocialApi(
-    readSocialConfig({ SLOP_PUBLIC_ORIGIN: "https://game.example" })!,
+    readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
     db,
   );
 }
@@ -49,8 +49,8 @@ describe("fail-closed runtime configuration and migration", () => {
     expect(readSocialConfig({})).toBeNull();
     expect(
       readSocialConfig({
-        SLOP_PUBLIC_ORIGIN: "http://localhost:4173",
-        SLOP_RP_ID: "",
+        PUBLIC_ORIGIN: "http://localhost:4173",
+        RP_ID: "",
         NODE_ENV: "production",
       }),
     ).toMatchObject({
@@ -59,7 +59,7 @@ describe("fail-closed runtime configuration and migration", () => {
       rpID: "localhost",
     });
     expect(
-      readSocialConfig({ SLOP_PUBLIC_ORIGIN: "https://game.example" })!.dbPath,
+      readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!.dbPath,
     ).toMatch(/data\/slop.sqlite$/);
     for (const origin of [
       "https://game.example/",
@@ -72,19 +72,34 @@ describe("fail-closed runtime configuration and migration", () => {
       "http://127.0.0.1:4173",
       "http://[::1]:4173",
     ])
-      expect(() => readSocialConfig({ SLOP_PUBLIC_ORIGIN: origin })).toThrow();
+      expect(() => readSocialConfig({ PUBLIC_ORIGIN: origin })).toThrow();
     expect(() =>
       readSocialConfig({
-        SLOP_PUBLIC_ORIGIN: "https://game.example",
-        SLOP_RP_ID: "example",
+        PUBLIC_ORIGIN: "https://game.example",
+        RP_ID: "example",
       }),
     ).toThrow();
     expect(() =>
       readSocialConfig({
-        SLOP_PUBLIC_ORIGIN: "https://game.example",
-        SLOP_DB_PATH: "",
+        PUBLIC_ORIGIN: "https://game.example",
+        DB_PATH: "",
       }),
     ).toThrow();
+  });
+  it("uses the configured origin and database path", () => {
+    expect(readSocialConfig({ PUBLIC_ORIGIN: "" })).toBeNull();
+    const dbPath = join(temp(), "existing.sqlite");
+    expect(
+      readSocialConfig({
+        PUBLIC_ORIGIN: "https://game.example",
+        DB_PATH: dbPath,
+      }),
+    ).toMatchObject({
+      origin: "https://game.example",
+      rpID: "game.example",
+      dbPath,
+      secure: true,
+    });
   });
   it("persists transactional migrations with FULL durability, WAL, FK indexes and private permissions", () => {
     const path = join(temp(), "nested", "social.sqlite");
@@ -155,7 +170,7 @@ describe("fail-closed runtime configuration and migration", () => {
     const path = join(temp(), "v1.sqlite");
     const original = new SocialDatabase(path);
     const service = new SocialApi(
-      readSocialConfig({ SLOP_PUBLIC_ORIGIN: "https://game.example" })!,
+      readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
       original,
     );
     const actor = new TestActor(service);
@@ -351,8 +366,8 @@ describe("fail-closed runtime configuration and migration", () => {
   it("does not create a database on import/disabled calls and exposes an explicit initialization hook", async () => {
     vi.resetModules();
     const path = join(temp(), "must-not-exist.sqlite");
-    vi.stubEnv("SLOP_PUBLIC_ORIGIN", "");
-    vi.stubEnv("SLOP_DB_PATH", path);
+    vi.stubEnv("PUBLIC_ORIGIN", "");
+    vi.stubEnv("DB_PATH", path);
     const social = await import("./social.server");
     social.initializeSocial();
     const response = await social.handleSocialRequest(
@@ -374,7 +389,7 @@ describe("fail-closed runtime configuration and migration", () => {
       ).status,
     ).toBe(503);
     vi.resetModules();
-    vi.stubEnv("SLOP_PUBLIC_ORIGIN", "https://game.example/bad");
+    vi.stubEnv("PUBLIC_ORIGIN", "https://game.example/bad");
     const invalid = await import("./social.server");
     expect(() => invalid.initializeSocial()).toThrow();
     expect(

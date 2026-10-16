@@ -1,11 +1,11 @@
 import { validateGameState } from "./game/engine";
 import { validAppearance } from "./skins";
-import { STORAGE_PREFIX, type Settings, type Stats } from "./storage";
+import { STORAGE_PREFIX, validSettings, validStats } from "./storage";
 
 type Backup = {
   format: "slop-blast-backup";
   version: 2;
-  exportedAt: string;
+  exportedAt?: string;
   entries: Record<string, string>;
 };
 const MAX_BYTES = 2_000_000;
@@ -15,56 +15,59 @@ function validValue(key: string, value: unknown): boolean {
   if (/^game:(classic|daily:\d{1,10}|challenge:\d{1,10})$/.test(key))
     return validateGameState(value);
   if (key === "appearance") return validAppearance(value);
-  if (key === "settings") {
-    const s = value as Settings | null;
-    return (
-      !!s &&
-      ["classic", "bloom", "mono"].includes(s.theme) &&
-      typeof s.sound === "boolean" &&
-      typeof s.haptics === "boolean"
-    );
-  }
-  if (key === "stats") {
-    const s = value as Stats | null;
-    return (
-      !!s &&
-      [s.best, s.combo, s.games, s.lines].every(
-        (v) => Number.isSafeInteger(v) && v >= 0,
-      )
-    );
-  }
+  if (key === "settings") return validSettings(value);
+  if (key === "stats") return validStats(value);
   if (key === "session") {
-    const s = value as { mode: string; seed: number } | null;
     return (
-      !!s &&
-      ["classic", "daily", "challenge"].includes(s.mode) &&
-      Number.isInteger(s.seed) &&
-      s.seed >= 0 &&
-      s.seed <= 0xffffffff
+      typeof value === "object" &&
+      value !== null &&
+      "mode" in value &&
+      (value.mode === "classic" ||
+        value.mode === "daily" ||
+        value.mode === "challenge") &&
+      "seed" in value &&
+      typeof value.seed === "number" &&
+      Number.isInteger(value.seed) &&
+      value.seed >= 0 &&
+      value.seed <= 0xffffffff
     );
   }
   return false;
 }
 export function parseBackup(text: string): Backup {
   if (text.length > MAX_BYTES) throw new Error("Backup is too large.");
-  const backup = JSON.parse(text) as Backup;
+  const backup: unknown = JSON.parse(text);
   if (
-    !backup ||
+    typeof backup !== "object" ||
+    backup === null ||
+    !("format" in backup) ||
     backup.format !== "slop-blast-backup" ||
+    !("version" in backup) ||
     backup.version !== 2 ||
+    !("entries" in backup) ||
     !backup.entries ||
     typeof backup.entries !== "object" ||
-    Array.isArray(backup.entries)
+    Array.isArray(backup.entries) ||
+    ("exportedAt" in backup && typeof backup.exportedAt !== "string")
   )
     throw new Error("Not a supported Slop Blast backup.");
   const entries = Object.entries(backup.entries);
   if (!entries.length || entries.length > 2000)
     throw new Error("Invalid backup size.");
+  const validated: Record<string, string> = {};
   for (const [key, raw] of entries) {
     if (typeof raw !== "string" || !validValue(key, JSON.parse(raw)))
       throw new Error("Backup contains invalid game data.");
+    Object.defineProperty(validated, key, { value: raw, enumerable: true });
   }
-  return backup;
+  return {
+    format: "slop-blast-backup",
+    version: 2,
+    entries: validated,
+    ...("exportedAt" in backup && typeof backup.exportedAt === "string"
+      ? { exportedAt: backup.exportedAt }
+      : {}),
+  };
 }
 export function exportBackup(): string {
   const entries: Record<string, string> = {};

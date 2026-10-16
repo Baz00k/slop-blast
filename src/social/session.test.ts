@@ -26,6 +26,43 @@ beforeEach(() => vi.stubGlobal("navigator", { onLine: true }));
 afterEach(() => vi.unstubAllGlobals());
 
 describe("in-memory session authority and pending CAS retries", () => {
+  it("cancels an abandoned view without invalidating the shared session or other reads", async () => {
+    const access = new SessionAccess();
+    access.adopt(session());
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce((_url, options) => abortable(options))
+      .mockResolvedValueOnce(Response.json({ friends: [] }));
+    vi.stubGlobal("fetch", fetch);
+    const abort = new AbortController();
+    const abandoned = expect(
+      access.call("passkeys", "GET", undefined, abort.signal),
+    ).rejects.toBeInstanceOf(SupersededError);
+    abort.abort();
+    await abandoned;
+    await expect(access.call("friends")).resolves.toEqual({ friends: [] });
+    expect(access.ready).toBe(true);
+    expect(access.session).toEqual(session());
+  });
+
+  it("does not send an abandoned view after waiting for session refresh", async () => {
+    const access = new SessionAccess();
+    access.adopt(session());
+    const response = deferred<Response>();
+    const fetch = vi.fn().mockReturnValueOnce(response.promise);
+    vi.stubGlobal("fetch", fetch);
+    const refresh = access.refresh();
+    const abort = new AbortController();
+    const abandoned = expect(
+      access.call("friends", "GET", undefined, abort.signal),
+    ).rejects.toBeInstanceOf(SupersededError);
+    abort.abort();
+    response.resolve(Response.json(session()));
+    await refresh;
+    await abandoned;
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps guest refresh read-only and bootstraps only when explicit authentication prepares it", async () => {
     const access = new SessionAccess();
     const guest = { enabled: true, csrfToken: "", user: null };

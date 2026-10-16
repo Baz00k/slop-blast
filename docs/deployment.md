@@ -1,48 +1,45 @@
 # Deployment
 
-One Node.js 24 process serves the TanStack Start app, built client assets and same-origin API. Accounts use SQLite; no separate database, identity provider, email service or Redis is required. The container does not include nginx or a TLS proxy. Use your existing Traefik. See the [README](../README.md) for local commands and the release/source-build distinction.
+One Node.js 24 process serves the TanStack Start app, built client assets and same-origin API. Accounts use SQLite; no separate database, identity provider, email service or Redis is required. The container does not include a TLS proxy. See the [README](../README.md) for local commands.
 
 ## Configure the stable origin
 
-Confirm the hostname you intend to keep before enrolling real passkeys. For the existing deployment hostname:
+Choose a stable hostname before enrolling real passkeys. For example:
 
 ```sh
-export SLOP_BLAST_DOMAIN=slop-blast.buzuk.dev
-export SLOP_PUBLIC_ORIGIN=https://slop-blast.buzuk.dev
-export SLOP_RP_ID=slop-blast.buzuk.dev
-export TRAEFIK_NETWORK=traefik
-export TRAEFIK_ENTRYPOINT=websecure
+export PUBLIC_ORIGIN=https://game.example.com
+export RP_ID=game.example.com
 ```
 
-Use your actual existing domain if different. `SLOP_PUBLIC_ORIGIN` is the exact browser-facing origin, including a nondefault port if applicable, with no path or trailing slash. `SLOP_RP_ID` defaults to its hostname and must equal it, without scheme, path or port. Neither is inferred from request or forwarded headers. Empty origin disables accounts; invalid nonempty configuration prevents startup. Settings are server-only, never `VITE_*` variables. Compose can read these non-secret settings from a deployment-host `.env`.
+Replace the example hostname with your own. `PUBLIC_ORIGIN` is the exact browser-facing origin, including a nondefault port if applicable, with no path or trailing slash. `RP_ID` defaults to its hostname and must equal it, without scheme, path or port. Neither is inferred from request or forwarded headers. Missing or empty origin disables accounts without opening the database; invalid nonempty configuration prevents startup. An explicitly empty `DB_PATH` is rejected when accounts are enabled and by the backup tool. Settings are server-only, never `VITE_*` variables. Compose can read these non-secret settings from a deployment-host `.env`; `npm start` does not load that file.
 
 Production requires HTTPS at the site's root; subdirectory hosting is unsupported. HTTP is allowed only for local loopback development. Use `localhost` for local passkeys: IP-address RP IDs are rejected. A phone opening a host's LAN IP is not using localhost and needs trusted HTTPS.
 
 Keep the scheme, host, port and RP ID stable. Changing origin separates browser storage. Changing the RP ID makes existing credentials unusable for the new RP and requires planned re-enrollment while the old deployment remains accessible. An origin change alone does not inherently invalidate a passkey if its RP ID remains valid and the new origin is explicitly allowed; this app requires RP ID and hostname to match. Plan how to preserve browser-local guest progress before any origin change; there is no manual backup flow in Settings. Recovery limits are in [Accounts and social play](accounts-and-social.md).
 
-## Start behind existing Traefik
+## Run with Compose
 
-Traefik must already supply its Docker provider, HTTPS entrypoint, certificates, redirects and an external Docker network. Compose does not create that network or provision TLS. Build this source branch with:
+Build this checkout with:
 
 ```sh
-docker compose -f compose.yaml -f compose.build.yaml -f compose.traefik.yaml config
-docker compose -f compose.yaml -f compose.build.yaml -f compose.traefik.yaml up -d --build
-docker compose -f compose.yaml -f compose.build.yaml -f compose.traefik.yaml ps
-curl --fail "https://$SLOP_BLAST_DOMAIN/healthz"
-curl --fail "https://$SLOP_BLAST_DOMAIN/api/health"
+docker compose -f compose.yaml -f compose.build.yaml config
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+docker compose -f compose.yaml -f compose.build.yaml ps
 ```
 
-`compose.yaml` publishes no host ports. Traefik connects by HTTP to container port 8080. Do not expose that port publicly or mount the Docker socket into the app. If your Traefik needs a router-specific certificate resolver, add `traefik.http.routers.slop-blast.tls.certresolver: YOUR_EXISTING_RESOLVER` in your own override. Use unique router/service labels for multiple instances. DNS, certificate renewal, HSTS and public port configuration belong to Traefik.
+`compose.yaml` publishes no host ports. Configure HTTPS routing separately, forwarding the public origin to container port 8080 on a private network or loopback-bound port. Keep the app and API on the same origin, preserve the request path, and do not cache API responses. DNS, certificates, HTTPS redirects and HSTS belong to the hosting layer. Do not mount the Docker socket into the app.
 
-For local Docker access use the README's `compose.local.yaml` command; `SLOP_BLAST_PORT` changes its loopback-only host port. If accounts are enabled, update `SLOP_PUBLIC_ORIGIN` to match that port. To rebuild with current base-image fixes, deliberately run `docker compose -f compose.yaml -f compose.build.yaml build --pull`. This does not rebuild published releases.
+For local Docker access use the README's `compose.local.yaml` command; `APP_PORT` changes its loopback-only host port. If accounts are enabled, update `PUBLIC_ORIGIN` to match that port. To rebuild with current base-image fixes, deliberately run `docker compose -f compose.yaml -f compose.build.yaml build --pull`. This does not rebuild published releases.
 
-For a released image, omit `compose.build.yaml`, set `SLOP_BLAST_IMAGE` to the chosen version or digest, then run `pull` and `up -d --no-build` with the base and Traefik files. If GHCR is private, grant the deployment identity package-read access, including required organization SSO, then authenticate at the prompt:
+The base Compose file defaults to `slop-blast:local`, built using `compose.build.yaml`. To use a release image, omit the build override, set `APP_IMAGE` to its version or digest, then run `docker compose pull` and `docker compose up -d --no-build`. Use the configuration files from the same release as the image. If the registry is private, grant the deployment identity package-read access and authenticate interactively:
 
 ```sh
-docker login ghcr.io --username YOUR_GITHUB_USERNAME
+docker login REGISTRY_HOST --username YOUR_REGISTRY_USERNAME
 ```
 
 Use a credential helper or secret manager; never put a token in Compose, URLs or source control. Private package visibility does not protect the game's public URL. Add proxy access controls if needed. Logs go to stdout/stderr and can contain challenge URLs; configure retention.
+
+`DB_PATH` defaults to `data/slop.sqlite` for npm runs; Compose fixes it to `/data/slop.sqlite` on the named volume. `HOST` and `PORT` control the server's bind address, while `APP_PORT` controls the loopback host port in `compose.local.yaml`. `APP_VERSION` and `APP_REVISION` set source-build metadata. Inspect `docker compose config` before starting to verify the resolved settings and mounts.
 
 ## SQLite ownership and persistence
 
@@ -64,21 +61,21 @@ docker compose cp slop-blast:/data/backups/pre-update.sqlite ./pre-update.sqlite
 
 Use a unique destination each time; the tool refuses overwrite and checks integrity. It uses [SQLite's online backup API](https://www.sqlite.org/backup.html) to include committed WAL changes, then produces a self-contained rollback-journal snapshot. Do not copy just the live `.sqlite` file. Copy the completed snapshot off-host; `/data/backups` on the same volume is not disaster recovery.
 
-Restore into a new volume while retaining the old volume unchanged. Use a compatible account-enabled image, not a static release image. This example uses the source-built `slop-blast:local`; replace it with the recorded matching image/digest for a real recovery. On a Linux Docker host, prepare a read-only snapshot mount readable by UID 1000:
+Restore into a new volume while retaining the old volume unchanged. Use an image compatible with the snapshot's database schema. This example uses the source-built `slop-blast:local`; replace it with the recorded matching image/digest for a real recovery. On a Linux Docker host, prepare a read-only snapshot mount readable by UID 1000:
 
 ```sh
-export SLOP_RESTORE_IMAGE=slop-blast:local
-export SLOP_RESTORE_VOLUME="slop-blast-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+export RESTORE_IMAGE=slop-blast:local
+export RESTORE_VOLUME="slop-blast-restore-$(date -u +%Y%m%dT%H%M%SZ)"
 install -d -m 700 ./restore-input
 install -m 600 ./pre-update.sqlite ./restore-input/pre-update.sqlite
 sudo chown -R 1000:1000 ./restore-input
-docker volume create "$SLOP_RESTORE_VOLUME"
+docker volume create "$RESTORE_VOLUME"
 docker compose stop slop-blast
 docker run --rm --user 1000:1000 --read-only --cap-drop ALL \
   --security-opt no-new-privileges:true \
   --mount "type=bind,source=$(pwd)/restore-input,target=/restore,readonly" \
-  --mount "type=volume,source=$SLOP_RESTORE_VOLUME,target=/data" \
-  "$SLOP_RESTORE_IMAGE" \
+  --mount "type=volume,source=$RESTORE_VOLUME,target=/data" \
+  "$RESTORE_IMAGE" \
   node server/restore.mjs /restore/pre-update.sqlite /data/slop.sqlite
 ```
 
@@ -89,21 +86,21 @@ Create a deployment-host `compose.restore.yaml` override to select that new volu
 ```yaml
 services:
   slop-blast:
-    image: ${SLOP_RESTORE_IMAGE:?Set the matching restore image}
+    image: ${RESTORE_IMAGE:?Set the matching restore image}
 volumes:
   slop-data:
     external: true
-    name: ${SLOP_RESTORE_VOLUME:?Set the new restore volume}
+    name: ${RESTORE_VOLUME:?Set the new restore volume}
 ```
 
 Start without the build override, keeping the original public origin and RP ID configuration:
 
 ```sh
-docker compose -f compose.yaml -f compose.traefik.yaml -f compose.restore.yaml \
+docker compose -f compose.yaml -f compose.restore.yaml \
   up -d --no-build --pull never
 ```
 
-Restrict public traffic at Traefik during the recovery rehearsal. Verify health, real passkey sign-in and a known save, friendship and score before reopening access. Keep the restore override in subsequent deployment commands until the volume selection is made permanent. Restoring loses all changes since the snapshot; communicate that loss window. Unsynced guest progress remains in browser storage and is not in a database snapshot.
+Restrict public traffic during the recovery rehearsal. Include any hosting-specific overrides in the restore command. Verify health, real passkey sign-in and a known save, friendship and score before reopening access. Keep the restore override in subsequent deployment commands until the volume selection is made permanent. Restoring loses all changes since the snapshot; communicate that loss window. Unsynced guest progress remains in browser storage and is not in a database snapshot.
 
 ## Upgrades and schema rollback
 
@@ -111,7 +108,7 @@ Before updating, record the current image digest and database schema version, ta
 
 ```sh
 docker compose exec slop-blast node --input-type=module -e \
-  'import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.env.SLOP_DB_PATH, { readOnly: true }); console.log(db.prepare("PRAGMA user_version").get()); db.close();'
+  'import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.env.DB_PATH, { readOnly: true }); console.log(db.prepare("PRAGMA user_version").get()); db.close();'
 ```
 
 The current schema is 3. Startup migrations are numbered and transactional, run before listening and refuse newer schemas. Schema 2 materializes best-per-player rankings and compacts save retry receipts. Schema 3 adds incremental verified game checkpoints, per-mode saves and account records; allow time for backfill. The restore tool accepts schema 1, 2 and 3 snapshots, and the current app migrates an older restored snapshot on startup.
@@ -121,25 +118,25 @@ A schema-2-only image cannot open schema 3. Rolling back code is not a database 
 For released-image updates, pin a version or preferably a registry manifest digest:
 
 ```sh
-export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast@sha256:YOUR_MANIFEST_DIGEST
-docker compose -f compose.yaml -f compose.traefik.yaml pull
-docker compose -f compose.yaml -f compose.traefik.yaml up -d --no-build
+export APP_IMAGE=registry.example.com/team/slop-blast@sha256:YOUR_MANIFEST_DIGEST
+docker compose pull
+docker compose up -d --no-build
 ```
 
-`ghcr.io/baz00k/slop-blast:latest` follows the highest published stable release; pulling and recreating is still required. Record the previous digest for rollback. Image rollback also does not roll back browser saves or guarantee old code understands a new save format. Accept any prompted PWA update and check Settings for the running version; test both an existing installed session and a fresh profile without clearing site data.
+The `latest` channel follows the highest published stable release; pulling and recreating is still required. Record the previous digest for rollback. Image rollback also does not roll back browser saves or guarantee old code understands a new save format. Accept any prompted PWA update and check Settings for the running version; test both an existing installed session and a fresh profile without clearing site data.
 
 ## Abuse controls before public registration
 
 Persisted app quotas bound session creation, passkey ceremonies, saves, ranking work and request concurrency. Per-actor quotas are checked before shared quotas, and anonymous leaderboard reads have separate capacity from authenticated work. The app does not trust client-supplied forwarded IP headers.
 
-These limits are not DDoS or Sybil protection. Cheap new accounts can exhaust shared budgets or upload slots; new visitors also share preauth capacity. Configure trusted-proxy per-IP limits at Traefik for registration, session creation and signed-in requests, plus connection/body timeouts and request-body limits. Configure IP extraction for your actual trusted proxy chain, not arbitrary forwarded headers. Monitor quota failures, latency and database/disk growth before widening access. Do not weaken origin/RP-ID checks to solve proxy problems.
+These limits are not DDoS or Sybil protection. Cheap new accounts can exhaust shared budgets or upload slots; new visitors also share preauth capacity. Configure per-IP limits at the hosting layer for registration, session creation and signed-in requests, plus connection/body timeouts and request-body limits. Configure IP extraction for the trusted proxy chain, not arbitrary forwarded headers. Monitor quota failures, latency and database/disk growth before widening access. Do not weaken origin/RP-ID checks to solve proxy problems.
 
 ## HTTP, caching and deployment checks
 
 - `/healthz` checks the HTTP runtime; `/api/health` exercises a Start route. A healthy response does not prove passkeys or backups work.
 - HTML, manifest, service-worker and registration/runtime scripts use `Cache-Control: no-store`; content-hashed `/assets/` files are immutable for a year. Other static files revalidate. Do not override these policies at a CDN.
 - API and server-function responses are network-only and `no-store`. The intentional offline cache covers the anonymous game, not private data. Unknown pages and missing assets return 404 rather than a successful game shell.
-- Responses include CSP, framing denial, MIME-sniffing protection, referrer policy and disabled camera/microphone/location permissions. The Node adapter buffers HTML to hash Start's inline bootstrap scripts; streaming SSR needs a deliberate nonce-based policy first. HSTS belongs at Traefik.
+- Responses include CSP, framing denial, MIME-sniffing protection, referrer policy and disabled camera/microphone/location permissions. The Node adapter buffers HTML to hash Start's inline bootstrap scripts; streaming SSR needs a deliberate nonce-based policy first. Configure HSTS at the HTTPS endpoint.
 
 For a source-built image, run the existing hardened smoke check when preparing a deployment:
 

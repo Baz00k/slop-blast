@@ -27,7 +27,9 @@ const ceremonies = {
 
 export function useAccount() {
   const [session, setSession] = useState<SocialSession | null>(null);
-  const [online, setOnline] = useState(() => navigator.onLine);
+  const [online, setOnline] = useState(
+    () => typeof navigator === "undefined" || navigator.onLine !== false,
+  );
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -61,8 +63,12 @@ export function useAccount() {
   );
   const refresh = useCallback(() => transport.refresh(), [transport]);
   const call = useCallback(
-    <T>(path: string, method = "GET", body?: unknown): Promise<T> =>
-      transport.call<T>(path, method, body),
+    <T>(
+      path: string,
+      method = "GET",
+      body?: unknown,
+      signal?: AbortSignal,
+    ): Promise<T> => transport.call<T>(path, method, body, signal),
     [transport],
   );
   const run = useCallback(

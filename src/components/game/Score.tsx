@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  memo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import "./score.css";
 
 const DIGITS = Array.from({ length: 20 }, (_, index) => index % 10);
@@ -80,7 +86,7 @@ function DigitReel({
   );
 }
 
-export default function Score({ value }: { value: number }) {
+function Score({ value }: { value: number }) {
   const [transition, setTransition] = useState({ value, from: value });
   if (transition.value !== value) {
     setTransition({ value, from: transition.value });
@@ -112,3 +118,6 @@ export default function Score({ value }: { value: number }) {
     </strong>
   );
 }
+
+// Drag/hover updates do not change the score or need to rebuild digit sheets.
+export default memo(Score);

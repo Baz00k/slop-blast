@@ -11,6 +11,31 @@ export type Stats = {
 };
 export const defaultStats: Stats = { best: 0, games: 0, lines: 0, combo: 0 };
 
+export function validSettings(value: unknown): value is Settings {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "theme" in value &&
+    (value.theme === "classic" ||
+      value.theme === "bloom" ||
+      value.theme === "mono") &&
+    "sound" in value &&
+    typeof value.sound === "boolean" &&
+    "haptics" in value &&
+    typeof value.haptics === "boolean"
+  );
+}
+
+export function validStats(value: unknown): value is Stats {
+  if (typeof value !== "object" || value === null) return false;
+  return ["best", "games", "lines", "combo"].every((key) => {
+    const count: unknown = Reflect.get(value, key);
+    return (
+      typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+    );
+  });
+}
+
 export function read<T>(
   key: string,
   fallback: T,
@@ -42,26 +67,11 @@ export function loadSettings(): Settings {
   return read(
     "settings",
     { theme: "classic", sound: false, haptics: true },
-    (v): v is Settings => {
-      const s = v as Settings | null;
-      return (
-        !!s &&
-        ["classic", "bloom", "mono"].includes(s.theme) &&
-        typeof s.sound === "boolean" &&
-        typeof s.haptics === "boolean"
-      );
-    },
+    validSettings,
   );
 }
 export function loadStats(): Stats {
-  return read("stats", defaultStats, (v): v is Stats => {
-    if (!v || typeof v !== "object") return false;
-    return ["best", "games", "lines", "combo"].every(
-      (k) =>
-        Number.isSafeInteger((v as Record<string, unknown>)[k]) &&
-        Number((v as Record<string, unknown>)[k]) >= 0,
-    );
-  });
+  return read("stats", defaultStats, validStats);
 }
 export function dailySeed(date = new Date()): number {
   return Number(date.toISOString().slice(0, 10).replaceAll("-", ""));

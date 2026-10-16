@@ -6,7 +6,17 @@ import manropeRegular from "@fontsource/manrope/files/manrope-latin-400-normal.w
 /** Some embedded browsers retain failed CSS FontFaces for their entire session.
  * Retry with fresh faces, then fall back to system text instead of blank labels.
  */
-export async function recoverFonts() {
+let recovery: Promise<void> | undefined;
+
+export function recoverFonts(): Promise<void> {
+  // Strict Mode repeats effects, and route errors can remount the game. Share
+  // both in-flight and settled work instead of loading/registering faces again.
+  return (recovery ??= loadFonts().catch(() => {
+    // Fonts are optional. Unusual/partial browser APIs must not reject startup.
+  }));
+}
+
+async function loadFonts() {
   if (!("fonts" in document) || typeof FontFace === "undefined") return;
   await Promise.all(
     [

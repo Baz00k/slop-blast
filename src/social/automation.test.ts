@@ -3,7 +3,7 @@ import { newGame } from "../game/engine";
 import type { SaveSnapshot } from "../social-types";
 import { GameAutomation } from "./automation";
 import { applyMoves } from "./journal";
-import { recentArchives, sameGame } from "./proof";
+import { recentArchives } from "./proof";
 import {
   MemoryStorage,
   TestServer,
