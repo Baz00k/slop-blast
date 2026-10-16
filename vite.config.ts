@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { workboxOptions } from "./runtime/workbox.mjs";
 
 export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
@@ -39,14 +40,7 @@ export default defineConfig({
       },
       // npm run build finalizes this worker AFTER both Start environments build
       // and the anonymous offline shell is rendered (runtime/build-offline.mjs).
-      workbox: {
-        globDirectory: "dist/client",
-        globPatterns: ["**/*.{js,css,html,svg,png,woff2,webmanifest}"],
-        navigateFallback: "/offline.html",
-        navigateFallbackAllowlist: [/^\/(?:\?.*)?$/],
-        cleanupOutdatedCaches: true,
-        runtimeCaching: [],
-      },
+      workbox: workboxOptions,
     }),
   ],
 });

@@ -42,6 +42,11 @@ test("CSP allows exactly the document's bootstrap hashes, never arbitrary inline
   assert.ok(policy.includes(`script-src 'self' 'sha256-${hash}'`));
   assert.ok(!policy.includes("script-src 'self' 'unsafe-inline'"));
   assert.ok(policy.includes("frame-ancestors 'none'"));
+  // Browsers ignore (and warn about) frame-ancestors in a <meta> policy.
+  assert.equal(
+    contentSecurityPolicy(`<script>${script}</script>`, { meta: true }),
+    policy.replace("; frame-ancestors 'none'", ""),
+  );
 });
 
 test("documents and health are no-store with security headers; HEAD has no body", async (t) => {
@@ -120,4 +125,40 @@ test("API and server function routes are dynamic, no-store and never HTML fallba
     assert.deepEqual(await response.json(), { error: "Not found" });
   }
   assert.equal((await request("/unknown-page")).status, 404);
+});
+
+test("an API route without a handler for the method never returns the HTML document", async (t) => {
+  // Start renders the document for a matched route lacking this method's handler.
+  const request = await fixture(t, (req) =>
+    req.method === "GET"
+      ? Response.json({ status: "ok" })
+      : new Response("<!doctype html><html>game</html>", {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+  );
+  for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
+    for (const path of ["/api/health", "/_serverFn/abc"]) {
+      const response = await request(path, { method });
+      assert.equal(response.status, 404, `${method} ${path}`);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.deepEqual(await response.json(), { error: "Not found" });
+    }
+  }
+  assert.equal((await request("/api/health")).status, 200);
+});
+
+test("dynamic responses with immutable headers are secured, not crashed", async (t) => {
+  const request = await fixture(t, (req) =>
+    new URL(req.url).pathname === "/api/login"
+      ? Response.redirect("http://localhost/?signed-in=1", 302)
+      : Response.error(),
+  );
+  const response = await request("/api/login");
+  assert.equal(response.status, 302);
+  assert.equal(
+    response.headers.get("Location"),
+    "http://localhost/?signed-in=1",
+  );
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.ok(response.headers.get("Content-Security-Policy"));
 });

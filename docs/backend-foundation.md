@@ -11,7 +11,7 @@ The game engine, Rules 3 scoring/dealing, `slop:alpha3:` browser storage, backup
 - `src/router.tsx` and `src/routes/` own typed routing and the server-safe document shell.
 - The game is loaded through a client-only lazy boundary. Browser-dependent modules such as `App`, storage, audio, installation and PWA registration must never be eagerly imported by a server route or root document. Rendering a statically imported unsafe component inside `ClientOnly` does not protect its module initialization.
 - `src/game/engine.ts` stays platform-independent. Future server-side replay verification can reuse it without importing browser storage or UI code.
-- `/api/health` is a minimal Start server route. `/healthz` checks the HTTP runtime. Unknown pages return real 404s. Unknown API routes never return a successful game document.
+- `/api/health` is a minimal Start server route. `/healthz` checks the HTTP runtime. Unknown pages return real 404s. Unknown API routes, and API routes without a handler for the request method, never return the game document. API and server-function handlers must not respond with HTML.
 - Start server functions are available for later work, but are not authentication or authorization. Keep Start's default server-function CSRF protection; custom middleware must preserve it. Future account routes still need explicit authentication, authorization, validation, rate limits and origin policy.
 
 ## UI conventions
@@ -48,8 +48,12 @@ The [passkey proposal](passkey-profiles.md) remains the starting point, subject 
 
 Keep guest play available without an account or working API. No fake account buttons, placeholder rankings or implicit uploads are part of this migration.
 
+Before adding login, configure an explicit trusted public HTTPS origin for server-side origin checks behind Traefik. The internal HTTP request URL does not itself represent the public TLS origin; do not solve this by trusting arbitrary forwarded headers. Account-specific SSR must also use separate network-only routes rather than the service worker's anonymous root shell.
+
+No release or container publication is planned until login and social features are implemented. Merging this foundation does not change the existing published image or live deployment.
+
 ## Verification
 
-The migration was checked with 125 game/unit tests, six Node HTTP/runtime tests, four stable-release selection tests and 76 passing Chromium desktop/phone tests (six intentionally platform-specific skips). Browser coverage includes the SSR document, real health route, true 404s, preserved saves and seed links, portaled theme inheritance, offline API isolation, controls, dialogs, all eleven skins and portrait/landscape viewport limits.
+The migration was checked with 125 game/unit tests, eight Node HTTP/runtime tests, four stable-release selection tests and 80 passing Chromium desktop/phone tests (six intentionally platform-specific skips). Browser coverage includes the SSR document, real health route, true 404s, preserved saves and seed links, portaled theme inheritance, offline API isolation, controls, dialogs, all eleven skins and portrait/landscape viewport limits.
 
 A same-origin upgrade check served the actual old 1.3.0 client/worker, switched to the new Start runtime, accepted its update prompt and confirmed the seeded save survived both activation and an offline reload, without browser errors. Desktop/phone/landscape screenshots were compared with the pre-migration build. The hardened Node container passed health, routing, cache/security headers and restart checks. These checks do not replace physical iPhone/Android testing or prove account security for features not yet built.

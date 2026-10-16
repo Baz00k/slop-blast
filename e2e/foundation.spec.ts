@@ -108,6 +108,42 @@ test("unknown API and static URLs never fall through to the HTML app", async ({
   }
 });
 
+test("API routes reject unsupported methods without rendering the HTML document", async ({
+  request,
+}) => {
+  // Start renders the document when a route lacks this method's handler.
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const response = await request.fetch("/api/health", {
+      method,
+      headers: { Accept: "text/html" },
+    });
+    expect(response.status(), method).toBe(404);
+    expect(response.headers()["content-type"] ?? "", method).not.toMatch(
+      /text\/html/i,
+    );
+    expect(response.headers()["cache-control"]).toBe("no-store");
+    expect(await response.text(), method).not.toMatch(
+      /<!doctype html|<html\b/i,
+    );
+  }
+});
+
+test("the offline shell's meta CSP matches the served policy apart from header-only framing", async ({
+  request,
+}) => {
+  const response = await request.get("/offline.html");
+  expect(response.status()).toBe(200);
+  const meta = (await response.text()).match(
+    /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/,
+  )?.[1];
+  expect(meta).toMatch(/script-src 'self' 'sha256-/);
+  expect(meta?.replaceAll("&quot;", '"')).toBe(
+    response
+      .headers()
+      ["content-security-policy"].replace("; frame-ancestors 'none'", ""),
+  );
+});
+
 test("the production server renders an HTML shell without importing browser-only game globals and returns true 404s", async ({
   request,
 }) => {

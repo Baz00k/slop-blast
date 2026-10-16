@@ -16,13 +16,16 @@ const mimeTypes = {
 };
 
 const apiPath = (path) => /^\/(?:api|_serverFn)(?:\/|$)/.test(path);
+const isHtml = (response) =>
+  !!response.headers.get("content-type")?.includes("text/html");
 const missing = () => new Response("Not found\n", { status: 404 });
 
 /** Hash the actual inline bootstrap scripts instead of allowing arbitrary inline JS.
  * HTML is intentionally buffered here. Keep this policy in sync if streaming SSR is
  * introduced later; a per-request nonce is preferable for a streaming document.
+ * Browsers ignore frame-ancestors in a <meta> policy, so the offline shell omits it.
  */
-export function contentSecurityPolicy(html = "") {
+export function contentSecurityPolicy(html = "", { meta = false } = {}) {
   const hashes = new Set();
   for (const match of html.matchAll(
     /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,
@@ -43,15 +46,16 @@ export function contentSecurityPolicy(html = "") {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    ...(meta ? [] : ["frame-ancestors 'none'"]),
   ].join("; ");
 }
 
-export async function secureResponse(response, method = "GET") {
+// Always copy headers: Response.redirect() and fetch() responses are immutable.
+export async function secureResponse(response, method = "GET", cacheControl) {
   const headers = new Headers(response.headers);
   let body = response.body;
   let html;
-  if (headers.get("content-type")?.includes("text/html")) {
+  if (isHtml(response)) {
     html = await response.text();
     body = html;
     headers.delete("content-length");
@@ -61,7 +65,9 @@ export async function secureResponse(response, method = "GET") {
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   headers.set("Content-Security-Policy", contentSecurityPolicy(html));
-  if (!headers.has("cache-control")) headers.set("Cache-Control", "no-store");
+  if (cacheControl) headers.set("Cache-Control", cacheControl);
+  else if (!headers.has("cache-control"))
+    headers.set("Cache-Control", "no-store");
   return new Response(method === "HEAD" ? null : body, {
     status: response.status,
     statusText: response.statusText,
@@ -144,11 +150,17 @@ export async function createAppHandler({ clientDirectory, startHandler }) {
     } else {
       response = await startHandler(request);
       // Unknown API/RPC routes must not masquerade as an HTML game document.
-      if (apiPath(path) && response.status === 404) {
+      // Start also renders the document when a server route exists but has no
+      // handler for the request method (POST /api/health), so a successful HTML
+      // response is never a legitimate API result here.
+      if (
+        apiPath(path) &&
+        (response.status === 404 || (response.ok && isHtml(response)))
+      ) {
         await response.body?.cancel();
         response = Response.json({ error: "Not found" }, { status: 404 });
       }
-      response.headers.set("Cache-Control", "no-store");
+      return secureResponse(response, request.method, "no-store");
     }
     return secureResponse(response, request.method);
   };
