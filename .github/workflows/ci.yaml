@@ -196,8 +196,6 @@ jobs:
   # both native architectures have passed smoke tests, under the promotion lock.
   publish-images:
     needs: check
-    # Tags skip the container job by design. A plain `if` adds an implicit
-    # success() over every ancestor, so that skip would also skip publication.
     if: ${{ !cancelled() && needs.check.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -273,7 +271,6 @@ jobs:
 
   publish:
     needs: publish-images
-    # Same ancestor-skip rule as publish-images: depend only on its result.
     if: ${{ !cancelled() && needs.publish-images.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
