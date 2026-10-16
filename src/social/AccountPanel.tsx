@@ -75,7 +75,7 @@ export default function AccountPanel({
             social.syncState === "error" &&
             !social.conflict && (
               <Button
-                variant="action"
+                variant="ghost"
                 disabled={disabled}
                 onClick={() => social.retrySync()}
               >
@@ -95,6 +95,8 @@ export default function AccountPanel({
               </p>
               <Button
                 variant="secondary"
+                size="lg"
+                className="mt-2.5 w-full"
                 disabled={disabled}
                 onClick={() => social.keepLocal()}
               >
@@ -102,6 +104,8 @@ export default function AccountPanel({
               </Button>
               <Button
                 variant="secondary"
+                size="lg"
+                className="mt-2.5 w-full"
                 disabled={disabled}
                 onClick={() => social.adoptRemote()}
               >
@@ -117,7 +121,8 @@ export default function AccountPanel({
             Sign in to play across devices, add friends and join leaderboards.
           </p>
           <Button
-            variant="default"
+            size="lg"
+            className="mt-5 w-full"
             disabled={disabled || !available}
             onClick={() => void account.authenticate()}
           >
@@ -170,6 +175,8 @@ export default function AccountPanel({
             </p>
             <Button
               variant="secondary"
+              size="lg"
+              className="mt-2.5 w-full"
               type="submit"
               disabled={
                 disabled ||
@@ -190,8 +197,8 @@ export default function AccountPanel({
           <div className="social-section-heading">
             <h4 className="font-bold">Your passkeys</h4>
             <Button
-              variant="action"
-              className="social-inline"
+              variant="ghost"
+
               disabled={disabled || query.loading}
               onClick={query.refresh}
             >
@@ -202,7 +209,7 @@ export default function AccountPanel({
             <p className="social-error" role="alert">
               {query.error}{" "}
               <Button
-                variant="action"
+                variant="ghost"
                 disabled={disabled}
                 onClick={query.refresh}
               >
@@ -227,8 +234,8 @@ export default function AccountPanel({
                   {confirm === `key:${key.id}` ? (
                     <span className="social-row-actions">
                       <Button
-                        variant="action"
-                        className="social-danger"
+                        variant="destructive"
+
                         disabled={disabled}
                         onClick={async () => {
                           if (await account.removePasskey(key.id)) {
@@ -240,8 +247,8 @@ export default function AccountPanel({
                         Confirm remove
                       </Button>
                       <Button
-                        variant="action"
-                        className="social-inline"
+                        variant="ghost"
+
                         onClick={() => setConfirm(null)}
                       >
                         Cancel
@@ -249,8 +256,8 @@ export default function AccountPanel({
                     </span>
                   ) : (
                     <Button
-                      variant="action"
-                      className="social-inline"
+                      variant="ghost"
+
                       disabled={disabled || passkeys.length <= 1}
                       onClick={() => setConfirm(`key:${key.id}`)}
                     >
@@ -282,6 +289,8 @@ export default function AccountPanel({
           </label>
           <Button
             variant="secondary"
+            size="lg"
+            className="mt-2.5 w-full"
             disabled={disabled}
             onClick={async () => {
               if (await account.addPasskey(label.trim())) {
@@ -301,6 +310,8 @@ export default function AccountPanel({
           </p>
           <Button
             variant="secondary"
+            size="lg"
+            className="mt-2.5 w-full"
             disabled={disabled}
             onClick={() => void account.logout()}
           >
@@ -313,16 +324,16 @@ export default function AccountPanel({
                 reconnect.
               </p>
               <Button
-                variant="action"
-                className="social-danger"
+                variant="destructive"
+
                 disabled={disabled}
                 onClick={() => void account.logout(true)}
               >
                 Confirm sign out everywhere
               </Button>
               <Button
-                variant="action"
-                className="social-inline"
+                variant="ghost"
+
                 onClick={() => setConfirm(null)}
               >
                 Cancel
@@ -330,8 +341,9 @@ export default function AccountPanel({
             </div>
           ) : (
             <Button
-              variant="action"
+              variant="ghost"
               className="mt-3 text-muted-foreground"
+
               disabled={disabled}
               onClick={() => setConfirm("logout-all")}
             >

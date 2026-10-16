@@ -58,7 +58,7 @@ export default function LeaderboardPanel({
         <TabsList
           aria-label="Leaderboard mode"
           activateOnFocus
-          className="grid h-auto w-full grid-cols-2"
+          className="grid w-full grid-cols-2 group-data-horizontal/tabs:h-auto"
         >
           <TabsTrigger value="classic" className="min-h-11">
             Classic
@@ -72,7 +72,7 @@ export default function LeaderboardPanel({
             {(["global", "friends"] as const).map((value) => (
               <Button
                 key={value}
-                variant="action"
+                variant={scope === value ? "secondary" : "ghost"}
                 aria-pressed={scope === value}
                 disabled={value === "friends" && !user}
                 onClick={() => setScope(value)}
@@ -82,7 +82,7 @@ export default function LeaderboardPanel({
             ))}
           </div>
           <Button
-            variant="action"
+            variant="ghost"
             disabled={disabled || query.loading || !account.session?.enabled}
             onClick={query.refresh}
             aria-label="Refresh leaderboard"
@@ -99,7 +99,7 @@ export default function LeaderboardPanel({
               <p className="social-error" role="alert">
                 {query.error}{" "}
                 <Button
-                  variant="action"
+                  variant="ghost"
                   disabled={disabled}
                   onClick={query.refresh}
                 >

@@ -51,7 +51,7 @@ export default function SocialPanel({
             ? "Refreshing your account connection…"
             : "Your account connection couldn't be refreshed. Your local game is safe."}
           {!account.refreshing && (
-            <Button variant="action" onClick={() => void account.refresh()}>
+            <Button variant="ghost" onClick={() => void account.refresh()}>
               Retry account connection
             </Button>
           )}
@@ -61,8 +61,8 @@ export default function SocialPanel({
         <p className="social-message" role="status">
           {account.error || "Checking account availability…"}
           <Button
-            variant="action"
-            className="social-inline"
+            variant="ghost"
+
             disabled={account.refreshing}
             onClick={() => void account.refresh()}
           >

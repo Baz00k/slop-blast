@@ -72,7 +72,7 @@ export default function FriendsPanel({
       {!user ? (
         <p className="social-copy">
           Sign in to add friends and manage requests.
-          <Button variant="action" onClick={onAccount}>
+          <Button variant="ghost" onClick={onAccount}>
             Open Account
           </Button>
         </p>
@@ -107,14 +107,17 @@ export default function FriendsPanel({
             </label>
             <Button
               variant="secondary"
+              size="lg"
+              className="mt-2.5 w-full"
               type="submit"
               disabled={disabled || !validName}
             >
               Send friend request
             </Button>
             <Button
-              variant="action"
-              className="social-inline social-spaced"
+              variant="ghost"
+              className="mt-3"
+
               disabled={disabled || !validName}
               onClick={() => setConfirm("block-name")}
             >
@@ -127,8 +130,8 @@ export default function FriendsPanel({
                   or pending request.
                 </p>
                 <Button
-                  variant="action"
-                  className="social-danger"
+                  variant="destructive"
+
                   disabled={disabled || !validName}
                   onClick={() =>
                     void mutate("Blocking…", "friends/block", "POST", {
@@ -139,8 +142,8 @@ export default function FriendsPanel({
                   Confirm block
                 </Button>
                 <Button
-                  variant="action"
-                  className="social-inline"
+                  variant="ghost"
+
                   onClick={() => setConfirm(null)}
                 >
                   Cancel
@@ -151,8 +154,8 @@ export default function FriendsPanel({
           <div className="social-section-heading">
             <h4 className="font-bold">Connections & requests</h4>
             <Button
-              variant="action"
-              className="social-inline"
+              variant="ghost"
+
               disabled={disabled || query.loading}
               onClick={query.refresh}
             >
@@ -163,7 +166,7 @@ export default function FriendsPanel({
             <p className="social-error" role="alert">
               {query.error}{" "}
               <Button
-                variant="action"
+                variant="ghost"
                 disabled={disabled}
                 onClick={query.refresh}
               >
@@ -196,16 +199,16 @@ export default function FriendsPanel({
                     {entry.status === "incoming" && (
                       <>
                         <Button
-                          variant="action"
-                          className="social-inline"
+                          variant="ghost"
+
                           disabled={disabled}
                           onClick={() => friendAction(entry, "accept")}
                         >
                           Accept
                         </Button>
                         <Button
-                          variant="action"
-                          className="social-inline"
+                          variant="ghost"
+
                           disabled={disabled}
                           onClick={() => friendAction(entry, "remove")}
                         >
@@ -215,8 +218,8 @@ export default function FriendsPanel({
                     )}
                     {entry.status === "outgoing" && (
                       <Button
-                        variant="action"
-                        className="social-inline"
+                        variant="ghost"
+
                         disabled={disabled}
                         onClick={() => friendAction(entry, "remove")}
                       >
@@ -225,8 +228,8 @@ export default function FriendsPanel({
                     )}
                     {entry.status === "blocked" && (
                       <Button
-                        variant="action"
-                        className="social-inline"
+                        variant="ghost"
+
                         disabled={disabled}
                         onClick={() => friendAction(entry, "unblock")}
                       >
@@ -237,24 +240,24 @@ export default function FriendsPanel({
                       (confirm === `friend:${entry.id}` ? (
                         <>
                           <Button
-                            variant="action"
-                            className="social-danger"
+                            variant="destructive"
+
                             disabled={disabled}
                             onClick={() => friendAction(entry, "remove")}
                           >
                             Confirm remove
                           </Button>
                           <Button
-                            variant="action"
-                            className="social-danger"
+                            variant="destructive"
+
                             disabled={disabled}
                             onClick={() => friendAction(entry, "block")}
                           >
                             Block instead
                           </Button>
                           <Button
-                            variant="action"
-                            className="social-inline"
+                            variant="ghost"
+
                             onClick={() => setConfirm(null)}
                           >
                             Cancel
@@ -262,8 +265,8 @@ export default function FriendsPanel({
                         </>
                       ) : (
                         <Button
-                          variant="action"
-                          className="social-inline"
+                          variant="ghost"
+
                           disabled={disabled}
                           onClick={() => setConfirm(`friend:${entry.id}`)}
                         >

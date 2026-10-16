@@ -19,10 +19,15 @@ export default function GameRail({
         </div>
         <h2 className="font-bold">Daily challenge</h2>
         <p>One shared seed. How far can you go?</p>
-        <Button variant="default" className="mt-0" onClick={onDaily}>
+        <Button size="lg" className="w-full" onClick={onDaily}>
           Play the daily challenge <ArrowRight size={17} />
         </Button>
-        <Button variant="secondary" onClick={onDailyLeaderboard}>
+        <Button
+          variant="secondary"
+          size="lg"
+          className="mt-2.5 w-full"
+          onClick={onDailyLeaderboard}
+        >
           <Trophy size={16} /> Daily leaderboard
         </Button>
         <DailyCountdown className="daily-date" />

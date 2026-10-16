@@ -76,7 +76,7 @@ export default function RankedFinish({
         <strong>{savedScoreLabel(finish)}</strong>
         {feedback.detail && <p>{feedback.detail}</p>}
         <Button
-          variant="action"
+          variant="ghost"
           onClick={() => {
             setDismissed(key);
             onDismiss?.();
@@ -87,8 +87,9 @@ export default function RankedFinish({
         </Button>
       </div>
       <Button
-        variant="action"
-        className="ranked-finish-dismiss"
+        variant="ghost"
+        size="icon"
+
         aria-label="Dismiss score notification"
         onClick={() => {
           setDismissed(key);

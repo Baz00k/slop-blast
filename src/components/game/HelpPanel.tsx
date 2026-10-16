@@ -43,7 +43,7 @@ export default function HelpPanel({ onPlay }: { onPlay: () => void }) {
         Keyboard: Tab to a piece and press Enter. Tab to the grid, use arrow
         keys to find a spot, and Enter to place. Escape deselects.
       </p>
-      <Button variant="default" onClick={onPlay}>
+      <Button size="lg" className="mt-5 w-full" onClick={onPlay}>
         Got it. Let's play <ArrowRight size={17} />
       </Button>
     </>

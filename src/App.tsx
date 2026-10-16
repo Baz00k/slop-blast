@@ -6,7 +6,6 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from "react";
 import {
   ArrowDownToLine,
@@ -32,6 +31,8 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { AppView } from "./navigation";
 import { useRegisterSW } from "virtual:pwa-register/react";
@@ -105,6 +106,46 @@ const format = (n: number) => n.toLocaleString();
 type Session = { mode: Mode; seed: number };
 const keyFor = (mode: Mode, seed?: number) =>
   mode === "classic" ? "classic" : `${mode}:${seed}`;
+
+type NavLayout = "sidebar" | "mobile";
+
+function NavButton({
+  layout,
+  icon: Icon,
+  label,
+  current = false,
+  dot = false,
+  onClick,
+}: {
+  layout: NavLayout;
+  icon: LucideIcon;
+  label: string;
+  current?: boolean;
+  dot?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="lg"
+      aria-current={current ? "page" : undefined}
+      className={cn(
+        "text-muted-foreground aria-[current=page]:text-accent",
+        layout === "sidebar"
+          ? "w-full justify-start gap-3 px-3.5 text-[13px] aria-[current=page]:bg-accent-soft"
+          : "h-auto min-h-11 min-w-0 flex-1 flex-col gap-0.5 px-0.5 py-1 text-[10px] leading-3.5",
+      )}
+      onClick={onClick}
+    >
+      <Icon className={layout === "sidebar" ? "size-5" : "size-4.5"} />
+      <span>{label}</span>
+      {dot && <span className="ml-auto size-1.5 rounded-full bg-accent" />}
+    </Button>
+  );
+}
+
+const toolbarButton =
+  "min-w-11 px-1.5 text-[11px] text-muted-foreground hover:text-foreground short-landscape:gap-1 short-landscape:px-0.5 short-landscape:text-[10px]";
 
 export default function App() {
   const routerNavigate = useNavigate({ from: "/" });
@@ -598,11 +639,18 @@ export default function App() {
     // Browser install prompts are single-use, even if they fail to open.
     setInstallEvent(null);
   }
-  const nav = (id: Mode, label: string, icon: ReactNode) => (
-    <Button
-      variant="nav"
-      className={`nav-item ${screen === "game" && mode === id ? "active" : ""}`}
-      aria-current={screen === "game" && mode === id ? "page" : undefined}
+  const nav = (
+    layout: NavLayout,
+    id: Mode,
+    label: string,
+    icon: LucideIcon,
+  ) => (
+    <NavButton
+      layout={layout}
+      icon={icon}
+      label={label}
+      current={screen === "game" && mode === id}
+      dot={layout === "sidebar" && screen === "game" && mode === id}
       onClick={() => {
         if (id === mode) navigate("game");
         else if (id === "daily") {
@@ -610,11 +658,7 @@ export default function App() {
           setPanel("daily");
         } else reset(id, true);
       }}
-    >
-      {icon}
-      <span>{label}</span>
-      {screen === "game" && mode === id && <span className="nav-dot" />}
-    </Button>
+    />
   );
 
   return (
@@ -627,50 +671,48 @@ export default function App() {
             <span className="brand-period">.</span>
           </span>
         </a>
-        <nav aria-label="Main navigation">
-          {nav("classic", "Classic", <Grid2X2 size={20} />)}
-          {nav("daily", "Daily", <Sun size={21} />)}
-          <Button
-            variant="nav"
-            className={`nav-item ${screen === "leaderboards" ? "active" : ""}`}
-            aria-current={screen === "leaderboards" ? "page" : undefined}
+        <nav aria-label="Main navigation" className="flex flex-col gap-2">
+          {nav("sidebar", "classic", "Classic", Grid2X2)}
+          {nav("sidebar", "daily", "Daily", Sun)}
+          <NavButton
+            layout="sidebar"
+            icon={Trophy}
+            label="Leaderboards"
+            current={screen === "leaderboards"}
             onClick={() => openLeaderboards()}
-          >
-            <Trophy size={20} />
-            <span>Leaderboards</span>
-          </Button>
-          <Button
-            variant="nav"
-            className={`nav-item ${screen === "friends" ? "active" : ""}`}
-            aria-current={screen === "friends" ? "page" : undefined}
+          />
+          <NavButton
+            layout="sidebar"
+            icon={Users}
+            label="Friends"
+            current={screen === "friends"}
             onClick={() => navigate("friends")}
-          >
-            <Users size={20} />
-            <span>Friends</span>
-          </Button>
-          <Button
-            variant="nav"
-            className={`nav-item ${screen === "records" ? "active" : ""}`}
-            aria-current={screen === "records" ? "page" : undefined}
+          />
+          <NavButton
+            layout="sidebar"
+            icon={Crown}
+            label="Records"
+            current={screen === "records"}
             onClick={() => navigate("records")}
-          >
-            <Crown size={20} />
-            <span>Records</span>
-          </Button>
-          <Button variant="nav" className="nav-item" onClick={openAccount}>
-            <UserRound size={20} />
-            <span>Account</span>
-          </Button>
+          />
+          <NavButton
+            layout="sidebar"
+            icon={UserRound}
+            label="Account"
+            onClick={openAccount}
+          />
         </nav>
         <div className="sidebar-bottom">
           {!installed && (
             <Button
-              variant="action"
-              className="install-link"
+              variant="outline"
+              size="lg"
+              className="w-full justify-start gap-2.5 text-[11px]"
+
               onClick={() => void install()}
             >
-              <ArrowDownToLine size={17} /> Install the app{" "}
-              <ChevronRight size={16} />
+              <ArrowDownToLine /> Install the app{" "}
+              <ChevronRight className="ml-auto" />
             </Button>
           )}
           <div className="sidebar-footer">
@@ -688,7 +730,9 @@ export default function App() {
           <div className="header-actions">
             <Button
               variant="ghost"
-              className="social-profile-button"
+              size="icon-lg"
+              className="social-profile-button relative"
+
               aria-label="Account"
               onClick={openAccount}
             >
@@ -703,6 +747,7 @@ export default function App() {
             </Button>
             <Button
               variant="ghost"
+              size="icon-lg"
               aria-label="How to play"
               onClick={() => setPanel("help")}
             >
@@ -710,6 +755,7 @@ export default function App() {
             </Button>
             <Button
               variant="ghost"
+              size="icon-lg"
               aria-label="Settings"
               onClick={() => setPanel("settings")}
             >
@@ -779,8 +825,8 @@ export default function App() {
                         ([rr, cc]) => rr === r && cc === c,
                       );
                       return (
-                        <Button
-                          variant="unstyled"
+                        <button
+                          type="button"
                           key={c}
                           role="gridcell"
                           tabIndex={focusCell === r * 8 + c ? 0 : -1}
@@ -878,8 +924,8 @@ export default function App() {
             </div>
             <div className="tray" aria-label="Available pieces">
               {game.tray.map((piece, index) => (
-                <Button
-                  variant="unstyled"
+                <button
+                  type="button"
                   key={piece?.id ?? `empty-${index}`}
                   className={`tray-slot ${selected === index ? "selected" : ""} ${drag?.index === index && drag.moved ? "dragging" : ""}`}
                   disabled={!piece || game.over}
@@ -917,17 +963,24 @@ export default function App() {
                       <Check size={18} />
                     </span>
                   )}
-                </Button>
+                </button>
               ))}
             </div>
             <div className="game-toolbar">
-              <Button variant="unstyled" onClick={() => setPanel("restart")}>
-                <RotateCcw size={16} />
+              <Button
+                variant="ghost"
+                size="lg"
+                className={toolbarButton}
+                onClick={() => setPanel("restart")}
+              >
+                <RotateCcw />
                 <span>New game</span>
               </Button>
               <span className="toolbar-divider" />
               <Button
-                variant="unstyled"
+                variant="ghost"
+                size="lg"
+                className={toolbarButton}
                 onClick={() => {
                   if (!settings.sound) {
                     void unlockAudio();
@@ -937,19 +990,28 @@ export default function App() {
                 }}
                 aria-label={settings.sound ? "Mute sound" : "Enable sound"}
               >
-                {settings.sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
+                {settings.sound ? <Volume2 /> : <VolumeX />}
               </Button>
               <Button
-                variant="unstyled"
+                variant="ghost"
+                size="lg"
+                className={toolbarButton}
                 onClick={() => setPanel("settings")}
                 aria-label="Choose a theme"
               >
-                <Palette size={18} />
+                <Palette />
               </Button>
               <span className="toolbar-spacer" />
-              <Button variant="unstyled" onClick={() => void share()}>
-                <Share2 size={16} />
-                <span>Challenge a friend</span>
+              <Button
+                variant="ghost"
+                size="lg"
+                className={toolbarButton}
+                onClick={() => void share()}
+              >
+                <Share2 />
+                <span className="max-lg:max-w-16 max-lg:text-left max-lg:leading-3.5 max-lg:whitespace-normal short-landscape:max-w-12">
+                  Challenge a friend
+                </span>
               </Button>
             </div>
             {game.over && (
@@ -971,11 +1033,12 @@ export default function App() {
                     <small>FINAL SCORE</small>
                   </strong>
                   <Button
-                    variant="default"
+                    size="lg"
+                    className="mt-5 w-full"
                     ref={replayRef}
                     onClick={() => reset()}
                   >
-                    <Play size={17} fill="currentColor" /> Let's go again
+                    <Play fill="currentColor" /> Let's go again
                   </Button>
                   <Button variant="link" onClick={() => void share()}>
                     <Share2 size={16} /> Share this challenge
@@ -1030,35 +1093,29 @@ export default function App() {
           </section>
         )}
         <nav className="mobile-nav" aria-label="Mobile navigation">
-          {nav("classic", "Classic", <Grid2X2 size={19} />)}
-          {nav("daily", "Daily", <Sun size={20} />)}
-          <Button
-            variant="nav"
-            className={screen === "leaderboards" ? "active" : ""}
-            aria-current={screen === "leaderboards" ? "page" : undefined}
+          {nav("mobile", "classic", "Classic", Grid2X2)}
+          {nav("mobile", "daily", "Daily", Sun)}
+          <NavButton
+            layout="mobile"
+            icon={Trophy}
+            label="Leaderboards"
+            current={screen === "leaderboards"}
             onClick={() => openLeaderboards()}
-          >
-            <Trophy size={19} />
-            Leaderboards
-          </Button>
-          <Button
-            variant="nav"
-            className={screen === "friends" ? "active" : ""}
-            aria-current={screen === "friends" ? "page" : undefined}
+          />
+          <NavButton
+            layout="mobile"
+            icon={Users}
+            label="Friends"
+            current={screen === "friends"}
             onClick={() => navigate("friends")}
-          >
-            <Users size={19} />
-            Friends
-          </Button>
-          <Button
-            variant="nav"
-            className={screen === "records" ? "active" : ""}
-            aria-current={screen === "records" ? "page" : undefined}
+          />
+          <NavButton
+            layout="mobile"
+            icon={Crown}
+            label="Records"
+            current={screen === "records"}
             onClick={() => navigate("records")}
-          >
-            <Crown size={19} />
-            Records
-          </Button>
+          />
         </nav>
       </main>
 
@@ -1087,6 +1144,7 @@ export default function App() {
           {toast}
           <Button
             variant="ghost"
+            size="icon-lg"
             aria-label="Dismiss notification"
             onClick={() => setToast("")}
           >
@@ -1104,6 +1162,7 @@ export default function App() {
           Storage is unavailable. This run won't survive closing the app.
           <Button
             variant="ghost"
+            size="icon-lg"
             onClick={() => setStorageWarning(false)}
             aria-label="Dismiss storage warning"
           >
@@ -1156,13 +1215,18 @@ export default function App() {
                 Your current {format(game.score)}-point run will be replaced.
                 Your records stay right here.
               </p>
-              <Button variant="default" onClick={() => reset()}>
+              <Button size="lg" className="mt-5 w-full" onClick={() => reset()}>
                 <RotateCcw size={17} />
                 {mode === "classic"
                   ? "Start a new game"
                   : "Replay the same seed"}
               </Button>
-              <Button variant="secondary" onClick={closePanel}>
+              <Button
+                variant="secondary"
+                size="lg"
+                className="mt-2.5 w-full"
+                onClick={closePanel}
+              >
                 Keep this one going
               </Button>
             </>
@@ -1193,11 +1257,17 @@ export default function App() {
                 Your Classic run stays saved while you play. Daily progress
                 resumes on this device.
               </p>
-              <Button variant="default" onClick={() => reset("daily", true)}>
-                <Play size={17} /> Play today's challenge
+              <Button
+                size="lg"
+                className="mt-5 w-full"
+                onClick={() => reset("daily", true)}
+              >
+                <Play /> Play today's challenge
               </Button>
               <Button
                 variant="secondary"
+                size="lg"
+                className="mt-2.5 w-full"
                 onClick={() => openLeaderboards("daily")}
               >
                 <Trophy size={17} /> Daily leaderboard
@@ -1262,7 +1332,7 @@ export default function App() {
                 </span>
                 {needRefresh && (
                   <Button
-                    variant="action"
+                    variant="ghost"
                     onClick={() => void updateServiceWorker(true)}
                   >
                     Update
@@ -1270,6 +1340,7 @@ export default function App() {
                 )}
                 <Button
                   variant="ghost"
+                  size="icon-lg"
                   aria-label="Dismiss update notice"
                   onClick={() => {
                     setNeedRefresh(false);
