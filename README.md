@@ -89,8 +89,9 @@ nub run test:cross-browser
 
 If another checkout uses the default test port 4173, run
 `PLAYWRIGHT_PORT=4273 nub run test:e2e`. Playwright starts its own production
-server and refuses to reuse an existing one. The server runs directly under
-Playwright's process group so teardown can stop it and the test command exits.
+server and refuses to reuse an existing one. Playwright stops Nub with bounded
+SIGTERM shutdown so it can forward the signal to its child
+process group and let the test command exit.
 
 The app uses React, TypeScript, TanStack Start, Tailwind and owned shadcn/ui primitives. `src/game/engine.ts` is platform-independent and shared with replay verification. Routes own the server-safe shell; browser storage, audio, installation and the game UI stay behind the client-only lazy boundary. Wrapping an eager browser-only import in `ClientOnly` does not make its module initialization server-safe. Shared UI primitives live in `src/components/ui`; the board and drag geometry keep their specialized CSS.
 

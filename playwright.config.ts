@@ -26,9 +26,10 @@ export default defineConfig({
     { name: "phone-chromium", use: { ...devices["Pixel 7"] } },
   ],
   webServer: {
-    // Nub's script runner creates a separate process group. Exec the server
-    // directly so Playwright owns its process group and can finish teardown.
-    command: "nub run build && exec node server/index.mjs",
+    command: "nub run build && nub run start",
+    // Nub forwards SIGTERM to its script's process group. Playwright's default
+    // SIGKILL cannot be forwarded, so request bounded graceful shutdown first.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
     env: {
       PORT: String(port),
       HOST: "127.0.0.1",
