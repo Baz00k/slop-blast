@@ -2,9 +2,9 @@
 
 Commands live in [`package.json`](../package.json); CI coverage lives in [the check workflow](../.github/workflows/ci.yaml).
 
-## Browser-only imports
+## Server-only configuration
 
-Keep browser storage, audio, installation and game UI behind the client-only lazy boundary. Wrapping an eager browser-only import in `ClientOnly` does not make its module initialization server-safe.
+Keep account configuration server-side; reserve `VITE_*` variables for intentionally public build metadata. Keep private account identifiers and credential/session material out of frontend environment variables, URLs and logs.
 
 ## Physical-device validation
 

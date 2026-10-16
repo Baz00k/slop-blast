@@ -6,7 +6,7 @@ A free, ad-free block puzzle for your browser and home screen, with offline gues
 
 ## Local development
 
-Use the Node version in [`.nvmrc`](.nvmrc) and the Nub version pinned by [`package.json`](package.json).
+Use the Node version in [`.nvmrc`](.nvmrc) and the [Nub](https://nubjs.com) version pinned by [`package.json`](package.json).
 
 ```sh
 nub ci
@@ -22,10 +22,11 @@ nub run build
 PUBLIC_ORIGIN=http://localhost:8080 RP_ID=localhost nub run start
 ```
 
-## Focused guidance
+## Related guides
 
-- [Development](docs/development.md): browser-only imports and physical-device validation.
-- [Deployment](docs/deployment.md): HTTPS routing, persistent storage, updates and public-registration controls.
+- [Development](docs/development.md): server-only configuration and physical-device validation.
+- [Deployment](docs/deployment.md): HTTPS routing, persistent storage, backups, updates and public-registration controls.
+- [Releases](docs/releases.md): version alignment, publication and channel promotion.
 - [Account recovery and ranking trust](docs/accounts-and-social.md): recovery boundaries, deletion and what verified scores prove.
 - [Gameplay evidence](docs/gameplay-fidelity.md): publisher sources and the limits of the Block Blast! comparison.
 

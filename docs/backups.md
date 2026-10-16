@@ -6,6 +6,8 @@ Use the deployment's complete Compose file set for every command below, as descr
 
 Before opening registration, assign a backup owner, retention period and acceptable data-loss window. Keep encrypted off-host copies and rehearse a restore. Snapshots contain private saves, credential metadata and session material; restrict access and keep them outside the app's served files.
 
+Record the running image digest or local image ID alongside each snapshot and retain that image for recovery.
+
 ```sh
 umask 077
 docker compose exec slop-blast node server/backup.mjs /data/backups/pre-update.sqlite
@@ -43,14 +45,15 @@ volumes:
     name: ${RESTORE_VOLUME:?Set the new restore volume}
 ```
 
-Keep the original public origin and RP ID. Add the restore override to the complete deployment file set, omit the build override, and start with the matching image. Include hosting-specific overrides in this example:
+Keep the original public origin and RP ID. Update `COMPOSE_FILE` to include every hosting override and the restore override, excluding the build override. In this Linux example, replace `compose.hosting.yaml` with your actual hosting override file(s):
 
 ```sh
 export APP_IMAGE="${RESTORE_IMAGE:?Set the matching restore image}"
-docker compose -f compose.yaml -f compose.restore.yaml \
-  up -d --no-build --pull never
+export COMPOSE_FILE=compose.yaml:compose.hosting.yaml:compose.restore.yaml
+docker compose config
+docker compose up -d --no-build --pull never
 ```
 
-Persist `APP_IMAGE`, `RESTORE_VOLUME` and the complete file set in deployment configuration. Shell exports alone will not protect the next restart from choosing a different image or volume. Keep the matching image pinned until a deliberate upgrade, and the restore override until its volume selection is permanent.
+Persist `APP_IMAGE`, `RESTORE_VOLUME` and the updated `COMPOSE_FILE` in deployment configuration. Shell exports alone will not protect the next restart from choosing a different image or volume. Keep the matching image pinned until a deliberate upgrade, and the restore override until its volume selection is permanent.
 
 Restrict public traffic during recovery. Reopen only after health checks, real passkey sign-in and a known save, friendship and score succeed. Communicate the loss of changes since the snapshot. Unsynced browser progress is outside the database backup.

@@ -2,9 +2,11 @@
 
 ## Origin and HTTPS
 
-Choose a stable hostname before enrolling real passkeys. Set the browser-facing `PUBLIC_ORIGIN` and optional `RP_ID` using [`.env.example`](../.env.example). Compose reads a deployment-host `.env`; direct server runs need process environment variables.
+Choose a stable hostname before enrolling real passkeys. Set the browser-facing `PUBLIC_ORIGIN` and optional `RP_ID` using [`.env.example`](../.env.example). Compose reads a deployment-host `.env`.
 
-Terminate HTTPS at the hosting layer and route the site's root to container port 8080. Keep the app and API on the same origin, preserve request paths and the app's cache headers, and configure HSTS at the HTTPS endpoint. Subdirectory hosting is unsupported. The base Compose file publishes no host ports.
+Terminate HTTPS at the hosting layer and route the site's root to container port 8080. Keep the app and API on the same origin, preserve request paths and the app's cache headers, and configure HSTS at the HTTPS endpoint. Subdirectory hosting is unsupported.
+
+Hosting and proxy logs can contain challenge URLs even though the app has no analytics, so set an appropriate retention policy.
 
 Changing origin separates browser storage. Changing RP ID requires credential re-enrollment while the old deployment remains accessible; this app requires RP ID to equal the origin hostname. Plan migration before changing either. See [account recovery](accounts-and-social.md#recovery-and-deletion) for guest storage and ownership limits.
 
@@ -29,11 +31,13 @@ docker compose up -d --no-build
 
 For source builds needing current base-image fixes, explicitly rebuild with `build --pull`; pulling a release image does not rebuild it.
 
+Private registry visibility does not protect the game's public URL; use proxy access controls for private deployments.
+
 ## Persistence and upgrades
 
 Run one app instance per SQLite directory. Keep the database, WAL and shared-memory files together. For bind mounts, provision ownership for UID/GID 1000 with directory mode 0700 and file mode 0600. Retain the same data volume across container replacements; `docker compose down -v` deletes it.
 
-Before updating, record the image digest and database schema version and take an [online backup](backups.md). Read the running schema with:
+Before updating, take an [online backup](backups.md) and record the database schema version alongside it. Read the running schema with:
 
 ```sh
 docker compose exec slop-blast node --input-type=module -e \
@@ -48,9 +52,7 @@ After deployment, check `/healthz` and `/api/health`, then real passkey sign-in 
 
 App quotas are not DDoS or Sybil protection. Cheap new accounts can exhaust shared budgets and upload slots; visitors also share preauth capacity. Configure per-IP limits at the hosting layer for registration, session creation and signed-in requests, plus connection/body timeouts and request-body limits. Extract IPs only through the trusted proxy chain. Monitor quota failures, latency and database/disk growth before widening access.
 
-Private registry visibility does not protect the game's public URL; use proxy access controls for private deployments. Hosting and proxy logs can contain challenge URLs even though the app has no analytics, so set an appropriate retention policy.
-
-## Operational branches
+## Related guides
 
 - [Backups and restore](backups.md): snapshot retention, disaster recovery and restored-volume cutover.
 - [Releases](releases.md): version publication, partial-publish recovery and channel promotion.
