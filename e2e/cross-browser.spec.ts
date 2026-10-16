@@ -48,8 +48,8 @@ test("board, score animation, themed dialogs and switches work across engines", 
     )
     .toBe(true);
 
-  // After a completed rollover, the next transition must start at normalized
-  // zero, not roll backward from position ten. Inspect keyframes, not timing.
+  // After a completed rollover, the next transition must move forward one digit.
+  // Engines may represent the starting zero at position 0 or just below 10.
   const units = score.locator('.score-reel[data-place="0"]');
   await units.evaluate(async (reel) => {
     const strip = reel.querySelector(".score-reel-strip")!;
@@ -63,11 +63,11 @@ test("board, score animation, themed dialogs and switches work across engines", 
       "transitionrun",
       () => {
         const animation = strip.getAnimations()[0];
-        const first = (animation.effect as KeyframeEffect).getKeyframes()[0];
-        const start =
-          -new DOMMatrixReadOnly(String(first.transform)).m42 /
-          reel.getBoundingClientRect().height;
-        reel.setAttribute("data-transition-start", String(start));
+        const frames = (animation.effect as KeyframeEffect).getKeyframes();
+        const start = new DOMMatrixReadOnly(String(frames[0].transform)).m42;
+        const end = new DOMMatrixReadOnly(String(frames.at(-1)!.transform)).m42;
+        const travel = (start - end) / reel.getBoundingClientRect().height;
+        reel.setAttribute("data-transition-travel", String(travel));
       },
       { once: true },
     );
@@ -79,10 +79,10 @@ test("board, score animation, themed dialogs and switches work across engines", 
   const nextUnits = page
     .getByRole("img", { name: "Score 101", exact: true })
     .locator('.score-reel[data-place="0"]');
-  await expect(nextUnits).toHaveAttribute("data-transition-start");
+  await expect(nextUnits).toHaveAttribute("data-transition-travel");
   expect(
-    Math.abs(Number(await nextUnits.getAttribute("data-transition-start"))),
-  ).toBeLessThan(0.01);
+    Number(await nextUnits.getAttribute("data-transition-travel")),
+  ).toBeCloseTo(1, 2);
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
