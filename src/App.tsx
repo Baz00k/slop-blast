@@ -888,11 +888,6 @@ export default function App() {
             <div className="daily-card">
               <div className="daily-art">
                 <Sun size={39} strokeWidth={1.4} />
-                <span className="orbit orbit-one" />
-                <span className="orbit orbit-two" />
-                <i />
-                <i />
-                <i />
               </div>
               <h2>Today's puzzle</h2>
               <p>A set board. Three moves. Find the clears.</p>

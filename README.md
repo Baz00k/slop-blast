@@ -12,7 +12,7 @@ Place pieces on the board to complete rows and columns. Each placed block earns 
 
 **Daily puzzles** have a prefilled board, three fixed pieces, and a line-clear target. Solve the position in three moves; there are no refills. Authored puzzle templates rotate and reflect deterministically each day. Classic friend links share a starting seed; identical boards and moves produce identical future sets. Shared scores remain self-reported, not server-verified.
 
-Four original **block skins** change the blocks themselves, independently of the three overall themes. A clean sweep cycles skins automatically; disable this in Settings or choose a fixed skin at any time without altering the run.
+Eleven original **block skins** change the blocks themselves, independently of the three overall themes: Gems, Jellies, Candy, Pixels, Cheese, Fuzzy, Glass, Slime, Single color, Rainbow, and Leather. A clean sweep cycles skins automatically; disable this in Settings or choose a fixed skin at any time without altering the run.
 
 **Alpha reset:** 1.2 starts a fresh Rules 3 save namespace and accepts only current-format backups. There is no legacy migration. Old browser entries are not deleted, but are not loaded. This deliberately simplifies alpha development; prior scores/runs do not carry into this version.
 

@@ -24,7 +24,7 @@ export default function Score({ value }: { value: number }) {
     return () => cancelAnimationFrame(frame);
   }, [value]);
   return (
-    <strong aria-label={`Score ${value}`} data-score={value}>
+    <strong key={value} aria-label={`Score ${value}`} data-score={value}>
       {shown.toLocaleString()}
     </strong>
   );
