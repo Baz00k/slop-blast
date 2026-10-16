@@ -63,7 +63,7 @@ import PieceView from "@/components/game/PieceView";
 import RecordsScreen from "@/components/game/RecordsScreen";
 import SettingsPanel from "@/components/game/SettingsPanel";
 import Score from "@/components/game/Score";
-import { dragPosition, visitHeadline } from "./interaction";
+import { dragLift, dragPosition, visitHeadline } from "./interaction";
 import { isStandalone } from "./install";
 import { nextSkin, validAppearance, type Appearance } from "./skins";
 import { version } from "../package.json";
@@ -94,6 +94,7 @@ type Drag = {
   y: number;
   touch: boolean;
   cell: number;
+  lift: number;
   moved: boolean;
   startX: number;
   startY: number;
@@ -516,8 +517,7 @@ export default function App() {
     if (!geometry || !piece) return null;
     const { pitch, gap, left, top } = geometry;
     const x = d.x - (piece.shape[0].length * pitch - gap) / 2;
-    const y =
-      d.y - (piece.shape.length * pitch - gap) / 2 - (d.touch ? 82 : 18);
+    const y = d.y - (piece.shape.length * pitch - gap) / 2 - d.lift;
     return {
       row: Math.round((y - top) / pitch),
       col: Math.round((x - left) / pitch),
@@ -594,7 +594,9 @@ export default function App() {
       return;
     e.preventDefault();
     setSelected(index);
-    const cell = boardGeometry()?.pitch ?? 45;
+    const geometry = boardGeometry();
+    const cell = geometry?.pitch ?? 45;
+    const touch = e.pointerType !== "mouse";
     const next = {
       pointerId: e.pointerId,
       index,
@@ -603,7 +605,13 @@ export default function App() {
       startX: e.clientX,
       startY: e.clientY,
       cell,
-      touch: e.pointerType !== "mouse",
+      lift: dragLift(
+        touch,
+        game.tray[index]?.shape.length ?? 1,
+        cell,
+        geometry?.gap ?? 3,
+      ),
+      touch,
       moved: false,
     };
     dragRef.current = next;
@@ -1140,7 +1148,7 @@ export default function App() {
           className="floating-piece"
           style={{
             left: drag.x,
-            top: drag.y - (drag.touch ? 82 : 18),
+            top: drag.y - drag.lift,
             transform: "translate(-50%, -50%)",
           }}
         >

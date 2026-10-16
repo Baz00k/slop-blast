@@ -7,7 +7,7 @@ import {
   type GameState,
   type Piece,
 } from "../src/game/engine";
-import { DRAG_GAIN } from "../src/interaction";
+import { DRAG_GAIN, dragLift } from "../src/interaction";
 import { skins } from "../src/skins";
 
 const classicKey = "slop:alpha3:game:classic";
@@ -121,7 +121,7 @@ async function dragDestination(
       first.y +
       first.height / 2 +
       ((piece.shape.length - 1) * unit) / 2 +
-      (touch ? 82 : 18),
+      dragLift(touch, piece.shape.length, unit, unit - first.width),
   };
   if (!touch) return virtual;
   if (!source) throw new Error("Touch destination requires the finger origin");
