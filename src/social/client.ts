@@ -4,6 +4,7 @@ export class SocialError extends Error {
     message: string,
     public status = 0,
     public code = "",
+    public retryAfterMs?: number,
   ) {
     super(message);
     this.name = "SocialError";
@@ -43,14 +44,23 @@ export async function socialRequest<T>(
       signal: controller.signal,
     });
     const data = await response.json().catch(() => null);
-    if (!response.ok)
+    if (!response.ok) {
+      const retry = response.headers.get("Retry-After");
+      const seconds = retry && /^\d+$/.test(retry) ? Number(retry) : NaN;
+      const retryAfterMs = retry
+        ? Number.isFinite(seconds)
+          ? seconds * 1000
+          : Math.max(0, Date.parse(retry) - Date.now())
+        : undefined;
       throw new SocialError(
         typeof data?.error === "string"
           ? data.error
           : `Request failed (${response.status}). Try again.`,
         response.status,
         typeof data?.code === "string" ? data.code : "",
+        Number.isFinite(retryAfterMs) ? retryAfterMs : undefined,
       );
+    }
     if (data === null)
       throw new SocialError(
         "The server returned an unreadable response. Try again.",

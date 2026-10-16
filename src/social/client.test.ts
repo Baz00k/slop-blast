@@ -10,6 +10,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("social API boundary", () => {
+  it("retains Retry-After for quiet automatic rate-limit and midnight-grace retries", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json(
+            { error: "Wait", code: "RUN_NOT_READY" },
+            { status: 503, headers: { "Retry-After": "123" } },
+          ),
+        ),
+    );
+    await expect(
+      socialRequest("play/start", "csrf", "POST", {}),
+    ).rejects.toMatchObject({
+      status: 503,
+      code: "RUN_NOT_READY",
+      retryAfterMs: 123000,
+    });
+  });
   it("always uses same-origin cookies and no-store, without putting CSRF on GET", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ enabled: true }));
     vi.stubGlobal("fetch", fetch);

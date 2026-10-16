@@ -1,10 +1,6 @@
 import { validateGameState, type GameState } from "../game/engine";
-import {
-  MAX_REPLAY_MOVES,
-  validateReplayMoves,
-  verifyReplay,
-} from "../game/replay";
-import type { ReplayMove, RunProof, SaveSnapshot } from "../social-types";
+import { validateReplayMoves, verifyReplay } from "../game/replay";
+import type { RunProof, SaveSnapshot } from "../social-types";
 import { dailySeed, loadGame, STORAGE_PREFIX } from "../storage";
 import { clientId } from "./id";
 export const SOCIAL_PREFIX = "slop:social:v1:";
@@ -84,12 +80,15 @@ export function loadProof(
     ? value
     : null;
 }
-export const MAX_STORED_PROOFS = 5;
 export const MAX_LOCAL_ARCHIVES = 5;
-function socialKeys(prefix: string): string[] {
-  return Array.from({ length: localStorage.length }, (_, index) =>
-    localStorage.key(index),
-  ).filter((key): key is string => !!key?.startsWith(SOCIAL_PREFIX + prefix));
+export function socialKeys(prefix: string): string[] {
+  try {
+    return Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.key(index),
+    ).filter((key): key is string => !!key?.startsWith(SOCIAL_PREFIX + prefix));
+  } catch {
+    return [];
+  }
 }
 function dailyDate(seed: number): number {
   const day = String(seed);
@@ -112,55 +111,6 @@ export function proofExpired(value: OwnedProof, now = Date.now()): boolean {
       dailyDate(value.seed) + 8 * 86400000 <= now)
   );
 }
-/** Keep the active proof and only proofs for boards actually still on this device.
- * Classic has one slot; switching modes must not discard that stored run.
- */
-export function pruneProofs(active?: OwnedProof): void {
-  try {
-    const activeKey =
-      active && `${SOCIAL_PREFIX}proof:${gameSlot(active.mode, active.seed)}`;
-    const keep: { key: string; value: OwnedProof }[] = [];
-    for (const key of socialKeys("proof:")) {
-      if (key === activeKey) continue;
-      let value: OwnedProof | null = null;
-      try {
-        value = JSON.parse(localStorage.getItem(key) ?? "null");
-      } catch {
-        /* Remove corrupt entries too. */
-      }
-      const stored =
-        value &&
-        ["classic", "daily"].includes(value.mode) &&
-        Number.isInteger(value.seed) &&
-        loadGame(localSlot(value.mode, value.seed));
-      if (
-        !value ||
-        !stored ||
-        stored.seed !== value.seed ||
-        key !== `${SOCIAL_PREFIX}proof:${gameSlot(value.mode, value.seed)}` ||
-        (active?.mode === "classic" && value.mode === "classic") ||
-        proofExpired(value) ||
-        stored.moves !== value.proof?.moves?.length
-      ) {
-        localStorage.removeItem(key);
-      } else keep.push({ key, value });
-    }
-    // Daily seeds sort chronologically. Prefer the one stored Classic as well.
-    keep.sort(
-      (a, b) =>
-        Number(b.value.mode === "classic") -
-          Number(a.value.mode === "classic") || b.value.seed - a.value.seed,
-    );
-    for (const { key } of keep.slice(MAX_STORED_PROOFS - (active ? 1 : 0)))
-      localStorage.removeItem(key);
-  } catch {
-    /* Unavailable storage must never stop local play. */
-  }
-}
-export function persistProof(value: OwnedProof) {
-  pruneProofs(value);
-  return writeSocial(`proof:${gameSlot(value.mode, value.seed)}`, value);
-}
 /** Resume an owed Daily submission across UTC midnight, but leave ordinary
  * unranked Daily rollover unchanged. Ownership is checked when session loads.
  */
@@ -171,61 +121,58 @@ export function initialDailySeed(
   if (savedSeed !== undefined && savedSeed <= today) {
     const game = loadGame(localSlot("daily", savedSeed));
     if (game && loadProof("daily", game)) return savedSeed;
+    // Metadata is only a rollover hint here; MoveJournal performs full replay
+    // validation when the hook resumes it. Keep this module independent of the
+    // journal (which imports the snapshot/archive guards above).
+    const link = readSocial<{
+      owner?: unknown;
+      journalId?: unknown;
+      game?: GameState;
+    }>(`automation:local:daily:${savedSeed}`);
+    if (
+      game &&
+      typeof link?.owner === "string" &&
+      link.owner &&
+      typeof link.journalId === "string" &&
+      link.game &&
+      sameGame(link.game, game)
+    ) {
+      const journal = readSocial<{
+        owner?: unknown;
+        mode?: unknown;
+        seed?: unknown;
+        eligible?: unknown;
+        state?: GameState;
+        pending?: unknown;
+        checkpoint?: { completed?: boolean; state?: GameState };
+      }>(`journal:${link.journalId}`);
+      const binding = readSocial<{
+        owner?: unknown;
+        pending?: { snapshot?: SaveSnapshot } | null;
+      }>(`automation:binding:${link.owner}:daily`);
+      const pendingTerminalSave =
+        binding?.owner === link.owner &&
+        binding.pending?.snapshot?.mode === "daily" &&
+        binding.pending.snapshot.game &&
+        sameGame(binding.pending.snapshot.game, game);
+      if (
+        journal?.owner === link.owner &&
+        journal.mode === "daily" &&
+        journal.seed === savedSeed &&
+        journal.eligible === true &&
+        journal.state &&
+        sameGame(journal.state, game) &&
+        (!game.over ||
+          !!journal.pending ||
+          pendingTerminalSave ||
+          journal.checkpoint?.completed !== true ||
+          !journal.checkpoint.state ||
+          !sameGame(journal.checkpoint.state, game))
+      )
+        return savedSeed;
+    }
   }
   return today;
-}
-export function submittedScoreNotice(
-  mode: SaveSnapshot["mode"],
-  seed: number,
-  score: number,
-  today = dailySeed(),
-): string {
-  const day = String(seed);
-  const label = `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`;
-  return mode === "daily"
-    ? `Score submitted: ${score.toLocaleString()} for Daily ${label} (UTC). ${seed === today ? "Your best verified run appears on today's Daily leaderboard." : "This belongs to a previous day's Daily, not today's leaderboard."}`
-    : `Score submitted: ${score.toLocaleString()}. Your best verified run appears on the Classic leaderboard.`;
-}
-/** Synchronous successful-commit recording, never called from a React updater. */
-export function appendProof(
-  value: OwnedProof | null,
-  mode: SaveSnapshot["mode"],
-  before: GameState,
-  after: GameState,
-  move: ReplayMove,
-): OwnedProof | null {
-  if (
-    !value ||
-    value.mode !== mode ||
-    value.seed !== before.seed ||
-    value.proof.moves.length !== before.moves ||
-    after.moves !== before.moves + 1 ||
-    before.seed !== after.seed ||
-    value.proof.moves.length >= MAX_REPLAY_MOVES
-  )
-    return null;
-  return {
-    ...value,
-    proof: { ...value.proof, moves: [...value.proof.moves, move] },
-  };
-}
-export function snapshotFor(
-  mode: SaveSnapshot["mode"],
-  game: GameState,
-  proof: OwnedProof | null,
-  owner: string,
-): SaveSnapshot {
-  return {
-    version: 1,
-    mode,
-    game,
-    ...(proof?.owner === owner &&
-    proof.mode === mode &&
-    proof.seed === game.seed &&
-    proof.proof.moves.length === game.moves
-      ? { proof: proof.proof }
-      : {}),
-  };
 }
 export function validateSnapshot(value: unknown): value is SaveSnapshot {
   if (!value || typeof value !== "object") return false;
@@ -234,6 +181,14 @@ export function validateSnapshot(value: unknown): value is SaveSnapshot {
     snapshot.version === 1 &&
     ["classic", "daily", "challenge"].includes(snapshot.mode) &&
     validateGameState(snapshot.game) &&
+    (!snapshot.checkpoint ||
+      (snapshot.mode !== "challenge" &&
+        typeof snapshot.checkpoint.runId === "string" &&
+        snapshot.checkpoint.runId.length > 0 &&
+        snapshot.checkpoint.runId.length <= 128 &&
+        Number.isSafeInteger(snapshot.checkpoint.revision) &&
+        snapshot.checkpoint.revision >= 0 &&
+        snapshot.checkpoint.moves === snapshot.game.moves)) &&
     (!snapshot.proof ||
       (snapshot.mode !== "challenge" &&
         validProof(snapshot.game, snapshot.proof)))

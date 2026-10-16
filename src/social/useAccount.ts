@@ -109,7 +109,7 @@ export function useAccount() {
         setNotice(
           existing
             ? "Passkey verified. You can retry the protected action."
-            : `You're signed in as ${result.user.username}. Cloud saving stays off until you choose it.`,
+            : `Signed in as ${result.user.username}.`,
         );
       }),
     [call, adopt, run, transport],
@@ -139,9 +139,7 @@ export function useAccount() {
         await call(all ? "logout-all" : "logout", "POST", {});
         adopt(null);
         writeSocial("session-event", clientId());
-        setNotice(
-          "Signed out. Your local game is still here. Cloud saving is off.",
-        );
+        setNotice("Signed out. Games on this device remain available.");
         await refresh();
       }),
     [call, adopt, refresh, run],

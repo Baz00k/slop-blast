@@ -1,25 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame, placePiece } from "../game/engine";
-import { MAX_REPLAY_MOVES } from "../game/replay";
+import { newGame, placePiece, type GameState } from "../game/engine";
+import type { SaveSnapshot } from "../social-types";
 import { parseBackup } from "../backup";
 import { STORAGE_PREFIX } from "../storage";
 import {
   SOCIAL_PREFIX,
   MAX_LOCAL_ARCHIVES,
-  MAX_STORED_PROOFS,
-  pruneProofs,
   initialDailySeed,
-  submittedScoreNotice,
-  appendProof,
   archiveBackup,
   archiveLocal,
   loadProof,
-  persistProof,
   recentArchives,
   sameGame,
-  snapshotFor,
   validProof,
   validateSnapshot,
+  writeSocial,
   type OwnedProof,
 } from "./proof";
 
@@ -66,85 +61,36 @@ const owned = (seed = 123): OwnedProof => ({
   proof: { runId: "run-a", moves: [] },
 });
 
-describe("ranked proof belongs to the exact active game", () => {
-  it("records a successful commit and restores only after full replay", () => {
-    const { before, after, move } = firstMove();
-    const next = appendProof(owned(), "classic", before, after, move)!;
-    expect(validProof(after, next.proof)).toBe(true);
-    expect(persistProof(next)).toBe(true);
-    expect(loadProof("classic", after)).toEqual(next);
+const persistLegacy = (value: OwnedProof) =>
+  writeSocial(`proof:${value.mode}:${value.seed}`, value);
+// Old snapshot fixtures are retained solely to test migration/recovery reads.
+const legacySnapshot = (
+  mode: SaveSnapshot["mode"],
+  game: GameState,
+  value: OwnedProof | null,
+  owner: string,
+): SaveSnapshot => ({
+  version: 1,
+  mode,
+  game,
+  ...(value?.owner === owner ? { proof: value.proof } : {}),
+});
+
+describe("legacy proof read compatibility", () => {
+  it("restores a valid old log only after replaying its exact board, score, and RNG", () => {
+    const { after, move } = firstMove();
+    const value = { ...owned(), proof: { runId: "run-a", moves: [move] } };
+    persistLegacy(value);
+    expect(loadProof("classic", after)).toEqual(value);
     expect(loadProof("daily", after)).toBeNull();
-    expect(localStorage.getItem(`${STORAGE_PREFIX}game:classic`)).toBeNull();
-  });
-  it("does not mutate previous logs or record a different seed/mode/counter", () => {
-    const { before, after, move } = firstMove();
-    const proof = owned();
-    appendProof(proof, "classic", before, after, move);
-    expect(proof.proof.moves).toEqual([]);
-    expect(appendProof(proof, "daily", before, after, move)).toBeNull();
-    expect(
-      appendProof(proof, "classic", before, { ...after, seed: 99 }, move),
-    ).toBeNull();
-    expect(
-      appendProof(proof, "classic", before, { ...after, moves: 7 }, move),
-    ).toBeNull();
-  });
-  it("rejects a plausible saved score/board/RNG not reconstructed by the log", () => {
-    const { before, after, move } = firstMove();
-    const proof = appendProof(owned(), "classic", before, after, move)!;
-    persistProof(proof);
-    expect(
-      loadProof("classic", { ...after, score: after.score + 1 }),
-    ).toBeNull();
-    expect(
-      loadProof("classic", { ...after, rng: (after.rng + 1) >>> 0 }),
-    ).toBeNull();
-    expect(loadProof("classic", before)).toBeNull();
+    expect(loadProof("classic", { ...after, score: 999 })).toBeNull();
+    expect(loadProof("classic", { ...after, rng: 9 })).toBeNull();
     expect(sameGame(after, structuredClone(after))).toBe(true);
   });
-  it("invalidates rather than truncates at the ranked log limit; game has no new cap", () => {
-    const { before, move } = firstMove();
-    const proof = owned();
-    proof.proof.moves = Array.from({ length: MAX_REPLAY_MOVES }, () => move);
-    const game = { ...before, moves: MAX_REPLAY_MOVES };
-    expect(
-      appendProof(
-        proof,
-        "classic",
-        game,
-        { ...game, moves: MAX_REPLAY_MOVES + 1 },
-        move,
-      ),
-    ).toBeNull();
-    expect(game.over).toBe(false);
-    expect(proof.proof.moves).toHaveLength(MAX_REPLAY_MOVES);
-  });
-  it("never attaches another account's proof to an ordinary cloud save", () => {
+  it("keeps ordinary saves playable without promoting damaged legacy or challenge logs", () => {
     const game = newGame(123);
     expect(
-      snapshotFor("classic", game, owned(), "account-a").proof,
-    ).toBeDefined();
-    expect(
-      snapshotFor("classic", game, owned(), "account-b").proof,
-    ).toBeUndefined();
-    expect(
-      snapshotFor("daily", game, owned(), "account-a").proof,
-    ).toBeUndefined();
-    expect(snapshotFor("classic", game, null, "account-a")).toEqual({
-      version: 1,
-      mode: "classic",
-      game,
-    });
-  });
-  it("rejects malformed or oversized stored proof and challenge ranked proof", () => {
-    const game = newGame(123);
-    localStorage.setItem(`${SOCIAL_PREFIX}proof:classic:123`, "null");
-    expect(loadProof("classic", game)).toBeNull();
-    expect(
-      validProof(game, {
-        runId: "run",
-        moves: Array(MAX_REPLAY_MOVES + 1).fill({ index: 0, row: 0, col: 0 }),
-      }),
+      validProof(game, { runId: "run", moves: [{ index: 0, row: 0 }] }),
     ).toBe(false);
     expect(
       validateSnapshot({
@@ -156,12 +102,34 @@ describe("ranked proof belongs to the exact active game", () => {
     ).toBe(false);
     expect(validateSnapshot({ version: 1, mode: "classic", game })).toBe(true);
   });
+  it("validates checkpoint references independently from legacy whole-run logs", () => {
+    const snapshot = {
+      version: 1,
+      mode: "classic",
+      game: newGame(123),
+      checkpoint: { runId: "run", revision: 1, moves: 0 },
+    };
+    expect(validateSnapshot(snapshot)).toBe(true);
+    expect(validateSnapshot({ ...snapshot, mode: "challenge" })).toBe(false);
+    expect(
+      validateSnapshot({
+        ...snapshot,
+        checkpoint: { ...snapshot.checkpoint, moves: 1 },
+      }),
+    ).toBe(false);
+    expect(
+      validateSnapshot({
+        ...snapshot,
+        checkpoint: { ...snapshot.checkpoint, revision: -1 },
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("recoverable local archives", () => {
   it("exports through the existing backup importer and omits proof/prefs/records", () => {
     const archive = archiveLocal(
-      snapshotFor("classic", newGame(123), owned(), "account-a"),
+      legacySnapshot("classic", newGame(123), owned(), "account-a"),
     );
     const backup = parseBackup(archiveBackup(archive));
     expect(Object.keys(backup.entries).sort()).toEqual([
@@ -217,7 +185,7 @@ describe("bounded social storage and UTC Daily recovery", () => {
         `${SOCIAL_PREFIX}archive:${index}`,
         JSON.stringify({
           savedAt: index,
-          snapshot: snapshotFor(
+          snapshot: legacySnapshot(
             "classic",
             newGame(index),
             owned(index),
@@ -225,7 +193,7 @@ describe("bounded social storage and UTC Daily recovery", () => {
           ),
         }),
       );
-    archiveLocal(snapshotFor("classic", newGame(123), owned(), "account-a"));
+    archiveLocal(legacySnapshot("classic", newGame(123), owned(), "account-a"));
     const values = [
       ...(localStorage as unknown as MemoryStorage).values.values(),
     ];
@@ -257,48 +225,6 @@ describe("bounded social storage and UTC Daily recovery", () => {
     ).toEqual(newGame(1));
     expect(recentArchives()).toHaveLength(1);
   });
-  it("bounds many proofs, keeps active Daily plus stored Classic, and drops orphaned/expired logs", () => {
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-16T12:00:00Z"));
-    for (let seed = 1; seed <= 30; seed++)
-      localStorage.setItem(
-        `${SOCIAL_PREFIX}proof:classic:${seed}`,
-        JSON.stringify(owned(seed)),
-      );
-    localStorage.setItem(
-      `${STORAGE_PREFIX}game:classic`,
-      JSON.stringify(newGame(30)),
-    );
-    for (let day = 1; day <= 16; day++) {
-      const seed = 20261000 + day;
-      localStorage.setItem(
-        `${STORAGE_PREFIX}game:daily:${seed}`,
-        JSON.stringify(newGame(seed)),
-      );
-      localStorage.setItem(
-        `${SOCIAL_PREFIX}proof:daily:${seed}`,
-        JSON.stringify({ ...owned(seed), mode: "daily" }),
-      );
-    }
-    const active: OwnedProof = {
-      ...owned(20261016),
-      mode: "daily",
-      expiresAt: Date.now() + 86400000,
-    };
-    persistProof(active);
-    const keys = [
-      ...(localStorage as unknown as MemoryStorage).values.keys(),
-    ].filter((key) => key.startsWith(`${SOCIAL_PREFIX}proof:`));
-    expect(keys).toHaveLength(MAX_STORED_PROOFS);
-    expect(keys).toContain(`${SOCIAL_PREFIX}proof:classic:30`);
-    expect(loadProof("classic", newGame(30))).not.toBeNull();
-    expect(loadProof("daily", newGame(active.seed))).toEqual(active);
-    expect(keys).not.toContain(`${SOCIAL_PREFIX}proof:daily:20261001`);
-    // A new Classic replaces the only Classic slot; the old proof must go.
-    persistProof(owned(99));
-    expect(localStorage.getItem(`${SOCIAL_PREFIX}proof:classic:30`)).toBeNull();
-    pruneProofs();
-    expect(localStorage.getItem(`${SOCIAL_PREFIX}proof:classic:99`)).toBeNull();
-  });
   it("resumes yesterday's valid ranked Daily only; ordinary Daily still rolls forward", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-17T00:01:00Z"));
     const game = newGame(20261016);
@@ -307,27 +233,18 @@ describe("bounded social storage and UTC Daily recovery", () => {
       JSON.stringify(game),
     );
     expect(initialDailySeed(game.seed, 20261017)).toBe(20261017);
-    persistProof({
+    persistLegacy({
       ...owned(game.seed),
       mode: "daily",
       expiresAt: Date.now() + 86400000,
     });
     expect(initialDailySeed(game.seed, 20261017)).toBe(20261016);
-    persistProof({
+    persistLegacy({
       ...owned(game.seed),
       mode: "daily",
       expiresAt: Date.now() - 1,
     });
     expect(initialDailySeed(game.seed, 20261017)).toBe(20261017);
-    expect(submittedScoreNotice("daily", game.seed, 100, 20261017)).toContain(
-      "2026-10-16 (UTC)",
-    );
-    expect(submittedScoreNotice("daily", game.seed, 100, 20261017)).toContain(
-      "not today's leaderboard",
-    );
-    expect(submittedScoreNotice("daily", 20261017, 100, 20261017)).toContain(
-      "today's Daily leaderboard",
-    );
   });
 });
 
