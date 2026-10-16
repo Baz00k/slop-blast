@@ -33,6 +33,8 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/check-release.mjs "$RELEASE_TAG"
       - run: nub ci
+      - name: Audit production dependencies
+        run: nub audit --prod
       - run: nub run check
       - name: Install browser engines
         run: nub exec playwright install --with-deps chromium firefox webkit

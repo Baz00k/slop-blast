@@ -77,6 +77,9 @@ lint errors and warnings, then runs tests and the production build.
 `nub.lock` is the only dependency lockfile. Update dependencies with `nub update`
 and commit the lockfile; clean CI/container installs use `nub ci`. Dependabot does
 not yet support Nub lockfiles, so it only updates Actions and Docker images here.
+CI runs `nub audit --prod` to check runtime dependencies for known advisories.
+Nub's production install currently also retains optional peer build tools from
+TanStack Start; removing those unused packages is a separate image-size follow-up.
 React Compiler rules are deferred in `.oxlintrc.jsonc`; existing effects that
 intentionally depend on identity transitions have documented inline exceptions.
 

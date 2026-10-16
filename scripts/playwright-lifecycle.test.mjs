@@ -54,6 +54,7 @@ test(
   async () => {
     const cwd = mkdtempSync(join(tmpdir(), "slop-playwright-lifecycle-"));
     const pidFile = join(cwd, "server.pid");
+    const shutdownFile = join(cwd, "server.stopped");
     const logFile = join(cwd, "runner.log");
     const port = await unusedPort();
     let log;
@@ -75,8 +76,15 @@ test(
       import { createServer } from "node:http";
       import { writeFileSync } from "node:fs";
       writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-      createServer((request, response) => response.end("ok"))
-        .listen(Number(process.env.PORT), "127.0.0.1");
+      const server = createServer((request, response) => response.end("ok"));
+      server.listen(Number(process.env.PORT), "127.0.0.1");
+      process.on("SIGTERM", () => {
+        server.close(() => {
+          setTimeout(() => {
+            writeFileSync(${JSON.stringify(shutdownFile)}, "drained");
+          }, 100);
+        });
+      });
     `,
       );
       writeFileSync(
@@ -124,8 +132,12 @@ test(
       );
       assert.equal(result.status, 0, output);
       assert.match(output, /1 passed/);
+      assert.equal(readFileSync(shutdownFile, "utf8"), "drained");
       const pid = Number(readFileSync(pidFile, "utf8"));
       assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+      // The server is confirmed gone; don't signal a potentially recycled PID
+      // again in the failure-cleanup path.
+      rmSync(pidFile);
     } finally {
       if (log !== undefined) closeSync(log);
       // Only clean up the exact fixture server if the regression times out.
