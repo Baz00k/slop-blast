@@ -29,9 +29,11 @@ docker compose -f compose.yaml -f compose.build.yaml ps
 
 `compose.yaml` publishes no host ports. Configure HTTPS routing separately, forwarding the public origin to container port 8080 on a private network or loopback-bound port. Keep the app and API on the same origin, preserve the request path, and do not cache API responses. DNS, certificates, HTTPS redirects and HSTS belong to the hosting layer. Do not mount the Docker socket into the app.
 
+Use the same Compose project and complete file set for every command below, including `pull`, `up`, `stop`, backups and restores. Append any hosting-specific overrides with `-f` after the base file. Keep an active restore-volume override in that set until its volume selection is permanent; omitting overrides can remove routing or reconnect the old database volume.
+
 For local Docker access use the README's `compose.local.yaml` command; `APP_PORT` changes its loopback-only host port. If accounts are enabled, update `PUBLIC_ORIGIN` to match that port. To rebuild with current base-image fixes, deliberately run `docker compose -f compose.yaml -f compose.build.yaml build --pull`. This does not rebuild published releases.
 
-The base Compose file defaults to `slop-blast:local`, built using `compose.build.yaml`. To use a release image, omit the build override, set `APP_IMAGE` to its version or digest, then run `docker compose pull` and `docker compose up -d --no-build`. Use the configuration files from the same release as the image. If the registry is private, grant the deployment identity package-read access and authenticate interactively:
+The base Compose file defaults to `slop-blast:local`, built using `compose.build.yaml`. To use a release image, omit only the build override, retain all hosting and volume overrides, set `APP_IMAGE` to its version or digest, then run `pull` and `up -d --no-build` with that complete file set. Use the configuration files from the same release as the image. If the registry is private, grant the deployment identity package-read access and authenticate interactively:
 
 ```sh
 docker login REGISTRY_HOST --username YOUR_REGISTRY_USERNAME
@@ -115,12 +117,13 @@ The current schema is 3. Startup migrations are numbered and transactional, run 
 
 A schema-2-only image cannot open schema 3. Rolling back code is not a database downgrade: restore the pre-upgrade snapshot into a new volume and use its matching image. Never point older code at the upgraded volume. Even with unchanged schema, check release compatibility before downgrading.
 
-For released-image updates, pin a version or preferably a registry manifest digest:
+For released-image updates, pin a version or preferably a registry manifest digest. In this example, `compose.hosting.yaml` is the operator's routing/network override; replace it with the actual file set, including an active restore-volume override if applicable:
 
 ```sh
 export APP_IMAGE=registry.example.com/team/slop-blast@sha256:YOUR_MANIFEST_DIGEST
-docker compose pull
-docker compose up -d --no-build
+docker compose -f compose.yaml -f compose.hosting.yaml config
+docker compose -f compose.yaml -f compose.hosting.yaml pull
+docker compose -f compose.yaml -f compose.hosting.yaml up -d --no-build
 ```
 
 The `latest` channel follows the highest published stable release; pulling and recreating is still required. Record the previous digest for rollback. Image rollback also does not roll back browser saves or guarantee old code understands a new save format. Accept any prompted PWA update and check Settings for the running version; test both an existing installed session and a fresh profile without clearing site data.

@@ -101,3 +101,101 @@ test("a failed background session refresh offers an in-app retry", async ({
   await expect(retry).toHaveCount(0);
   await expect(refresh).toBeEnabled();
 });
+
+test("background identity checks preserve loaded results without refetching", async ({
+  page,
+}) => {
+  let reads = 0;
+  let waitForRefresh: Promise<void> | undefined;
+  await page.route("**/api/social/leaderboard?*", async (route) => {
+    reads++;
+    await route.fulfill({
+      json: {
+        entries: [
+          {
+            rank: 1,
+            user: { id: "public-player", username: "public_player" },
+            score: 100,
+            lines: 10,
+            moves: 20,
+            submittedAt: 1,
+          },
+        ],
+        day: null,
+      },
+    });
+  });
+  await page.route("**/api/social/session", async (route) => {
+    await waitForRefresh;
+    await route.continue();
+  });
+  await page.goto("/?view=leaderboards");
+  const results = page.getByRole("list", { name: "Top 50 scores" });
+  await expect(results).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Refresh leaderboard" }),
+  ).toBeEnabled();
+  const initialReads = reads;
+  for (const event of ["focus", "online"]) {
+    let release!: () => void;
+    waitForRefresh = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await results.evaluate((element) => {
+      element.setAttribute("data-preserved", "true");
+      element.setAttribute("tabindex", "0");
+      (element as HTMLElement).focus();
+    });
+    try {
+      await page.evaluate(
+        (event) => window.dispatchEvent(new Event(event)),
+        event,
+      );
+      await expect(
+        page.getByText("Refreshing your account connection…", { exact: true }),
+      ).toBeVisible();
+      await expect(results).toHaveAttribute("data-preserved", "true");
+      await expect(results).toBeFocused();
+      await expect(
+        page.getByText("Loading leaderboard…", { exact: true }),
+      ).toHaveCount(0);
+      expect(reads).toBe(initialReads);
+    } finally {
+      release();
+      waitForRefresh = undefined;
+    }
+    await expect(
+      page.getByText("Refreshing your account connection…", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Refresh leaderboard" }),
+    ).toBeEnabled();
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(results).toHaveAttribute("data-preserved", "true");
+    await expect(results).toBeFocused();
+    expect(reads).toBe(initialReads);
+  }
+  // A real preauth bootstrap rotates the guest's CSRF identity. Unlike a
+  // same-identity focus check, the next refresh must invalidate the old result.
+  expect(
+    await page.evaluate(
+      async () =>
+        (
+          await fetch("/api/social/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          })
+        ).ok,
+    ),
+  ).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => reads).toBe(initialReads + 1);
+  await expect(results).toBeVisible();
+  await expect(results).not.toHaveAttribute("data-preserved", "true");
+});
