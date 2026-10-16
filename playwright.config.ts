@@ -11,7 +11,7 @@ export default defineConfig({
   outputDir: 'test-results',
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: 'http://localhost:4173',
     serviceWorkers: 'allow',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
@@ -21,8 +21,8 @@ export default defineConfig({
     { name: 'phone-chromium', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: 'npm run build && PORT=4173 HOST=127.0.0.1 npm run start',
-    url: 'http://127.0.0.1:4173',
+    command: `npm run build && PORT=4173 HOST=127.0.0.1 SLOP_PUBLIC_ORIGIN=http://localhost:4173 SLOP_RP_ID=localhost SLOP_DB_PATH=/tmp/slop-social-e2e-${process.pid}.sqlite npm run start`,
+    url: 'http://localhost:4173',
     reuseExistingServer: false,
     timeout: 120_000,
   },

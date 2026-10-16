@@ -17,3 +17,8 @@ README.md
 scripts
 e2e
 compose*.yaml
+data
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal

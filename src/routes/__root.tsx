@@ -5,6 +5,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { startupStyles, startupThemeScript } from "../startup";
 import "../styles.css";
 import "../skins.css";
 import "../extra-skins.css";
@@ -18,7 +19,6 @@ export const Route = createRootRoute({
         content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
       { title: "Slop Blast — Make a little room." },
-      { name: "theme-color", content: "#141f46" },
       {
         name: "description",
         content:
@@ -42,9 +42,16 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    // The prepaint script changes only this element's data-theme before hydration.
+    // Do not suppress hydration diagnostics for the body or route subtree.
+    <html lang="en" data-theme="classic" suppressHydrationWarning>
       <head>
+        <style dangerouslySetInnerHTML={{ __html: startupStyles }} />
         <HeadContent />
+        <script
+          id="slop-theme"
+          dangerouslySetInnerHTML={{ __html: startupThemeScript }}
+        />
       </head>
       <body>
         <div id="root">{children}</div>

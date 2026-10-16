@@ -168,7 +168,9 @@ test("invalid placement leaves the save and score unchanged", async ({
   await loadFixture(page, initial);
   await selectAndPlace(page, 1, 0, 0);
   await expect(
-    page.getByRole("status").filter({ hasText: "A little more room needed." }),
+    page
+      .getByRole("status")
+      .filter({ hasText: "That piece needs more room. Try another spot." }),
   ).toBeVisible();
   await expectSaved(page, initial);
   await expect(pieceButton(page, 1)).toBeEnabled();
@@ -290,7 +292,8 @@ test("help traps focus, closes with Escape, and restores the opener", async ({
   const opener = page.getByRole("button", { name: "How to play", exact: true });
   await opener.click();
   const dialog = page.getByRole("dialog", {
-    name: "A little guide to a good time.",
+    name: "How to play",
+    exact: true,
   });
   const close = dialog.getByRole("button", { name: "Close dialog" });
   const play = dialog.getByRole("button", { name: "Got it. Let's play" });
@@ -317,7 +320,7 @@ test("all skins and sound/haptic preferences persist", async ({ page }) => {
   );
   await loadFixture(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Make it feel like you." });
+  const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
   for (const [name, theme] of [
     ["Bloom", "bloom"],
     ["Midnight", "mono"],
@@ -327,16 +330,38 @@ test("all skins and sound/haptic preferences persist", async ({ page }) => {
     await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   }
+  await expect(dialog.locator(".skin-option")).toHaveCount(11);
+  for (const skin of skins) {
+    const option = dialog.getByRole("button", { name: skin.name, exact: true });
+    await option.click();
+    await expect(option).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-skin", skin.id);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          JSON.parse(localStorage.getItem("slop:alpha3:appearance")!),
+        ),
+      )
+      .toEqual({ skin: skin.id, autoSkins: true });
+    // The open modal deliberately hides the game from the accessibility tree.
+    // Its persisted board must still remain unchanged through every skin.
+    await expect.poll(() => saved(page)).toEqual(basicFixture());
+  }
   await dialog.getByRole("switch", { name: /Little sounds/ }).check();
-  await dialog.getByRole("switch", { name: /A little feedback/ }).uncheck();
+  await dialog.getByRole("switch", { name: "Haptics", exact: true }).uncheck();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "bloom");
+  await expect(page.locator("html")).toHaveAttribute("data-skin", "leather");
+  await expectSaved(page, basicFixture());
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Leather", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(
     dialog.getByRole("switch", { name: /Little sounds/ }),
   ).toBeChecked();
   await expect(
-    dialog.getByRole("switch", { name: /A little feedback/ }),
+    dialog.getByRole("switch", { name: "Haptics", exact: true }),
   ).not.toBeChecked();
   await expect
     .poll(() =>
@@ -354,13 +379,13 @@ test("daily mode preserves Classic and resumes its own progress", async ({
   await loadFixture(page, initial);
   await selectAndPlace(page, 0, 0, 0);
   const classic = placePiece(initial, 0, 0, 0)!.state;
-  const dailyButton = test.info().project.name.startsWith("phone")
-    ? page
-        .getByRole("navigation", { name: "Mobile navigation" })
-        .getByRole("button", { name: "Daily", exact: true })
-    : page
-        .getByRole("navigation", { name: "Game modes" })
-        .getByRole("button", { name: "Daily challenge", exact: true });
+  const dailyButton = page
+    .getByRole("navigation", {
+      name: test.info().project.name.startsWith("phone")
+        ? "Mobile navigation"
+        : "Main navigation",
+    })
+    .getByRole("button", { name: "Daily", exact: true });
   await dailyButton.click();
   await page
     .getByRole("dialog")
@@ -385,7 +410,7 @@ test("daily mode preserves Classic and resumes its own progress", async ({
     .getByRole("navigation", {
       name: test.info().project.name.startsWith("phone")
         ? "Mobile navigation"
-        : "Game modes",
+        : "Main navigation",
     })
     .getByRole("button", { name: "Classic", exact: true });
   await classicButton.click();
@@ -407,9 +432,11 @@ test("restart requires confirmation; cancelling keeps the current run", async ({
   await selectAndPlace(page, 0, 0, 0);
   const played = placePiece(initial, 0, 0, 0)!.state;
   await page.getByRole("button", { name: "New game", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "A fresh canvas?" });
+  const dialog = page.getByRole("dialog", { name: "New game?", exact: true });
   await expect(dialog).toContainText("1-point run will be replaced");
-  await dialog.getByRole("button", { name: "Keep this one going" }).click();
+  await dialog
+    .getByRole("button", { name: "Keep this one going", exact: true })
+    .click();
   await expectSaved(page, played);
   await page.getByRole("button", { name: "New game", exact: true }).click();
   await dialog
@@ -526,7 +553,7 @@ test("seeded challenge reproduces pieces across two deals and fresh sessions", a
   const key = `slop:alpha3:game:challenge:${seed}`;
   const initial = newGame(seed);
   const otherContext = await browser.newContext({
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: "http://localhost:4173",
     hasTouch: test.info().project.name.startsWith("phone"),
   });
   try {
@@ -640,21 +667,22 @@ test("Daily replays its original seed overnight and selects today on reload", as
     .getByRole("navigation", {
       name: test.info().project.name.startsWith("phone")
         ? "Mobile navigation"
-        : "Game modes",
+        : "Main navigation",
     })
     .getByRole("button", {
-      name: test.info().project.name.startsWith("phone")
-        ? "Daily"
-        : "Daily challenge",
+      name: "Daily",
       exact: true,
     });
   await dailyButton.click();
+  await expect(page.getByRole("dialog")).toContainText("Resets in 1 minute");
+  await expect(page.getByRole("dialog")).not.toContainText("00:00 UTC");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Play today's challenge" })
     .click();
   const key = "slop:alpha3:game:daily:20261015";
   await expectSaved(page, newGame(20261015), key);
+  await expect(page.locator(".game-topline")).not.toContainText("20261015");
   await page.clock.setSystemTime(new Date("2026-10-16T00:00:10Z"));
   await page.getByRole("button", { name: "New game", exact: true }).click();
   await page
@@ -677,11 +705,11 @@ test("leaving a challenge clears its URL and restores Classic after reload", asy
     .getByRole("navigation", {
       name: test.info().project.name.startsWith("phone")
         ? "Mobile navigation"
-        : "Game modes",
+        : "Main navigation",
     })
     .getByRole("button", { name: "Classic", exact: true })
     .click();
-  await expect(page).toHaveURL("http://127.0.0.1:4173/");
+  await expect(page).toHaveURL("http://localhost:4173/");
   await expect(page.locator(".mode-label")).toHaveText("CLASSIC");
   const classic = await saved(page);
   await page.reload();
@@ -801,7 +829,7 @@ test("enabled haptic preference calls the Vibration API and disabled preference 
     );
   await expect.poll(calls).toEqual([8, [15, 25, 25]]);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const feedback = page.getByRole("switch", { name: /A little feedback/ });
+  const feedback = page.getByRole("switch", { name: "Haptics", exact: true });
   await expect(feedback).toBeEnabled();
   await feedback.uncheck();
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
@@ -829,7 +857,7 @@ test("haptic preference is disabled and unchecked when vibration is unavailable"
   );
   await loadFixture(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const feedback = page.getByRole("switch", { name: /A little feedback/ });
+  const feedback = page.getByRole("switch", { name: "Haptics", exact: true });
   await expect(feedback).toBeDisabled();
   await expect(feedback).not.toBeChecked();
   await expect(page.getByRole("dialog")).toContainText(
@@ -1167,5 +1195,33 @@ test("reduced motion snaps score reels to the new digits without a transition", 
       }),
     );
   expect(reels.map(({ duration }) => duration)).toEqual(["0s", "0s", "0s"]);
-  expect(reels.map(({ position }) => Math.round(position) || 0)).toEqual([1, 0, 0]);
+  expect(reels.map(({ position }) => Math.round(position) || 0)).toEqual([
+    1, 0, 0,
+  ]);
+});
+
+test("Daily explains the next UTC reset in hours and minutes without board seed metadata", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-10-16T22:30:00Z"));
+  await page.goto("/");
+  const navigation = page.getByRole("navigation", {
+    name: test.info().project.name.startsWith("phone")
+      ? "Mobile navigation"
+      : "Main navigation",
+  });
+  await navigation.getByRole("button", { name: "Daily", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Resets in 2 hours");
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await page.clock.setFixedTime(new Date("2026-10-16T23:41:00Z"));
+  await navigation.getByRole("button", { name: "Daily", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Resets in 19 minutes");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Play today's challenge" })
+    .click();
+  await expectSaved(page, newGame(20261016), "slop:alpha3:game:daily:20261016");
+  await expect(page.locator(".game-topline")).not.toContainText(
+    /20261016|UTC|ranked|submit/i,
+  );
 });

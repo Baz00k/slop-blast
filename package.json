@@ -3,6 +3,9 @@
   "version": "1.3.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build && node runtime/build-offline.mjs && tsc -b",
@@ -19,6 +22,8 @@
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/manrope": "^5.3.0",
+    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/server": "^14.0.3",
     "@tanstack/react-router": "^1.170.44",
     "@tanstack/react-start": "^1.169.2",
     "class-variance-authority": "^0.7.1",

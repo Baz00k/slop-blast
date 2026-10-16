@@ -2,91 +2,76 @@
 
 # Slop Blast
 
-Make a little room. A free, ad-free block puzzle for your browser and home screen, built with React, TypeScript, TanStack Start, Tailwind CSS and shadcn/ui. Play offline after the first successful load. Accounts, cloud saves and leaderboards are not implemented yet: your progress and preferences are saved locally on your device.
+A free, ad-free block puzzle for your browser and home screen. Play as a guest, offline after the first successful load, with no analytics. Optional passkey accounts add public usernames, cross-device continuation, friends and replay-verified rankings.
+
+The account-enabled Node server is source-only until the next deliberate release; the published `v1.3.0` image remains unchanged. Use the source-build commands below for this branch.
 
 ## Play
 
-Place pieces on the board to complete rows and columns. Each placed block earns **1 point**. Clearing lines adds **10 × lines² × combo**, and clearing the entire board adds **100 points**. Your combo extends when you clear again within three moves.
+Place the three pieces on an 8×8 board to complete rows and columns. Pieces cannot be rotated. Each placed block earns 1 point; clearing lines adds `10 × lines² × combo`, and clearing the board adds 100. A clearing move increases the combo; three consecutive non-clearing placements reset it.
 
-**Under Rules 3, every fresh Classic tray has a solution.** The dealer proposes varied, size-weighted triples and accepts only a verified placement sequence, with a bounded constructive fallback. This reduces the old small-piece bias without dropping the fairness guarantee. It never uses score, session length, spending, or performance targets. Your choices can still block the remaining pieces. This is our contract, not a claim to reproduce the original's unpublished algorithm.
+Every fresh Classic tray has a solution in some order, including clears between placements. The dealer checks its proposed pieces and uses a witnessed fallback when needed. Your placements can still block the remaining pieces. It does not adjust difficulty to your score or session length.
 
-**Daily challenge** is endless Classic play with a forced UTC-date seed. Everyone starts with the same three pieces; identical boards and moves produce identical future trays. There is no move limit or simple finite puzzle. Replay the same day or share its seed with a friend. Shared scores remain self-reported, not server-verified.
+Daily is endless Classic with a UTC-date seed. The same boards and moves produce the same future trays. There is no gameplay move limit. Challenge links share a seed and self-reported score, not a save or verified leaderboard result. See [Gameplay rules and evidence](docs/gameplay-fidelity.md) for the full contract and primary sources.
 
-Eleven original **block skins** change the blocks themselves, independently of the three overall themes: Gems, Jellies, Candy, Pixels, Cheese, Fuzzy, Glass, Slime, Single color, Rainbow, and Leather. A clean sweep cycles skins automatically; disable this in Settings or choose a fixed skin at any time without altering the run.
+Eleven block skins are independent of the Arcade, Bloom and Midnight page themes. Change skins without restarting; optional automatic skin cycling follows an all-clear. Sound has a preview when enabled. Android vibration works where the browser supports it; iPhone Safari has no web vibration, including installed apps. Touch dragging has a 1.5× movement gain; mouse input stays 1:1. Clear previews show completed lines before you drop a piece, and reduced motion disables rolling score animation.
 
-**Alpha reset:** 1.2 starts a fresh Rules 3 save namespace and accepts only current-format backups. There is no legacy migration. Old browser entries are not deleted, but are not loaded. This deliberately simplifies alpha development; prior scores/runs do not carry into this version.
+## Install and keep your saves
 
-Version 1.3 retains 1.2 Classic saves, records, and preferences. Obsolete finite Daily positions are not resumed as endless games; Daily starts fresh with the selected date's seed.
+Load the deployed app over HTTPS and let it finish loading before going offline.
 
-## Sound, haptics and controls
+- iPhone/iPad: in Safari, choose Share, then **Add to Home Screen**, then **Add**.
+- Android: use **Install app** or **Add to Home screen** in the browser menu.
+- Desktop: use the browser's install icon or install-app menu, where available.
 
-Enable sound in Settings or the game toolbar. Enabling it plays a short preview. Audio unlocks directly from user gestures and schedules after the audio context resumes. Physical output still depends on browser/device audio policy and volume.
+Installation is optional and browser support varies. A first visit on a new device needs a connection. Install controls hide after installation and in standalone windows.
 
-Android browsers with Vibration API support can vibrate on placement. **iPhone Safari does not support web vibration**, including installed web apps; its haptic option is disabled with an explanation. No unsupported workaround is presented as working haptics.
+Guest saves belong to this browser profile and site origin, not the container. Restarts do not erase them, but clearing site data, private browsing, storage eviction or changing the domain can lose guest progress. Signed-in games save automatically across devices, with separate Classic, Daily and Challenge slots. Account records are retained on the server; preferences remain device-local.
 
-Touch dragging has a 1.5× movement gain; mouse remains 1:1. Completed rows and columns are highlighted before placement, independently of the active skin. Score digits roll vertically like an odometer, with instant updates under reduced motion. Main mobile gameplay is a fixed viewport, with scrolling restricted to secondary dialogs. Page theme (Arcade, Bloom, Midnight) styles the whole app, including dialogs; block skins remain independent. Install controls hide in standalone/installed windows and after the browser reports installation.
-
-## Install on your home screen
-
-Open the deployed app over **HTTPS** first and let it finish loading.
-
-- **iPhone / iPad:** open in Safari, tap Share, then **Add to Home Screen** (you may need to scroll the share sheet), and confirm **Add**.
-- **Android:** open in Chrome, use **Install app** or **Add to Home screen** in the browser menu, and confirm. Browser wording varies.
-- **Desktop:** use the browser's install icon in the address bar or its install-app menu, where supported.
-
-The installed app opens in its own window. Once cached, the game works without a connection; loading a shared link on a new device still requires a first online visit. Install availability varies by browser. If the install option is missing, you can still play in the browser.
-
-Saves belong to the browser profile and this exact site origin. **Server/container restarts do not erase them.** They do not sync between devices. Clearing site data, using a private session, changing the domain, or the browser reclaiming storage can remove progress. Settings provides **Export saves / Import saves** for portable backups. Import validates data and asks before replacing matching saves. A share link shares a challenge, not your local save. The app has no analytics; your hosting provider or reverse proxy may still keep ordinary access logs.
+Accounts use passkeys rather than email or passwords. Fresh signed-in Classic and Daily games enter their leaderboards automatically when completed, without a total move cutoff. Score notifications show available positions among friends and everyone. Read [Accounts and social play](docs/accounts-and-social.md) for passkey recovery, save conflicts, friendships and privacy, and [Ranking trust limits](docs/accounts-and-social.md#ranking-trust-limits) for seed selection, repeated attempts and bots. Hosting providers and reverse proxies may keep access logs even though the game has no analytics.
 
 ## Run locally
 
-Requires Node.js 22.12+ (Node 24 recommended) and npm.
+Use Node.js 24 and npm; `.nvmrc` selects 24. From the repository root:
 
 ```sh
 npm ci
-npm run dev
-```
-
-Open the URL printed by Vite. To build and run the production Node server:
-
-```sh
-npm test
 npm run build
-npm start
+SLOP_PUBLIC_ORIGIN=http://localhost:8080 SLOP_RP_ID=localhost npm start
 ```
 
-Install Chromium and run the desktop and phone browser suites:
+Open <http://localhost:8080>. This enables local passkey accounts. Use `localhost`, not `127.0.0.1`, so the browser can use the RP ID. To run guest-only, omit both `SLOP_*` variables. `npm start` requires the preceding build: a missing `dist/server/server.js` error means you need to run `npm run build`. Rebuild after source changes. The Node server reads process environment variables; it does not load `.env` automatically.
+
+For the development server instead:
 
 ```sh
+SLOP_PUBLIC_ORIGIN=http://localhost:5173 SLOP_RP_ID=localhost npm run dev
+```
+
+Keep the configured origin's port identical to the URL Vite prints. Production defaults to port 8080; `HOST` and `PORT` change its bind address. `npm run preview` is an alias for `npm start`, not a static Vite preview. Local npm accounts use `data/slop.sqlite` unless `SLOP_DB_PATH` is set.
+
+## Run with Docker
+
+Requires Docker with the Compose plugin. To build this checkout and expose a loopback-only port:
+
+```sh
+SLOP_PUBLIC_ORIGIN=http://localhost:8080 SLOP_RP_ID=localhost \
+  docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml up --build -d
+curl --fail http://localhost:8080/healthz
+```
+
+Open <http://localhost:8080>. Omit the two environment variables for guest-only play. One non-root Node 24 container serves the app and API; SQLite lives in the `slop-data` volume at `/data`. There are no external database, identity or email services. Production Compose publishes no host ports and uses your existing Traefik for HTTPS. See [Deployment](docs/deployment.md) for configuration, backups, restore, abuse limits and releases. Phones accessing a LAN address need trusted HTTPS for passkeys and offline/PWA features; localhost's exception applies only on the device itself.
+
+## Development
+
+```sh
+npm run check
 npx playwright install chromium
 npm run test:e2e
 ```
 
-These are commands to run, not a claim that tests have passed in your environment. `npm start` serves the production build on port 8080; `HOST` and `PORT` configure the bind address. `npm run preview` is an alias for the same production server, not Vite's static preview.
+The app uses React, TypeScript, TanStack Start, Tailwind and owned shadcn/ui primitives. `src/game/engine.ts` is platform-independent and shared with replay verification. Routes own the server-safe shell; browser storage, audio, installation and the game UI stay behind the client-only lazy boundary. Wrapping an eager browser-only import in `ClientOnly` does not make its module initialization server-safe. Shared UI primitives live in `src/components/ui`; the board and drag geometry keep their specialized CSS.
 
-## Run with Docker
+Browser automation uses Chromium, including its virtual WebAuthn authenticator. Check real passkey providers, audio, haptics and installation on physical devices separately. Service-worker updates prompt before activation; do not clear site data to refresh the app.
 
-Requires Docker with the Compose plugin.
-
-```sh
-docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml up --build -d
-curl --fail http://localhost:8080/healthz
-```
-
-Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.3.0` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
-
-Source builds now run a non-root Node.js 24 server on port 8080, serving both the Start application and built client assets. No nginx or second reverse proxy is bundled. There is no database or persistent server volume yet. `/healthz` checks the HTTP runtime; `/api/health` exercises a Start server route. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification. The published 1.3.0 image predates this migration; use the source-build override to test this branch.
-
-Prefer the pinned release for controlled upgrades. To follow new stable releases automatically on your next pull, set `SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:latest`. The `latest` channel is verified against the highest published stable version; pulling and recreating the container is still required. Settings shows the app version, and an installed PWA may need its pending update accepted.
-
-## Fidelity and verification
-
-The familiar 8×8 / three-piece / simultaneous-clear / no-rotation loop is retained. Our scoring is explicit rather than claimed identical to the original. [Gameplay research](docs/gameplay-fidelity.md) distinguishes publisher evidence from unpublished or version-dependent rules, including adaptive generation and automatic skin swaps. Skins are original artwork/CSS, not extracted assets.
-
-Unit tests cover generator witnesses, adversarial boards, scoring, audio lifecycle and backup validation. Browser tests cover production offline play, Chromium touch input, rolling digits, clear previews, installed display modes, daily seeds, phone scroll lock, themes, skins, saves, and dialogs. Physical-device testing remains separate; emulation and audio scheduling are not a claim of physical audio/haptic output.
-
-Dependabot checks npm, Docker and GitHub Actions weekly. The app uses the stable TypeScript 7/Vite 8/React 19 toolchain; Node types track the deployed Node 24 LTS runtime. [Backend foundation](docs/backend-foundation.md) explains the client/server boundary, UI conventions, offline caching and remaining account work.
-
-## Original work
-
-Slop Blast uses familiar block-placement and line-clearing ideas with its own presentation and original mint-block icon artwork. It does not include copied game branding or copyrighted game assets. Built in [T3 Code](https://t3.codes).
+Slop Blast uses original branding, mint-block icon artwork and block skins, without extracted game assets. Built in [T3 Code](https://t3.codes).

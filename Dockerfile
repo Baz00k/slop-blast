@@ -17,12 +17,14 @@ LABEL org.opencontainers.image.title="Slop Blast" \
       org.opencontainers.image.source="https://github.com/baz00k/slop-blast" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 SLOP_DB_PATH=/data/slop.sqlite
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
+RUN mkdir /data && chown node:node /data && chmod 700 /data
 COPY --from=build /app/dist ./dist
 COPY server/http.mjs server/index.mjs server/options.mjs ./server/
+COPY server/backup.mjs server/restore.mjs ./server/
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

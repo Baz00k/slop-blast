@@ -4,7 +4,7 @@ import handler from "../dist/server/server.js";
 import { contentSecurityPolicy } from "../server/http.mjs";
 import { workboxOptions } from "./workbox.mjs";
 
-// Build an anonymous, loading-only document, never a captured user's SSR page.
+// Build an anonymous, theme-aware document, never a captured user's SSR page.
 // App is compiler-isolated to the browser; this render must work without DOM or
 // localStorage globals. The server continues to render / dynamically online.
 const response = await handler.fetch(new Request("http://localhost/"));
@@ -12,7 +12,12 @@ if (response.status !== 200) {
   throw new Error(`Offline shell rendering failed: HTTP ${response.status}`);
 }
 let html = await response.text();
-if (!html.includes('id="root"') || !html.includes("Loading Slop Blast")) {
+if (
+  !html.includes('id="root"') ||
+  !html.includes('data-game-shell=""') ||
+  !html.includes('id="slop-theme"') ||
+  /class="[^"]*\bapp-shell\b|role="grid"/.test(html)
+) {
   throw new Error(
     "Expected anonymous Start document with client-only game shell",
   );

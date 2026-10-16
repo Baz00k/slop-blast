@@ -1,0 +1,95 @@
+import type { LeaderboardEntry } from "../social-types";
+
+/** A completed checkpoint proved by automation, never a local game-over claim. */
+export type RankedFinish = {
+  runId: string;
+  owner: string;
+  mode: "classic" | "daily";
+  seed: number;
+  score: number;
+};
+export type LeaderboardScope = "global" | "friends";
+export type FinishLeaderboard = {
+  entries: LeaderboardEntry[];
+  day: string | null;
+};
+export type RankFeedback = {
+  detail: string;
+  scope: LeaderboardScope;
+};
+export const savedScoreLabel = (finish: RankedFinish): string =>
+  `${finish.mode === "daily" ? "Daily" : "Classic"} score saved: ${finish.score.toLocaleString()}.`;
+
+function visibleEntries(
+  finish: RankedFinish,
+  board: FinishLeaderboard | null,
+): LeaderboardEntry[] {
+  if (
+    !board ||
+    !Array.isArray(board.entries) ||
+    (finish.mode === "daily" &&
+      (typeof board.day !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(board.day) ||
+        Number(board.day.replaceAll("-", "")) !== finish.seed))
+  )
+    return [];
+  // Use actual returned top-50 positions, never an array index or estimated rank.
+  return board.entries
+    .slice(0, 50)
+    .filter(
+      (entry) =>
+        entry?.user?.id &&
+        Number.isSafeInteger(entry.rank) &&
+        entry.rank >= 1 &&
+        entry.rank <= 50 &&
+        Number.isSafeInteger(entry.score) &&
+        entry.score >= 0,
+    );
+}
+
+/** Boards contain personal bests, not every run. An older/higher best must not
+ * be presented as the rank this just-finished score earned. */
+export function rankFeedback(
+  finish: RankedFinish,
+  global: FinishLeaderboard | null = null,
+  friends: FinishLeaderboard | null = null,
+): RankFeedback {
+  const globalEntries = visibleEntries(finish, global);
+  const friendEntries = visibleEntries(finish, friends);
+  const competingFriends = friendEntries.some(
+    (entry) => entry.user.id !== finish.owner,
+  );
+  const self = (entries: LeaderboardEntry[]) =>
+    entries.find(
+      (entry) => entry.user.id === finish.owner && entry.score >= finish.score,
+    );
+  const friendRank = competingFriends ? self(friendEntries) : undefined;
+  const overallRank = self(globalEntries);
+  const ranks: string[] = [];
+  const placement = (entry: LeaderboardEntry, scope: string) =>
+    `${entry.score > finish.score ? "Your best: " : ""}#${entry.rank} ${scope}`;
+  if (friendRank) ranks.push(placement(friendRank, "among friends"));
+  if (overallRank) ranks.push(placement(overallRank, "overall"));
+  return {
+    detail: ranks.length ? `${ranks.join(" · ")}.` : "",
+    scope: competingFriends ? "friends" : "global",
+  };
+}
+
+/** Two bounded GETs, deliberately independent of the sync mutation pipeline.
+ * A failed board is optional enrichment; the completion remains acknowledged. */
+export async function readRankFeedback(
+  finish: RankedFinish,
+  call: (path: string) => Promise<FinishLeaderboard>,
+): Promise<RankFeedback> {
+  const [global, friends] = await Promise.allSettled(
+    (["global", "friends"] as const).map((scope) =>
+      call(`leaderboard?mode=${finish.mode}&scope=${scope}`),
+    ),
+  );
+  return rankFeedback(
+    finish,
+    global.status === "fulfilled" ? global.value : null,
+    friends.status === "fulfilled" ? friends.value : null,
+  );
+}

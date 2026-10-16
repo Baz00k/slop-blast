@@ -155,7 +155,8 @@ export async function createAppHandler({ clientDirectory, startHandler }) {
       // response is never a legitimate API result here.
       if (
         apiPath(path) &&
-        (response.status === 404 || (response.ok && isHtml(response)))
+        isHtml(response) &&
+        (response.status === 404 || response.ok)
       ) {
         await response.body?.cancel();
         response = Response.json({ error: "Not found" }, { status: 404 });

@@ -344,6 +344,10 @@
     color: var(--muted);
     white-space: nowrap;
   }
+  .option-button {
+    background: var(--surface);
+    color: var(--text);
+  }
   .icon-button {
     width: 44px;
     height: 44px;
@@ -366,6 +370,21 @@
     gap: 28px;
     max-width: 950px;
     margin: 0 auto;
+  }
+  /* Keep the board mounted while a navigation screen owns the main pane. */
+  .play-layout[hidden] {
+    display: none !important;
+  }
+  .showing-screen .main-content {
+    height: var(--app-height, 100dvh);
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .showing-screen .page-header {
+    flex-shrink: 0;
+    width: 100%;
   }
   .game-card {
     position: relative;
@@ -840,18 +859,7 @@
     margin: 0 0 20px;
   }
   .daily-card > button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 7px;
-    width: 100%;
-    min-height: 44px;
     font-size: 12px;
-    font-weight: 600;
-    color: var(--button-text);
-    background: var(--button);
-    border-radius: 8px;
-    padding: 12px;
   }
   .daily-date {
     display: block;
@@ -997,7 +1005,8 @@
       max(16px, env(safe-area-inset-right))
       max(16px, env(safe-area-inset-bottom))
       max(16px, env(safe-area-inset-left));
-    animation: fade-in 0.15s ease-out;
+    /* Keep the dialog opaque from its first frame. Fading this ancestor also
+       fades its content and briefly exposes the board through account forms. */
     overflow: hidden;
     overscroll-behavior: none;
   }
@@ -1281,6 +1290,39 @@
   .pwa-notice {
     bottom: 88px;
     z-index: 70;
+  }
+  .ranked-finish {
+    position: fixed;
+    bottom: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 75;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px;
+    width: min(440px, calc(100vw - 24px));
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 6px 30px #0003;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .ranked-finish > svg {
+    color: var(--gold);
+    margin-top: 3px;
+  }
+  .ranked-finish p {
+    color: var(--muted);
+    margin: 4px 0;
+    overflow-wrap: anywhere;
+  }
+  .ranked-finish strong {
+    display: block;
+    font-size: 13px;
   }
   .storage-warning {
     bottom: auto;
@@ -1953,6 +1995,54 @@
     .placement-points {
       animation: none !important;
       transform: translateX(-50%);
+    }
+  }
+  @media (max-width: 700px), (max-width: 1000px) and (max-height: 600px) {
+    .showing-screen .main-content {
+      height: auto;
+    }
+    .mobile-nav button {
+      min-width: 0;
+      flex: 1;
+      padding-inline: 2px;
+      font-size: 10px;
+    }
+    .mobile-nav .nav-item {
+      width: auto;
+      margin: 0;
+    }
+    .mobile-nav .nav-dot {
+      display: none;
+    }
+    .social-screen {
+      margin-top: 8px;
+    }
+  }
+  @media (max-width: 1000px) and (max-height: 600px) and (orientation: landscape) {
+    .showing-screen .main-content {
+      flex-direction: row;
+    }
+    .page-header:has(.social-profile-button) {
+      width: 88px;
+      height: 88px;
+    }
+    .page-header:has(.social-profile-button) .header-actions {
+      width: 88px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .main-content:has(.social-profile-button) .mobile-nav {
+      margin-top: 88px;
+      height: calc(100% - 88px);
+      gap: 0;
+    }
+    .mobile-nav button {
+      flex: 0 1 44px;
+      min-height: 36px;
+    }
+    .social-screen {
+      height: 100%;
+      margin-top: 0;
     }
   }
 }
