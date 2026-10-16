@@ -2,7 +2,9 @@
 
 # Slop Blast
 
-Make a little room. A free, ad-free block puzzle for your browser and home screen, built with React, TypeScript, TanStack Start, Tailwind CSS and shadcn/ui. Play offline after the first successful load. Accounts, cloud saves and leaderboards are not implemented yet: your progress and preferences are saved locally on your device.
+Make a little room. A free, ad-free block puzzle for your browser and home screen, built with React, TypeScript, TanStack Start, Tailwind CSS and shadcn/ui. Play offline after the first successful load. Guest progress stays on your device. Optional passkey accounts add usernames, cloud continuation, friends and replay-verified leaderboards when enabled by the operator.
+
+These account features are source-only until the next deliberate release. The published 1.3.0 image remains unchanged.
 
 ## Play
 
@@ -10,7 +12,7 @@ Place pieces on the board to complete rows and columns. Each placed block earns 
 
 **Under Rules 3, every fresh Classic tray has a solution.** The dealer proposes varied, size-weighted triples and accepts only a verified placement sequence, with a bounded constructive fallback. This reduces the old small-piece bias without dropping the fairness guarantee. It never uses score, session length, spending, or performance targets. Your choices can still block the remaining pieces. This is our contract, not a claim to reproduce the original's unpublished algorithm.
 
-**Daily challenge** is endless Classic play with a forced UTC-date seed. Everyone starts with the same three pieces; identical boards and moves produce identical future trays. There is no move limit or simple finite puzzle. Replay the same day or share its seed with a friend. Shared scores remain self-reported, not server-verified.
+**Daily challenge** is endless Classic play with a forced UTC-date seed. Everyone starts with the same three pieces; identical boards and moves produce identical future trays. There is no gameplay move limit or simple finite puzzle. Replay the same day or share its seed with a friend. Ordinary shared scores remain self-reported; ranked Daily runs require a server-issued binding and verified replay.
 
 Eleven original **block skins** change the blocks themselves, independently of the three overall themes: Gems, Jellies, Candy, Pixels, Cheese, Fuzzy, Glass, Slime, Single color, Rainbow, and Leather. A clean sweep cycles skins automatically; disable this in Settings or choose a fixed skin at any time without altering the run.
 
@@ -36,11 +38,21 @@ Open the deployed app over **HTTPS** first and let it finish loading.
 
 The installed app opens in its own window. Once cached, the game works without a connection; loading a shared link on a new device still requires a first online visit. Install availability varies by browser. If the install option is missing, you can still play in the browser.
 
-Saves belong to the browser profile and this exact site origin. **Server/container restarts do not erase them.** They do not sync between devices. Clearing site data, using a private session, changing the domain, or the browser reclaiming storage can remove progress. Settings provides **Export saves / Import saves** for portable backups. Import validates data and asks before replacing matching saves. A share link shares a challenge, not your local save. The app has no analytics; your hosting provider or reverse proxy may still keep ordinary access logs.
+Local saves belong to the browser profile and this exact site origin. **Server/container restarts do not erase them.** Clearing site data, using a private session, changing the domain, or the browser reclaiming storage can remove progress. Settings provides **Export saves / Import saves** for portable backups. Import validates data and asks before replacing matching saves. A share link shares a challenge, not your local save. The app has no analytics; your hosting provider or reverse proxy may still keep ordinary access logs.
+
+## Accounts, cloud saves and friends
+
+Accounts are optional and use **passkeys**, not email or passwords. Choose a public username, add a second passkey for safety and sign in on another device using your browser's passkey picker. There is no email reset: losing all passkeys and provider recovery paths means losing account access.
+
+Cloud continuation is separately opt-in and syncs the active game, not every historical record or preference. Conflicts preserve both versions for an explicit choice. Signing in does not silently upload guest data. Mutual friend requests use exact usernames; blocking and removal are available without chat or contact discovery.
+
+Start a ranked Classic or Daily run to enter global or friend leaderboards. The server computes its score by replaying legal placements from a server-issued seed. Legacy saves, guest games and shared challenge scores remain unranked. Replay verification is not bot detection. The initial ranking proof is capped at 2,000 moves; longer games remain playable and saveable.
+
+See [Accounts and social play](docs/accounts-and-social.md) for setup, privacy, recovery limits, conflict behavior and backup requirements.
 
 ## Run locally
 
-Requires Node.js 22.12+ (Node 24 recommended) and npm.
+Requires Node.js 24 and npm (`.nvmrc` selects 24).
 
 ```sh
 npm ci
@@ -75,7 +87,7 @@ curl --fail http://localhost:8080/healthz
 
 Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.3.0` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
 
-Source builds now run a non-root Node.js 24 server on port 8080, serving both the Start application and built client assets. No nginx or second reverse proxy is bundled. There is no database or persistent server volume yet. `/healthz` checks the HTTP runtime; `/api/health` exercises a Start server route. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification. The published 1.3.0 image predates this migration; use the source-build override to test this branch.
+Source builds run a non-root Node.js 24 server on port 8080, serving both the Start application and built client assets. No nginx or second reverse proxy is bundled. SQLite persists account data in the `slop-data` volume at `/data`; back it up separately. Configure `SLOP_PUBLIC_ORIGIN` to the exact stable HTTPS origin to enable accounts, or leave it empty for guest-only play. `/healthz` checks the HTTP runtime; `/api/health` exercises a Start server route. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification. The published 1.3.0 image predates the backend; use the source-build override to test this branch.
 
 Prefer the pinned release for controlled upgrades. To follow new stable releases automatically on your next pull, set `SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:latest`. The `latest` channel is verified against the highest published stable version; pulling and recreating the container is still required. Settings shows the app version, and an installed PWA may need its pending update accepted.
 
@@ -83,7 +95,7 @@ Prefer the pinned release for controlled upgrades. To follow new stable releases
 
 The familiar 8×8 / three-piece / simultaneous-clear / no-rotation loop is retained. Our scoring is explicit rather than claimed identical to the original. [Gameplay research](docs/gameplay-fidelity.md) distinguishes publisher evidence from unpublished or version-dependent rules, including adaptive generation and automatic skin swaps. Skins are original artwork/CSS, not extracted assets.
 
-Unit tests cover generator witnesses, adversarial boards, scoring, audio lifecycle and backup validation. Browser tests cover production offline play, Chromium touch input, rolling digits, clear previews, installed display modes, daily seeds, phone scroll lock, themes, skins, saves, and dialogs. Physical-device testing remains separate; emulation and audio scheduling are not a claim of physical audio/haptic output.
+Unit tests cover generator witnesses, adversarial boards, scoring, replay rejection, audio lifecycle, backup/restore and account validation. Browser tests cover production offline play, Chromium touch input, rolling digits, clear previews, installed display modes, daily seeds, phone scroll lock, themes, skins, saves, dialogs and real WebAuthn assertions using a virtual authenticator. Physical-device testing remains separate; emulation is not a claim of physical audio/haptic output or passkey-provider interoperability.
 
 Dependabot checks npm, Docker and GitHub Actions weekly. The app uses the stable TypeScript 7/Vite 8/React 19 toolchain; Node types track the deployed Node 24 LTS runtime. [Backend foundation](docs/backend-foundation.md) explains the client/server boundary, UI conventions, offline caching and remaining account work.
 

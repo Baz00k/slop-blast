@@ -1,12 +1,12 @@
 # Deploying Slop Blast
 
-Slop Blast now uses TanStack Start with a non-root **Node.js 24 HTTP server**. One container serves built client assets, server-rendered document shells and same-origin Start server routes. Use your existing Traefik for HTTPS and public routing; no nginx, second reverse proxy or TLS service is bundled. The game still runs locally in the browser. There is no database, account system or server-side save directory yet.
+Slop Blast uses TanStack Start with a non-root **Node.js 24 HTTP server**. One container serves built client assets, anonymous server-rendered document shells and same-origin Start server routes. Optional passkey accounts, cloud continuation, friends and rankings use SQLite in a local volume; no separate database service is required. Use your existing Traefik for HTTPS and public routing; no nginx, second reverse proxy or TLS service is bundled. Guest gameplay still runs locally in the browser.
 
 This migration is source-only until a new release is explicitly published. The default published `v1.3.0` image still uses the previous static runtime. Use the source-build override below to test the new server; do not assume pulling `latest` installs untagged source changes.
 
 ## Production: existing Traefik
 
-The default image is `ghcr.io/baz00k/slop-blast:v1.3.0`. The `v` prefix is intentional and matches the Git release tag. Production `compose.yaml` has no build and publishes **no host ports**. Source-built migration containers run as the Node image's non-root `node` user (UID/GID 1000), with a read-only root filesystem, temporary `/tmp`, all capabilities dropped, and privilege escalation disabled. No application data volume is required.
+The default image is `ghcr.io/baz00k/slop-blast:v1.3.0`. The `v` prefix is intentional and matches the Git release tag. Production `compose.yaml` has no build and publishes **no host ports**. Source-built containers run as the Node image's non-root `node` user (UID/GID 1000), with a read-only root filesystem, temporary `/tmp`, all capabilities dropped, and privilege escalation disabled. The `slop-data` named volume mounts `/data`, including SQLite WAL files. Do not delete the volume during updates. See [account operations](accounts-and-social.md) before enabling registrations: configure the exact public origin/RP ID and establish off-host backups.
 
 Your Traefik must already have its Docker provider, HTTPS entrypoint, certificates, and HTTP-to-HTTPS redirect configured. Set the external network to the actual Docker network shared with Traefik; Compose does not create it. The domain is a hostname, without a scheme or path.
 
@@ -48,7 +48,7 @@ Set `SLOP_BLAST_PORT` to choose another loopback port. For local access to the p
 
 ## Saves, restarts, updates, and rollback
 
-Saves and preferences live in **that browser's storage for that origin**, not in the container. Restarting or replacing the container does not touch them. Same-origin updates normally retain storage, but **alpha 1.2 intentionally starts a new Rules 3 namespace**, without migrating prior games/scores/settings. Prior entries are left untouched but not loaded; current backup imports accept only the new format. There is no legacy compatibility layer. Browser cleanup, private browsing, eviction, device loss, or clearing site data can still lose progress. There is no account recovery or cross-device synchronization. Shared scores are self-reported.
+Local saves and preferences live in **that browser's storage for that origin**, not in the container. Restarting or replacing the container does not touch them. Opted-in active games also have a private cloud copy in SQLite; replacing the container retains it only if the same data volume is attached. Same-origin updates normally retain browser storage, but **alpha 1.2 intentionally starts a new Rules 3 namespace**, without migrating prior games/scores/settings. Prior entries are left untouched but not loaded; current backup imports accept only the new format. Browser cleanup, private browsing, eviction, device loss, or clearing site data can still lose unsynced progress. Passkey account recovery has no email fallback. Ordinary shared scores remain self-reported; only server-issued and replay-verified runs qualify for rankings.
 
 Version 1.3 keeps the Rules 3 namespace and preserves 1.2 Classic runs, records, and preferences. Its endless Daily mode rejects obsolete finite-puzzle saves and starts from the selected UTC-date seed instead. Backups containing those removed finite Daily positions are rejected; export a new backup after updating.
 
@@ -66,6 +66,8 @@ docker compose -f compose.yaml -f compose.traefik.yaml up -d --no-build
 ```
 
 Record the previous image digest before updating. To roll back, set `SLOP_BLAST_IMAGE` to that known-good version/digest and run the same two commands. Keep the same public origin. **Do not clear site data, rewrite saves, or remove browser storage as a deployment step.** Rolling back an application image neither rolls back browser saves nor guarantees that an older app understands a newer save format. Check release compatibility notes and keep a browser export before risky rollbacks. Existing tabs can still run a cached app version until the prompted service-worker update is accepted or the browser activates a new worker. Check both an already-installed session and a fresh profile.
+
+For account-enabled builds, also record the SQLite schema version and take an online database snapshot **before** updating. Schema 2 adds materialized rankings and compacts save receipts; a schema-1-only image cannot open the migrated database. Database rollback requires a pre-upgrade snapshot restored into a new volume with its matching image, losing changes since that snapshot. Never delete `slop-data` or run `docker compose down -v` as an update or rollback step. See [backup and restore](accounts-and-social.md#backups-and-restore).
 
 To follow the stable channel, set `SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:latest`, then run `pull` and `up -d --no-build` as above. Existing containers do not update merely because the registry tag moved. Check the app version in Settings after accepting any pending PWA update; do not clear browser data to refresh the app.
 
@@ -96,7 +98,7 @@ docker build --build-arg VERSION=1.3.0 --build-arg REVISION="$(git rev-parse HEA
 bash scripts/smoke-container.sh slop-blast:ci
 ```
 
-The smoke test creates a temporary, hardened container with a randomly assigned loopback port. It checks both health endpoints, cache/security headers, unknown-route and missing-asset 404s, restarts the container, then compares the hashed JavaScript bytes and checks the document shell. SSR bootstrap data may differ per response. It does **not** claim to test browser-save persistence or ARM hardware execution. Test a real browser save, reload, restart, and same-origin upgrade on the deployed HTTPS site; also test installation/offline use on physical iOS and Android devices.
+The smoke test creates a temporary, hardened container and volume with a randomly assigned loopback port. It checks health, cache/security headers, unknown-route and missing-asset 404s, restarts and replaces the container, compares hashed JavaScript bytes, verifies that an anonymous account session survived on the volume and takes an online database backup. SSR bootstrap data may differ per response. It does **not** claim to test browser-save persistence, physical passkeys or ARM hardware execution. Test a real browser save, reload, restart, and same-origin upgrade on the deployed HTTPS site; also test passkeys, installation and offline use on physical iOS and Android devices.
 
 - HTML, manifests, service-worker scripts, registration scripts, and Workbox runtime scripts receive `Cache-Control: no-store`.
 - Content-hashed `/assets/` files receive a one-year immutable cache policy; other static files revalidate.

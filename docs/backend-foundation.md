@@ -1,5 +1,7 @@
 # Backend foundation
 
+This document records the completed framework migration. The subsequent authorized account phase is described in [Accounts and social play](accounts-and-social.md); statements below about features not yet implemented describe the migration boundary, not the current account branch.
+
 ## Scope
 
 Adopt TanStack Start, Tailwind CSS 4 and selected shadcn/ui primitives while retaining the existing game. This is the foundation for future accounts, saves and leaderboards, not their implementation. No sign-in UI, database, cloud synchronization or score-submission endpoint is added.

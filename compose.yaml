@@ -2,6 +2,12 @@ services:
   slop-blast:
     image: ${SLOP_BLAST_IMAGE:-ghcr.io/baz00k/slop-blast:v1.3.0}
     restart: unless-stopped
+    environment:
+      SLOP_PUBLIC_ORIGIN: ${SLOP_PUBLIC_ORIGIN:-}
+      SLOP_RP_ID: ${SLOP_RP_ID:-}
+      SLOP_DB_PATH: /data/slop.sqlite
+    volumes:
+      - slop-data:/data
     read_only: true
     tmpfs:
       - /tmp:size=32m,mode=1777
@@ -9,3 +15,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  slop-data:

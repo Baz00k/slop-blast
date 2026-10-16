@@ -1,6 +1,6 @@
 # ADR: optional passkey profiles (phase 2)
 
-Status: proposed account design; research checked 2026-10-16. Authentication, persistence and verified scores are not implemented. The approved [backend foundation](backend-foundation.md) migrates the app to TanStack Start first; it does not authorize the account features in this proposal.
+Status: design history, superseded by the authorized account implementation and [current account guide](accounts-and-social.md). Research checked 2026-10-16. The user authorized optional login, leaderboard, cross-device saves and friends after the backend migration. Differences from this proposal are documented in the current guide; in particular, initial cloud continuation covers the active game rather than the full portable backup.
 
 ## Decision and boundaries
 
