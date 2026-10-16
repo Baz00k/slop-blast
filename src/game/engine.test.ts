@@ -46,7 +46,7 @@ describe("catalogue and initialization", () => {
       lines: 0,
       round: 1,
       over: false,
-      rulesVersion: 2,
+      rulesVersion: 3,
     });
     expect(validateGameState(state)).toBe(true);
   });
@@ -303,33 +303,9 @@ describe("scoring, clearing, and immutable transitions", () => {
 });
 
 describe("deterministic dealing and game over", () => {
-  it.each([undefined, 1] as const)(
-    "retains the original Mulberry32 refill for legacy version %s",
-    (rulesVersion) => {
-      const state = {
-        ...fixture(),
-        rulesVersion,
-        rng: 0,
-        tray: [mono(), null, null],
-      };
-      const result = placePiece(state, 0, 0, 0)!.state;
-      expect(result.rulesVersion).toBe(rulesVersion);
-      expect(result.rng).toBe(2399460286);
-      expect(result.tray).toEqual(
-        [8, 7, 15].map((index, slot) => ({
-          id: `2-${slot}`,
-          shape: SHAPES[index],
-          color: [1, 2, 4][slot],
-        })),
-      );
-    },
-  );
-
-  it("legacy dealing stays board-independent and only refills after every slot is consumed", () => {
+  it("only refills after every slot is consumed and ignores score history", () => {
     const first = fixture();
     const second = fixture();
-    delete first.rulesVersion;
-    second.rulesVersion = 1;
     Object.assign(second, {
       score: 900,
       combo: 5,
@@ -337,12 +313,11 @@ describe("deterministic dealing and game over", () => {
       moves: 20,
       lines: 40,
     });
-    second.board[7]![7] = 1;
     let a = first;
     let b = second;
     for (const index of [2, 0, 1]) {
       a = placePiece(a, index, 0, index)!.state;
-      b = placePiece(b, index, 4, index)!.state;
+      b = placePiece(b, index, 0, index)!.state;
       expect(a.tray).toEqual(b.tray);
       expect(a.rng).toBe(b.rng);
       expect(a.round).toBe(index === 1 ? 2 : 1);
@@ -405,7 +380,7 @@ function refill(board: Board, seed: number): GameState {
   const row = board.findIndex((cells) => cells.some(Boolean));
   const col = board[row]!.findIndex(Boolean);
   state.board[row]![col] = 0;
-  state.tray = [{ ...mono(), color: board[row]![col]! }, null, null];
+  state.tray = [{ ...mono(), color: board[row]![col]! || 1 }, null, null];
   state.rng = seed >>> 0;
   return placePiece(state, 0, row, col)!.state;
 }
@@ -430,7 +405,24 @@ function verifyWitness(state: GameState): void {
   expect(state).toEqual(before);
 }
 
-describe("fair v2 dealing and exact tray proofs", () => {
+describe("fair v3 dealing and exact tray proofs", () => {
+  it("samples the weighted full catalogue without the legal-placement small-piece bias", () => {
+    const counts = new Map<string, number>();
+    let totalCells = 0;
+    for (let seed = 0; seed < 1200; seed++) {
+      for (const piece of newGame(seed).tray) {
+        const key = JSON.stringify(piece!.shape);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        totalCells += piece!.shape.flat().filter(Boolean).length;
+      }
+    }
+    expect(counts.size).toBe(SHAPES.length);
+    expect(totalCells / 3600).toBeGreaterThan(4);
+    expect(
+      counts.get(JSON.stringify(Array.from({ length: 3 }, () => [1, 1, 1])))!,
+    ).toBeGreaterThan(100);
+    expect(counts.get("[[1]]")!).toBeLessThan(60);
+  });
   it("finds a non-slot-order witness requiring simultaneous intersecting clears", () => {
     const board = Array.from({ length: 8 }, (_, r) =>
       Array.from({ length: 8 }, (_, c) => (r === c ? 0 : 1)),
@@ -571,15 +563,39 @@ describe("fair v2 dealing and exact tray proofs", () => {
     // Generous CI regression ceiling, not a device-specific latency promise.
     expect(elapsed).toBeLessThan(5000);
   });
+
+  it("reports common-board refill p95 with a conservative 6x CPU cost estimate", () => {
+    const durations: number[] = [];
+    for (let sample = 0; sample < 1000; sample++) {
+      const board = Array.from({ length: 8 }, (_, r) =>
+        Array.from({ length: 8 }, (_, c) =>
+          r === c
+            ? 0
+            : +((r * 17 + c * 31 + sample * 13) % 100 < (sample % 5) * 18),
+        ),
+      );
+      board[0]![1] = 1;
+      const started = performance.now();
+      refill(board, sample);
+      if (sample >= 100) durations.push(performance.now() - started);
+    }
+    durations.sort((a, b) => a - b);
+    const p95 = durations[Math.floor(durations.length * 0.95)]!;
+    console.info(
+      `V3 refill p95 ${p95.toFixed(3)}ms; 6x cost estimate ${(p95 * 6).toFixed(3)}ms (not browser CPU throttling)`,
+    );
+    // Broad CI ceiling; report the 16ms device target rather than making flaky promises.
+    expect(p95).toBeLessThan(16);
+  });
 });
 
 describe("persisted state validation", () => {
   it.each([undefined, 1, 2])(
-    "preserves supported rules version %s without migrating",
+    "rejects obsolete rules version %s without migrating",
     (rulesVersion) => {
       const state = clone({ ...newGame(123), rulesVersion });
       const before = clone(state);
-      expect(validateGameState(state)).toBe(true);
+      expect(validateGameState(state)).toBe(false);
       expect(state).toEqual(before);
     },
   );
@@ -616,7 +632,7 @@ describe("persisted state validation", () => {
     ["rng", 4294967296],
     ["over", "false"],
     ["rulesVersion", 0],
-    ["rulesVersion", 3],
+    ["rulesVersion", 4],
     ["rulesVersion", null],
     ["rulesVersion", "2"],
   ])("rejects invalid %s = %s", (key, value) => {

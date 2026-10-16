@@ -2,8 +2,9 @@ export type Cell = number;
 export type Board = Cell[][];
 export type Piece = { id: string; shape: number[][]; color: number };
 export type GameState = {
-  /** Missing means legacy v1; never silently upgrade a saved game. */
-  rulesVersion?: 1 | 2;
+  rulesVersion: 3;
+  /** Finite puzzle objective, measured from the puzzle's zeroed counters. */
+  goal?: { lines: number; moves: number };
   board: Board;
   tray: (Piece | null)[];
   score: number;
@@ -100,26 +101,6 @@ function random(rng: number): { rng: number; value: number } {
   return { rng: next, value: ((value ^ (value >>> 14)) >>> 0) / 4294967296 };
 }
 
-function legacyDeal(
-  rng: number,
-  round: number,
-): { rng: number; tray: Piece[] } {
-  const tray: Piece[] = [];
-  for (let slot = 0; slot < 3; slot++) {
-    const shapeDraw = random(rng);
-    const colorDraw = random(shapeDraw.rng);
-    rng = colorDraw.rng;
-    tray.push({
-      id: `${round}-${slot}`,
-      shape: SHAPES[Math.floor(shapeDraw.value * SHAPES.length)]!.map((row) => [
-        ...row,
-      ]),
-      color: 1 + Math.floor(colorDraw.value * 7),
-    });
-  }
-  return { rng, tray };
-}
-
 // Two uint32 words avoid BigInt allocations in the bounded three-piece search.
 type Bits = { low: number; high: number };
 type MaskPlacement = Bits & { row: number; col: number };
@@ -190,13 +171,19 @@ function placeAndClear(board: Bits, placement: Bits): Bits {
   return { low: low & ~clearLow, high: high & ~clearHigh };
 }
 
-/** Exact proof search for at most three fixed-orientation pieces; null slots are used.
- * At most 3*64 + 6*64^2 + 6*64^3 checks, independent of wall-clock timing. Not used
- * by dealing: the constructive dealer has a much smaller fixed work bound.
- */
+/** Exact proof search for at most three fixed-orientation pieces; null slots are used. */
 export function solveTray(
   board: Board,
   tray: (Piece | null)[],
+): TrayPlacement[] | null {
+  return searchTray(boardBits(board), tray, Infinity);
+}
+
+/** A budget may reject a candidate, but can never accept an incomplete proof. */
+function searchTray(
+  initial: Bits,
+  tray: (Piece | null)[],
+  budget: number,
 ): TrayPlacement[] | null {
   if (tray.length > 3) return null;
   const placements = tray.map((piece) =>
@@ -215,6 +202,7 @@ export function solveTray(
       tried.add(keys[index]!);
       const rest = remaining & ~(1 << index);
       for (const placement of placements[index]!) {
+        if (--budget < 0) return null;
         if (!fits(board, placement)) continue;
         const tail = rest ? search(placeAndClear(board, placement), rest) : [];
         if (tail)
@@ -223,15 +211,40 @@ export function solveTray(
     }
     return null;
   }
-  return search(boardBits(board), remaining);
+  return search(initial, remaining);
 }
 
-/** V2 depends only on occupancy, PRNG cursor and round, never score/history.
- * Choose uniformly among currently legal shapes, then their legal placements.
- * Three simulated placements form a witness, even when later pieces need clears.
+// Catalogue weights are per fixed orientation, not per available placement.
+// Large blocks remain in the proposal distribution even on crowded boards.
+const SHAPE_WEIGHTS = SHAPES.map((shape) => {
+  const cells = shape.flat().filter(Boolean).length;
+  return cells === 1
+    ? 0.25
+    : cells === 2
+      ? 0.5
+      : cells === 3
+        ? 0.8
+        : cells >= 6
+          ? 2
+          : 1;
+});
+function weightedIndex(indices: number[], value: number): number {
+  let remaining =
+    value * indices.reduce((sum, index) => sum + SHAPE_WEIGHTS[index]!, 0);
+  for (const index of indices) {
+    remaining -= SHAPE_WEIGHTS[index]!;
+    if (remaining < 0) return index;
+  }
+  return indices[indices.length - 1]!;
+}
+const SHAPE_INDICES = SHAPES.map((_, index) => index);
+
+/** V3 proposes entire weighted triples, accepting only complete solver witnesses.
+ * Six deterministic, work-bounded attempts precede a constructive fallback.
+ * No score/history targeting, wall-clock cutoff, or whole-game survival claim.
+ * In the fallback three simulated placements form a witness, even through clears.
  * A stable board has an empty cell; any legal placement leaves a stable nonfull
  * board after clearing, so the mono guarantees the next step always exists.
- * Work is bounded by three catalogue scans (each <= SHAPES.length * 64).
  * The same seed AND moves replay identically, not a board-independent sequence.
  */
 function fairDeal(
@@ -241,7 +254,22 @@ function fairDeal(
 ): { rng: number; tray: Piece[] } {
   let working = boardBits(board);
   const shapes: number[][][] = [];
-  for (let slot = 0; slot < 3; slot++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const proposal = Array.from({ length: 3 }, (_, slot) => {
+      const draw = random(rng);
+      rng = draw.rng;
+      return {
+        id: `${round}-${slot}`,
+        color: 1,
+        shape: SHAPES[weightedIndex(SHAPE_INDICES, draw.value)]!,
+      };
+    });
+    if (searchTray(working, proposal, 1500)) {
+      shapes.push(...proposal.map((piece) => piece.shape));
+      break;
+    }
+  }
+  for (let slot = shapes.length; slot < 3; slot++) {
     const candidates = CATALOGUE_PLACEMENTS.map((placements, index) => ({
       index,
       placements: placements.filter((placement) => fits(working, placement)),
@@ -251,8 +279,13 @@ function fairDeal(
     const shapeDraw = random(rng);
     const placementDraw = random(shapeDraw.rng);
     rng = placementDraw.rng;
-    const candidate =
-      candidates[Math.floor(shapeDraw.value * candidates.length)]!;
+    const index = weightedIndex(
+      candidates.map((candidate) => candidate.index),
+      shapeDraw.value,
+    );
+    const candidate = candidates.find(
+      (candidate) => candidate.index === index,
+    )!;
     const placement =
       candidate.placements[
         Math.floor(placementDraw.value * candidate.placements.length)
@@ -286,7 +319,7 @@ export function newGame(seed: number): GameState {
   );
   const first = fairDeal(board, normalizedSeed, 1);
   return {
-    rulesVersion: 2,
+    rulesVersion: 3,
     board,
     tray: first.tray,
     score: 0,
@@ -341,6 +374,15 @@ export function hasMoves(board: Board, tray: (Piece | null)[]): boolean {
           canPlace(board, piece, row, col),
         ).some(Boolean),
       ),
+  );
+}
+
+function goalReachedOrExhausted(
+  state: Pick<GameState, "goal" | "lines" | "moves">,
+): boolean {
+  return (
+    !!state.goal &&
+    (state.lines >= state.goal.lines || state.moves >= state.goal.moves)
   );
 }
 
@@ -430,12 +472,9 @@ export function placePiece(
   );
   let rng = state.rng;
   let round = state.round;
-  if (tray.every((item) => item === null)) {
+  if (!state.goal && tray.every((item) => item === null)) {
     round++;
-    const next =
-      state.rulesVersion === 2
-        ? fairDeal(board, rng, round)
-        : legacyDeal(rng, round);
+    const next = fairDeal(board, rng, round);
     tray = next.tray;
     rng = next.rng;
   }
@@ -451,7 +490,12 @@ export function placePiece(
     movesSinceClear,
     moves: state.moves + 1,
     lines: state.lines + lineCount,
-    over: !hasMoves(board, tray),
+    over:
+      goalReachedOrExhausted({
+        goal: state.goal,
+        lines: state.lines + lineCount,
+        moves: state.moves + 1,
+      }) || !hasMoves(board, tray),
   };
   return { state: nextState, cleared, lineCount, points, allClear };
 }
@@ -493,12 +537,13 @@ function validShape(value: unknown): value is number[][] {
 export function validateGameState(value: unknown): value is GameState {
   if (!value || typeof value !== "object") return false;
   const state = value as Record<string, unknown>;
-  if (
-    state.rulesVersion !== undefined &&
-    state.rulesVersion !== 1 &&
-    state.rulesVersion !== 2
-  )
-    return false;
+  if (state.rulesVersion !== 3) return false;
+  if (state.goal !== undefined) {
+    if (!state.goal || typeof state.goal !== "object") return false;
+    const goal = state.goal as Record<string, unknown>;
+    if (!integer(goal.lines, 1, 16) || !integer(goal.moves, 1, 3)) return false;
+    if (!integer(state.moves, 0, goal.moves)) return false;
+  }
   if (
     !Array.isArray(state.board) ||
     state.board.length !== BOARD_SIZE ||
@@ -511,6 +556,12 @@ export function validateGameState(value: unknown): value is GameState {
   )
     return false;
   if (!Array.isArray(state.tray) || state.tray.length !== 3) return false;
+  if (
+    state.goal &&
+    (state.round !== 1 ||
+      state.tray.filter((piece) => piece === null).length !== state.moves)
+  )
+    return false;
   const ids = new Set<string>();
   if (
     !Array.from(state.tray).every((piece: unknown) => {
@@ -529,7 +580,7 @@ export function validateGameState(value: unknown): value is GameState {
       ids.add(p.id);
       return true;
     }) ||
-    state.tray.every((piece) => piece === null)
+    (!state.goal && state.tray.every((piece) => piece === null))
   )
     return false;
   if (
@@ -549,6 +600,7 @@ export function validateGameState(value: unknown): value is GameState {
     return false;
   return (
     state.over ===
-    !hasMoves(state.board as Board, state.tray as (Piece | null)[])
+    (goalReachedOrExhausted(value as GameState) ||
+      !hasMoves(state.board as Board, state.tray as (Piece | null)[]))
   );
 }

@@ -51,8 +51,16 @@ import {
   save,
   type Theme,
 } from "./storage";
-import { playSound } from "./audio";
+import {
+  playSound,
+  unlockAudio,
+  isHapticsSupported,
+  vibratePlacement,
+} from "./audio";
 import Modal from "./Modal";
+import Score from "./Score";
+import { dragPosition, visitHeadline } from "./interaction";
+import { createDailyPuzzle } from "./game/puzzle";
 import { nextSkin, skins, validAppearance, type Appearance } from "./skins";
 import { version } from "../package.json";
 import { exportBackup, parseBackup, restoreBackup } from "./backup";
@@ -84,6 +92,7 @@ type InstallEvent = Event & {
   userChoice: Promise<{ outcome: string }>;
 };
 const format = (n: number) => n.toLocaleString();
+const headline = visitHeadline();
 const themes: { id: Theme; name: string; caption: string }[] = [
   { id: "classic", name: "Arcade", caption: "The original glow" },
   { id: "bloom", name: "Bloom", caption: "A softer kind of focus" },
@@ -145,7 +154,9 @@ export default function App() {
   const [game, setGame] = useState<GameState>(
     () =>
       loadGame(keyFor(initialMode, initialSeed)) ??
-      newGame(initialSeed ?? randomSeed()),
+      (initialMode === "daily"
+        ? createDailyPuzzle(initialSeed ?? dailySeed()).game
+        : newGame(initialSeed ?? randomSeed())),
   );
   const [settings, setSettings] = useState(loadSettings);
   const [appearance, setAppearance] = useState(() =>
@@ -167,6 +178,11 @@ export default function App() {
     combo: number;
     allClear: boolean;
     id: number;
+    fragments: { row: number; col: number; color: number }[];
+  } | null>(null);
+  const [placement, setPlacement] = useState<{
+    points: number;
+    id: number;
   } | null>(null);
   const [toast, setToast] = useState("");
   const [storageWarning, setStorageWarning] = useState(false);
@@ -179,6 +195,8 @@ export default function App() {
   const replayRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<Drag | null>(null);
   const gameRef = useRef(game);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   gameRef.current = game;
   const {
     needRefresh: [needRefresh, setNeedRefresh],
@@ -186,6 +204,7 @@ export default function App() {
     updateServiceWorker,
   } = useRegisterSW();
   const closePanel = useCallback(() => setPanel(null), []);
+  const puzzleWon = !!game.goal && game.lines >= game.goal.lines;
   const activePiece = selected === null ? null : game.tray[selected];
   const validHover = !!(
     activePiece &&
@@ -226,6 +245,26 @@ export default function App() {
     return () => clearTimeout(id);
   }, [effect]);
   useEffect(() => {
+    if (!placement) return;
+    const id = setTimeout(() => setPlacement(null), 650);
+    return () => clearTimeout(id);
+  }, [placement]);
+  useEffect(() => {
+    const unlock = () => {
+      if (settingsRef.current.sound) void unlockAudio();
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("touchend", unlock, { passive: true });
+    window.addEventListener("click", unlock, { passive: true });
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("touchend", unlock);
+      window.removeEventListener("click", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+  useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
       setInstallEvent(e as InstallEvent);
@@ -247,12 +286,17 @@ export default function App() {
     if (nextMode === "challenge") url.searchParams.set("seed", String(seed));
     else url.searchParams.delete("seed");
     history.replaceState(null, "", url);
-    setGame((resume && loadGame(keyFor(nextMode, seed))) || newGame(seed));
+    const next =
+      (resume && loadGame(keyFor(nextMode, seed))) ||
+      (nextMode === "daily" ? createDailyPuzzle(seed).game : newGame(seed));
+    setGame(next);
+    gameRef.current = next;
     setMode(nextMode);
     setPanel(null);
     setSelected(null);
     setHover(null);
     setEffect(null);
+    setPlacement(null);
     setDrag(null);
     dragRef.current = null;
   }
@@ -273,9 +317,10 @@ export default function App() {
       lines: s.lines + result.lineCount,
       combo: Math.max(s.combo, result.state.bestCombo),
     }));
-    if (settings.sound) playSound(result.lineCount > 0, result.state.combo);
-    if (settings.haptics && navigator.vibrate)
-      navigator.vibrate(result.lineCount ? [15, 25, 25] : 8);
+    if (settings.sound)
+      void playSound(result.lineCount > 0, result.state.combo);
+    if (settings.haptics) vibratePlacement(result.lineCount > 0);
+    setPlacement({ points: result.points, id: current.moves });
     if (result.allClear && appearance.autoSkins) {
       setAppearance((current) => ({
         ...current,
@@ -290,6 +335,11 @@ export default function App() {
         combo: result.state.combo,
         allClear: result.allClear,
         id: current.moves,
+        fragments: result.cleared.map(([row, col]) => ({
+          row,
+          col,
+          color: current.board[row][col] || current.tray[index]!.color,
+        })),
       });
   }
   const commitRef = useRef(commit);
@@ -323,12 +373,12 @@ export default function App() {
       e.preventDefault();
       const next = {
         ...current,
-        x: e.clientX,
-        y: e.clientY,
+        x: dragPosition(current.startX, e.clientX, current.touch),
+        y: dragPosition(current.startY, e.clientY, current.touch),
         moved:
           current.moved ||
           Math.hypot(e.clientX - current.startX, e.clientY - current.startY) >
-            6,
+            3,
       };
       dragRef.current = next;
       setDrag(next);
@@ -399,10 +449,7 @@ export default function App() {
   async function share() {
     const url = new URL(location.pathname, location.origin);
     url.searchParams.set("seed", String(game.seed));
-    const text =
-      game.rulesVersion === 2
-        ? `I scored ${format(game.score)} in Slop Blast. Same start, fair trays. Your move!`
-        : `I scored ${format(game.score)} in a legacy Slop Blast run. Try this seed with the current rules; pieces may differ.`;
+    const text = `I scored ${format(game.score)} in Slop Blast. Same start, fair trays. Your move!`;
     setShareUrl(url.href);
     if (navigator.share) {
       try {
@@ -469,7 +516,6 @@ export default function App() {
             <span className="brand-period">.</span>
           </span>
         </a>
-        <div className="nav-caption">YOUR LITTLE ESCAPE</div>
         <nav aria-label="Game modes">
           {nav("classic", "Classic", <Grid2X2 size={20} />)}
           {nav("daily", "Daily puzzle", <Sun size={21} />)}
@@ -481,20 +527,12 @@ export default function App() {
           </button>
         </nav>
         <div className="sidebar-bottom">
-          <div className="fair-note">
-            <ShieldCheck size={20} />
-            <div>
-              <strong>Just you. Just the blocks.</strong>
-              <p>No ads. No tricks. All yours.</p>
-            </div>
-          </div>
           <button className="install-link" onClick={() => void install()}>
             <ArrowDownToLine size={17} /> Install the app{" "}
             <ChevronRight size={16} />
           </button>
           <div className="sidebar-footer">
-            <span>Made for the fun of it.</span>
-            <Heart size={13} />
+            <span>Slop Blast {version}</span>
           </div>
         </div>
       </aside>
@@ -502,19 +540,10 @@ export default function App() {
       <main className="main-content">
         <header className="page-header">
           <div>
-            <div className="eyebrow">
-              <span className="live-dot" /> A LITTLE PLAY GOES A LONG WAY
-            </div>
-            <h1 className="desktop-title">
-              Make a little room<span>.</span>
-            </h1>
+            <h1 className="desktop-title">{headline}</h1>
             <h1 className="mobile-title">Slop Blast</h1>
-            <p>Clear some blocks. Clear your mind.</p>
           </div>
           <div className="header-actions">
-            <span className="offline-label">
-              <WifiOff size={14} /> Offline friendly
-            </span>
             <button
               className="icon-button"
               aria-label="How to play"
@@ -542,13 +571,6 @@ export default function App() {
                     ? "DAILY PUZZLE"
                     : "FRIEND CHALLENGE"}
               </div>
-              <button
-                className="game-help"
-                onClick={() => setPanel("help")}
-                aria-label="Game instructions"
-              >
-                <CircleHelp size={17} />
-              </button>
             </div>
             <div className="score-row">
               <div className="best-score">
@@ -560,7 +582,12 @@ export default function App() {
               </div>
               <div className="current-score">
                 <span>SCORE</span>
-                <strong key={game.score}>{format(game.score)}</strong>
+                <Score value={game.score} />
+                {placement && (
+                  <span key={placement.id} className="placement-points">
+                    +{placement.points}
+                  </span>
+                )}
               </div>
               <div className={`combo-score ${game.combo ? "lit" : ""}`}>
                 <Flame size={19} />
@@ -569,6 +596,13 @@ export default function App() {
                 </span>
               </div>
             </div>
+            {game.goal && (
+              <div className="puzzle-goal" role="status">
+                Clear {game.goal.lines} lines ·{" "}
+                {Math.max(0, game.goal.moves - game.moves)} moves left ·{" "}
+                {game.lines}/{game.goal.lines}
+              </div>
+            )}
             <div className="board-wrap">
               <div
                 className="board"
@@ -646,6 +680,31 @@ export default function App() {
               </div>
               {effect && (
                 <div
+                  className="clear-fragments"
+                  aria-hidden="true"
+                  key={`fragments-${effect.id}`}
+                >
+                  {effect.fragments.map((fragment, i) => (
+                    <i
+                      key={i}
+                      className={`clear-fragment block color-${fragment.color}`}
+                      style={
+                        {
+                          "--row": fragment.row,
+                          "--col": fragment.col,
+                          "--i": i,
+                          left: `${fragment.col * 12.5}%`,
+                          top: `${fragment.row * 12.5}%`,
+                          "--dx": `${(((i * 17) % 7) - 3) * 14}px`,
+                          "--dy": `${-25 - (i % 5) * 9}px`,
+                        } as CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+              {effect && (
+                <div
                   className="clear-celebration"
                   key={effect.id}
                   aria-hidden="true"
@@ -709,14 +768,6 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <div className="game-hint">
-              <span className="hint-dot" />
-              {game.over
-                ? "Every good game makes room for another."
-                : selected !== null
-                  ? "Find your spot. Tap or release to place."
-                  : "Drag a block. Fill a line. Find your flow."}
-            </div>
             <div className="game-toolbar">
               <button onClick={() => setPanel("restart")}>
                 <RotateCcw size={16} />
@@ -724,7 +775,13 @@ export default function App() {
               </button>
               <span className="toolbar-divider" />
               <button
-                onClick={() => setSettings((s) => ({ ...s, sound: !s.sound }))}
+                onClick={() => {
+                  if (!settings.sound) {
+                    void unlockAudio();
+                    void playSound(false, 1);
+                  }
+                  setSettings((s) => ({ ...s, sound: !s.sound }));
+                }}
                 aria-label={settings.sound ? "Mute sound" : "Enable sound"}
               >
                 {settings.sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
@@ -751,9 +808,18 @@ export default function App() {
                   <div className="over-icon">
                     <Sparkles size={30} />
                   </div>
-                  <span className="eyebrow">A LITTLE BREATHER</span>
-                  <h2 id="game-over-title">That's a wrap.</h2>
-                  <p>No more room, but plenty of good moves.</p>
+                  <h2 id="game-over-title">
+                    {game.goal
+                      ? puzzleWon
+                        ? "Puzzle solved!"
+                        : "Try another approach."
+                      : "That's a wrap."}
+                  </h2>
+                  <p>
+                    {game.goal
+                      ? `${game.lines}/${game.goal.lines} lines cleared in ${game.moves} moves.`
+                      : "No pieces fit."}
+                  </p>
                   <strong>
                     {format(game.score)}
                     <small>FINAL SCORE</small>
@@ -763,7 +829,8 @@ export default function App() {
                     className="primary-button"
                     onClick={() => reset()}
                   >
-                    <Play size={17} fill="currentColor" /> Let's go again
+                    <Play size={17} fill="currentColor" />{" "}
+                    {game.goal ? "Replay puzzle" : "Let's go again"}
                   </button>
                   <button className="text-button" onClick={() => void share()}>
                     <Share2 size={16} /> Share this challenge
@@ -783,16 +850,8 @@ export default function App() {
                 <i />
                 <i />
               </div>
-              <span className="tiny-label">A FRESH START, EVERY DAY</span>
-              <h2>
-                Your daily little
-                <br />
-                brain break.
-              </h2>
-              <p>
-                Same start for everyone.
-                <br />A new possibility every day.
-              </p>
+              <h2>Today's puzzle</h2>
+              <p>A set board. Three moves. Find the clears.</p>
               <button onClick={() => setPanel("daily")}>
                 Play the daily puzzle <ArrowRight size={17} />
               </button>
@@ -802,7 +861,7 @@ export default function App() {
                   day: "numeric",
                   timeZone: "UTC",
                 }).format(new Date())}{" "}
-                · NO TIMER, NO PRESSURE
+                · RESETS AT MIDNIGHT UTC
               </span>
             </div>
             <div className="how-card">
@@ -831,33 +890,9 @@ export default function App() {
                   to build your combo.
                 </p>
               </div>
-              <button className="text-button" onClick={() => setPanel("help")}>
-                The little details <ArrowRight size={15} />
-              </button>
-            </div>
-            <div className="quote-card">
-              <span>
-                Less scrolling.
-                <br />
-                <em>More satisfying.</em>
-              </span>
-              <div>
-                <span className="mini-block color-3" />
-                <span className="mini-block color-1" />
-                <span className="mini-block color-4" />
-              </div>
             </div>
           </aside>
         </div>
-        <footer className="main-footer">
-          <span>
-            <ShieldCheck size={14} /> Always free. Always ad-free.
-          </span>
-          <span>
-            One more line? We get it.{" "}
-            <Sparkles className="footer-star" size={17} />
-          </span>
-        </footer>
         <nav className="mobile-nav" aria-label="Mobile navigation">
           <button
             className={mode === "classic" ? "active" : ""}
@@ -985,10 +1020,10 @@ export default function App() {
               </div>
               <p className="fine-print">
                 Your run ends when none of the remaining pieces fits. No
-                revives, paid boosts, timers, or forced breaks.{" "}
-                {game.rulesVersion === 2
-                  ? "Every new set has a solution: plan the order and use clears to make room. Your moves can block the remaining pieces. Dealing never targets your score."
-                  : "This saved run uses legacy random dealing. Start a new game for guaranteed-solvable sets; your records stay saved."}
+                revives, paid boosts, timers, or forced breaks. Every new
+                Classic set has a solution. Plan the order and use clears to
+                make room. Your moves can block the remaining pieces. Each
+                placed square earns one point, even without a clear.
               </p>
               <p className="fine-print">
                 Keyboard: Tab to a piece and press Enter. Tab to the grid, use
@@ -1084,23 +1119,43 @@ export default function App() {
                 <input
                   type="checkbox"
                   checked={settings.sound}
-                  onChange={(e) =>
-                    setSettings((s) => ({ ...s, sound: e.target.checked }))
-                  }
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      void unlockAudio();
+                      void playSound(false, 1);
+                    }
+                    setSettings((s) => ({ ...s, sound: e.target.checked }));
+                  }}
                 />
                 <span className="toggle" />
               </label>
+              {settings.sound && (
+                <button
+                  className="secondary-button"
+                  onClick={() => {
+                    void unlockAudio();
+                    void playSound(true, 2);
+                  }}
+                >
+                  Test sound
+                </button>
+              )}
               <label className="setting-row">
                 <span>
                   <Zap size={19} />
                   <span>
                     <strong>A little feedback</strong>
-                    <small>Haptics on supported devices</small>
+                    <small>
+                      {isHapticsSupported()
+                        ? "Vibration on this device"
+                        : "Unavailable in this browser. iPhone Safari does not support web vibration."}
+                    </small>
                   </span>
                 </span>
                 <input
                   type="checkbox"
-                  checked={settings.haptics}
+                  checked={isHapticsSupported() && settings.haptics}
+                  disabled={!isHapticsSupported()}
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, haptics: e.target.checked }))
                   }
@@ -1112,10 +1167,7 @@ export default function App() {
                 Everything saves on this device, with no accounts or tracking.
               </p>
               <div className="version-label">
-                Slop Blast {version} · Rules {game.rulesVersion ?? 1}
-                {!game.rulesVersion || game.rulesVersion === 1
-                  ? " · Legacy run. Start a new game for guaranteed-solvable sets."
-                  : " · Guaranteed-solvable sets"}
+                Slop Blast {version} · Rules {game.rulesVersion}
               </div>
               <h3 className="setting-heading">Keep your progress</h3>
               <p className="fine-print">
@@ -1250,18 +1302,17 @@ export default function App() {
                 <Sun size={50} />
               </div>
               <p className="modal-intro">
-                A fresh shared starting puzzle each day, starting at midnight
-                UTC. No timer. Play at your own pace.
+                A prepared board, three pieces, and a clear target. Solve it in
+                three moves. New puzzle at midnight UTC.
               </p>
               <div className="scoring-box">
                 <ShieldCheck size={22} />
                 <div>
-                  <strong>Same start. Always a way forward.</strong>
+                  <strong>Find the right order.</strong>
                   <p>
-                    Players using the same rules version start with the same
-                    pieces. Later sets depend on your board so they always have
-                    a solution when dealt. Identical moves give identical sets.
-                    Replays are welcome.
+                    Clear the required lines before your three pieces run out.
+                    Everyone gets the same board and pieces. No refills, no
+                    timer; replay as often as you like.
                   </p>
                 </div>
               </div>
@@ -1308,9 +1359,8 @@ export default function App() {
             <>
               <p className="modal-intro">
                 I scored {format(game.score)}. Can you find a little more room?
-                {game.rulesVersion === 2
-                  ? "Copy this link to play the same starting puzzle under Rules 2. Later sets follow your board, with at least one solution in every new set."
-                  : "This score is from a legacy run. The link starts this seed with current rules, so its pieces may differ. Scores from different rules aren't directly comparable."}
+                Copy this link to start the same Classic challenge. Later sets
+                follow your board, with a solution in every new tray.
               </p>
               <input
                 className="share-input"

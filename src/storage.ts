@@ -1,4 +1,5 @@
 import { validateGameState, type GameState } from "./game/engine";
+export const STORAGE_PREFIX = "slop:alpha3:";
 
 export type Theme = "classic" | "bloom" | "mono";
 export type Settings = { theme: Theme; sound: boolean; haptics: boolean };
@@ -17,7 +18,7 @@ export function read<T>(
 ): T {
   try {
     const value: unknown = JSON.parse(
-      localStorage.getItem(`slop:${key}`) ?? "null",
+      localStorage.getItem(`${STORAGE_PREFIX}${key}`) ?? "null",
     );
     return valid(value) ? value : fallback;
   } catch {
@@ -26,7 +27,7 @@ export function read<T>(
 }
 export function save(key: string, value: unknown): boolean {
   try {
-    localStorage.setItem(`slop:${key}`, JSON.stringify(value));
+    localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(value));
     return true;
   } catch {
     return false;
