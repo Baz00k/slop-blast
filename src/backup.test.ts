@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exportBackup, parseBackup, restoreBackup } from "./backup";
 import { newGame } from "./game/engine";
+import { createDailyPuzzle } from "./game/puzzle";
 
 describe("portable save backups", () => {
   let values: Map<string, string>;
@@ -19,18 +20,62 @@ describe("portable save backups", () => {
   afterEach(() => vi.unstubAllGlobals());
   it("exports, validates and restores runs and records", () => {
     const game = newGame(123);
-    values.set("slop:game:classic", JSON.stringify(game));
+    values.set("slop:alpha3:game:classic", JSON.stringify(game));
     values.set(
-      "slop:stats",
+      "slop:alpha3:stats",
       JSON.stringify({ best: 100, combo: 2, games: 1, lines: 5 }),
     );
     values.set("unrelated", "not exported");
     const backup = exportBackup();
+    expect(parseBackup(backup).version).toBe(2);
     expect(parseBackup(backup).entries.unrelated).toBeUndefined();
     values.clear();
     restoreBackup(backup);
-    expect(JSON.parse(values.get("slop:game:classic")!)).toEqual(game);
-    expect(JSON.parse(values.get("slop:stats")!).best).toBe(100);
+    expect(JSON.parse(values.get("slop:alpha3:game:classic")!)).toEqual(game);
+    expect(JSON.parse(values.get("slop:alpha3:stats")!).best).toBe(100);
+  });
+  it("rejects legacy versions and prefixes and excludes them from exports", () => {
+    const raw = JSON.stringify(newGame(123));
+    values.set("slop:game:classic", raw);
+    values.set("slop:alpha2:game:classic", raw);
+    values.set("slop:alpha3:game:classic", raw);
+    expect(Object.keys(parseBackup(exportBackup()).entries)).toEqual([
+      "slop:alpha3:game:classic",
+    ]);
+    for (const [version, key] of [
+      [1, "slop:alpha3:game:classic"],
+      [2, "slop:game:classic"],
+      [2, "slop:alpha2:game:classic"],
+    ] as const) {
+      expect(() =>
+        restoreBackup(
+          JSON.stringify({
+            format: "slop-blast-backup",
+            version,
+            entries: { [key]: raw },
+          }),
+        ),
+      ).toThrow();
+    }
+  });
+  it("round-trips all three themes and four skins without changing preferences", () => {
+    values.set("slop:alpha3:game:classic", JSON.stringify(newGame(123)));
+    for (const theme of ["classic", "bloom", "mono"])
+      for (const skin of ["candy", "jelly", "pixel", "gem"]) {
+        const settings = { theme, sound: true, haptics: false };
+        const appearance = { skin, autoSkins: false };
+        values.set("slop:alpha3:settings", JSON.stringify(settings));
+        values.set("slop:alpha3:appearance", JSON.stringify(appearance));
+        const text = exportBackup();
+        values.clear();
+        restoreBackup(text);
+        expect(JSON.parse(values.get("slop:alpha3:settings")!)).toEqual(
+          settings,
+        );
+        expect(JSON.parse(values.get("slop:alpha3:appearance")!)).toEqual(
+          appearance,
+        );
+      }
   });
   it("rejects unsupported formats, malformed data and unknown keys before writing", () => {
     for (const text of [
@@ -40,13 +85,13 @@ describe("portable save backups", () => {
       JSON.stringify({ format: "slop-blast-backup", version: 2, entries: {} }),
       JSON.stringify({
         format: "slop-blast-backup",
-        version: 1,
+        version: 2,
         entries: { unrelated: "1" },
       }),
       JSON.stringify({
         format: "slop-blast-backup",
-        version: 1,
-        entries: { "slop:game:classic": "{}" },
+        version: 2,
+        entries: { "slop:alpha3:game:classic": "{}" },
       }),
     ]) {
       expect(() => restoreBackup(text)).toThrow();
@@ -55,8 +100,41 @@ describe("portable save backups", () => {
   });
   it("rejects oversized files", () =>
     expect(() => parseBackup(" ".repeat(2_000_001))).toThrow("too large"));
+  it("round-trips the prefilled finite Daily objective", () => {
+    const game = createDailyPuzzle(20261015).game;
+    values.set("slop:alpha3:game:daily:20261015", JSON.stringify(game));
+    const text = exportBackup();
+    values.clear();
+    restoreBackup(text);
+    expect(JSON.parse(values.get("slop:alpha3:game:daily:20261015")!)).toEqual(
+      game,
+    );
+  });
+  it("validates every entry before writing any entry", () => {
+    const original = JSON.stringify(newGame(1));
+    values.set("slop:alpha3:game:classic", original);
+    expect(() =>
+      restoreBackup(
+        JSON.stringify({
+          format: "slop-blast-backup",
+          version: 2,
+          entries: {
+            "slop:alpha3:game:classic": JSON.stringify(newGame(2)),
+            "slop:alpha3:settings": JSON.stringify({
+              theme: "unknown",
+              sound: true,
+              haptics: false,
+            }),
+          },
+        }),
+      ),
+    ).toThrow("invalid game data");
+    expect(Object.fromEntries(values)).toEqual({
+      "slop:alpha3:game:classic": original,
+    });
+  });
   it("keeps unrelated browser data unchanged on restore", () => {
-    values.set("slop:game:classic", JSON.stringify(newGame(1)));
+    values.set("slop:alpha3:game:classic", JSON.stringify(newGame(1)));
     const text = exportBackup();
     values.set("unrelated", "keep me");
     restoreBackup(text);
@@ -64,18 +142,22 @@ describe("portable save backups", () => {
   });
   it("round-trips more than 200 historical runs and refuses unimportable exports", () => {
     const game = JSON.stringify(newGame(1));
-    for (let i = 1; i <= 201; i++) values.set(`slop:game:challenge:${i}`, game);
+    for (let i = 1; i <= 201; i++)
+      values.set(`slop:alpha3:game:challenge:${i}`, game);
     expect(Object.keys(parseBackup(exportBackup()).entries)).toHaveLength(201);
     for (let i = 202; i <= 2001; i++)
-      values.set(`slop:game:challenge:${i}`, game);
+      values.set(`slop:alpha3:game:challenge:${i}`, game);
     expect(() => exportBackup()).toThrow("Invalid backup size");
   });
   it("rolls successful writes back in reverse order when quota runs out", () => {
     const original = {
-      "slop:stats":
+      "slop:alpha3:stats":
         JSON.stringify({ best: 1, combo: 0, games: 0, lines: 0 }) +
         " ".repeat(300),
-      "slop:appearance": JSON.stringify({ skin: "gem", autoSkins: true }),
+      "slop:alpha3:appearance": JSON.stringify({
+        skin: "gem",
+        autoSkins: true,
+      }),
     };
     for (const [key, value] of Object.entries(original)) values.set(key, value);
     const quota = [...values.values()].reduce(
@@ -83,10 +165,15 @@ describe("portable save backups", () => {
       0,
     );
     const entries = {
-      "slop:stats": JSON.stringify({ best: 99, combo: 0, games: 0, lines: 0 }),
-      "slop:appearance":
+      "slop:alpha3:stats": JSON.stringify({
+        best: 99,
+        combo: 0,
+        games: 0,
+        lines: 0,
+      }),
+      "slop:alpha3:appearance":
         JSON.stringify({ skin: "candy", autoSkins: false }) + " ".repeat(200),
-      "slop:game:classic": JSON.stringify(newGame(123)),
+      "slop:alpha3:game:classic": JSON.stringify(newGame(123)),
     };
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => values.get(key) ?? null,
@@ -102,9 +189,39 @@ describe("portable save backups", () => {
     });
     expect(() =>
       restoreBackup(
-        JSON.stringify({ format: "slop-blast-backup", version: 1, entries }),
+        JSON.stringify({ format: "slop-blast-backup", version: 2, entries }),
       ),
     ).toThrow("Quota exceeded");
     expect(Object.fromEntries(values)).toEqual(original);
+  });
+  it("removes newly introduced keys on a partial restore failure", () => {
+    values.set("unrelated", "untouched");
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (key === "slop:alpha3:game:classic")
+          throw new Error("Quota exceeded");
+        values.set(key, value);
+      },
+      removeItem: (key: string) => values.delete(key),
+    });
+    expect(() =>
+      restoreBackup(
+        JSON.stringify({
+          format: "slop-blast-backup",
+          version: 2,
+          entries: {
+            "slop:alpha3:stats": JSON.stringify({
+              best: 10,
+              games: 0,
+              lines: 0,
+              combo: 0,
+            }),
+            "slop:alpha3:game:classic": JSON.stringify(newGame(123)),
+          },
+        }),
+      ),
+    ).toThrow("Quota exceeded");
+    expect(Object.fromEntries(values)).toEqual({ unrelated: "untouched" });
   });
 });

@@ -7,6 +7,7 @@ import {
   loadSettings,
   loadStats,
   save,
+  STORAGE_PREFIX,
 } from "./storage";
 
 describe("local persistence", () => {
@@ -23,7 +24,24 @@ describe("local persistence", () => {
   it("round-trips a valid run", () => {
     const game = newGame(711);
     expect(save("game:classic", game)).toBe(true);
+    expect(values.has(`${STORAGE_PREFIX}game:classic`)).toBe(true);
     expect(loadGame("classic")).toEqual(game);
+  });
+
+  it("does not load or migrate legacy saves or preferences", () => {
+    values.set("slop:game:classic", JSON.stringify(newGame(711)));
+    values.set(
+      "slop:settings",
+      JSON.stringify({ theme: "bloom", sound: true, haptics: false }),
+    );
+    values.set("slop:alpha2:game:classic", JSON.stringify(newGame(711)));
+    expect(loadGame("classic")).toBeNull();
+    expect(loadSettings()).toEqual({
+      theme: "classic",
+      sound: false,
+      haptics: true,
+    });
+    expect(values.size).toBe(3);
   });
 
   it("discards malformed, broken and incompatible saves", () => {
@@ -34,7 +52,7 @@ describe("local persistence", () => {
       '{"score":999}',
       JSON.stringify({ ...newGame(1), board: [[1]] }),
     ]) {
-      values.set("slop:game:classic", raw);
+      values.set("slop:alpha3:game:classic", raw);
       expect(loadGame("classic")).toBeNull();
     }
   });

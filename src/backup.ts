@@ -1,18 +1,21 @@
 import { validateGameState } from "./game/engine";
 import { validAppearance } from "./skins";
-import type { Settings, Stats } from "./storage";
+import { STORAGE_PREFIX, type Settings, type Stats } from "./storage";
 
 type Backup = {
   format: "slop-blast-backup";
-  version: 1;
+  version: 2;
   exportedAt: string;
   entries: Record<string, string>;
 };
 const MAX_BYTES = 2_000_000;
 function validValue(key: string, value: unknown): boolean {
-  if (key.startsWith("slop:game:")) return validateGameState(value);
-  if (key === "slop:appearance") return validAppearance(value);
-  if (key === "slop:settings") {
+  if (!key.startsWith(STORAGE_PREFIX)) return false;
+  key = key.slice(STORAGE_PREFIX.length);
+  if (/^game:(classic|daily:\d{1,10}|challenge:\d{1,10})$/.test(key))
+    return validateGameState(value);
+  if (key === "appearance") return validAppearance(value);
+  if (key === "settings") {
     const s = value as Settings | null;
     return (
       !!s &&
@@ -21,7 +24,7 @@ function validValue(key: string, value: unknown): boolean {
       typeof s.haptics === "boolean"
     );
   }
-  if (key === "slop:stats") {
+  if (key === "stats") {
     const s = value as Stats | null;
     return (
       !!s &&
@@ -30,7 +33,7 @@ function validValue(key: string, value: unknown): boolean {
       )
     );
   }
-  if (key === "slop:session") {
+  if (key === "session") {
     const s = value as { mode: string; seed: number } | null;
     return (
       !!s &&
@@ -48,7 +51,7 @@ export function parseBackup(text: string): Backup {
   if (
     !backup ||
     backup.format !== "slop-blast-backup" ||
-    backup.version !== 1 ||
+    backup.version !== 2 ||
     !backup.entries ||
     typeof backup.entries !== "object" ||
     Array.isArray(backup.entries)
@@ -58,13 +61,7 @@ export function parseBackup(text: string): Backup {
   if (!entries.length || entries.length > 2000)
     throw new Error("Invalid backup size.");
   for (const [key, raw] of entries) {
-    if (
-      !/^slop:(game:(classic|daily:\d{1,10}|challenge:\d{1,10})|settings|stats|session|appearance)$/.test(
-        key,
-      ) ||
-      typeof raw !== "string" ||
-      !validValue(key, JSON.parse(raw))
-    )
+    if (typeof raw !== "string" || !validValue(key, JSON.parse(raw)))
       throw new Error("Backup contains invalid game data.");
   }
   return backup;
@@ -73,7 +70,7 @@ export function exportBackup(): string {
   const entries: Record<string, string> = {};
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (!key?.startsWith("slop:")) continue;
+    if (!key?.startsWith(STORAGE_PREFIX)) continue;
     const raw = localStorage.getItem(key);
     if (!raw) continue;
     try {
@@ -85,7 +82,7 @@ export function exportBackup(): string {
   const text = JSON.stringify(
     {
       format: "slop-blast-backup",
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       entries,
     },
