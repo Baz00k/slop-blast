@@ -4,7 +4,7 @@ Slop Blast is a static React/Vite PWA. The image contains compiled files and an 
 
 ## Production: existing Traefik
 
-The default image is `ghcr.io/baz00k/slop-blast:v1.1.1`. The `v` prefix is intentional and matches the Git release tag. Production `compose.yaml` has no build and publishes **no host ports**. It runs as UID/GID 101 with a read-only root filesystem, temporary `/tmp`, all capabilities dropped, and privilege escalation disabled. No application data volume is required.
+The default image is `ghcr.io/baz00k/slop-blast:v1.2.0`. The `v` prefix is intentional and matches the Git release tag. Production `compose.yaml` has no build and publishes **no host ports**. It runs as UID/GID 101 with a read-only root filesystem, temporary `/tmp`, all capabilities dropped, and privilege escalation disabled. No application data volume is required.
 
 Your Traefik must already have its Docker provider, HTTPS entrypoint, certificates, and HTTP-to-HTTPS redirect configured. Set the external network to the actual Docker network shared with Traefik; Compose does not create it. The domain is a hostname, without a scheme or path.
 
@@ -46,7 +46,7 @@ Set `SLOP_BLAST_PORT` to choose another loopback port. For local access to the p
 
 ## Saves, restarts, updates, and rollback
 
-Saves and preferences live in **that browser's storage for that origin**, not in the container. Restarting or replacing the container does not touch them. Same-origin app updates normally retain browser storage, subject to compatible save migrations. This is not server-side durability: browser cleanup, private browsing, storage eviction, device loss, or clearing site data can lose progress. There is no account recovery or cross-device synchronization. Shared scores are self-reported, not validated by a server.
+Saves and preferences live in **that browser's storage for that origin**, not in the container. Restarting or replacing the container does not touch them. Same-origin updates normally retain storage, but **alpha 1.2 intentionally starts a new Rules 3 namespace**, without migrating prior games/scores/settings. Prior entries are left untouched but not loaded; current backup imports accept only the new format. There is no legacy compatibility layer. Browser cleanup, private browsing, eviction, device loss, or clearing site data can still lose progress. There is no account recovery or cross-device synchronization. Shared scores are self-reported.
 
 Keep the scheme, hostname, and port stable. Moving from HTTP to HTTPS, changing a subdomain, or changing the port creates a different origin and does not transfer existing saves. Before changing origin or rolling back across save-format changes, use any available in-app export/backup feature and retain the export separately; this deployment does not supply a server backup service. A container volume cannot back up browser storage.
 
@@ -55,7 +55,7 @@ Keep the scheme, hostname, and port stable. Moving from HTTP to HTTPS, changing 
 Set the exact version, or better, the registry manifest digest printed in the publish job summary. Never deploy a moving `latest` tag; this workflow does not publish one.
 
 ```sh
-export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:v1.1.1
+export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:v1.2.0
 # Alternatively: export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast@sha256:YOUR_MANIFEST_DIGEST
 docker compose -f compose.yaml -f compose.traefik.yaml pull
 docker compose -f compose.yaml -f compose.traefik.yaml up -d --no-build
@@ -84,7 +84,7 @@ Publication is serialized and fails closed if either release/SHA image tag alrea
 ## Verification and cache behavior
 
 ```sh
-docker build --build-arg VERSION=1.1.1 --build-arg REVISION="$(git rev-parse HEAD)" -t slop-blast:ci .
+docker build --build-arg VERSION=1.2.0 --build-arg REVISION="$(git rev-parse HEAD)" -t slop-blast:ci .
 bash scripts/smoke-container.sh slop-blast:ci
 ```
 

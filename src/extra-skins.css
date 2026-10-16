@@ -1,0 +1,87 @@
+/* Original procedural textures; appearance never changes occupancy or RNG. */
+[data-skin="cheese"] .block {
+  background:
+    radial-gradient(circle at 28% 28%, #8b5a244d 0 11%, transparent 13%),
+    radial-gradient(circle at 75% 68%, #7c4e275c 0 15%, transparent 17%),
+    radial-gradient(circle at 17% 83%, #7c4e274a 0 8%, transparent 10%), #ffd868;
+  border-radius: 8%;
+  box-shadow:
+    inset 0 3px 0 #fff6,
+    inset 0 -3px 0 #a26e3166;
+}
+[data-skin="fuzzy"] .block {
+  background:
+    repeating-linear-gradient(76deg, #fff4 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(154deg, #0002 0 1px, transparent 1px 5px),
+    var(--block-color);
+  border-radius: 18%;
+  box-shadow:
+    0 0 3px 2px color-mix(in srgb, var(--block-color), transparent 55%),
+    inset 0 0 5px #fff6;
+}
+[data-skin="glass"] .block {
+  background:
+    linear-gradient(
+      135deg,
+      #fff9,
+      #fff1 34%,
+      #ffffff75 36%,
+      transparent 42%,
+      #fff1 70%,
+      #fff6
+    ),
+    color-mix(in srgb, var(--block-color) 55%, #193355);
+  border: 1px solid #ffffffa8;
+  box-shadow:
+    inset 0 0 5px #ffffff8c,
+    inset 0 -3px 0 #0002,
+    0 2px 4px #0003;
+  border-radius: 15%;
+}
+[data-skin="slime"] .block {
+  background:
+    radial-gradient(ellipse at 30% 20%, #ecffb6, transparent 50%),
+    linear-gradient(150deg, #b4f25b, #45b759);
+  border-radius: 28% 20% 26% 18%;
+  box-shadow:
+    inset 0 -4px 0 #237c514f,
+    0 2px 4px #1d642644;
+}
+[data-skin="single"] .block {
+  background: linear-gradient(140deg, #9ddfdc, #4aaca9);
+  border-radius: 12%;
+  box-shadow:
+    inset 0 2px 0 #fff8,
+    inset 0 -3px 0 #205f694d;
+}
+[data-skin="rainbow"] .block {
+  background: linear-gradient(
+    135deg,
+    #fa879b 4%,
+    #ffc765 26%,
+    #cbe481 43%,
+    #60cfbe 60%,
+    #6ba8f0 77%,
+    #c695ec 96%
+  );
+  border-radius: 13%;
+  box-shadow:
+    inset 0 2px 0 #fff8,
+    inset 0 -3px 0 #0003;
+}
+[data-skin="leather"] .block {
+  background:
+    repeating-linear-gradient(28deg, #2e17041a 0 1px, transparent 1px 3px),
+    linear-gradient(135deg, #cb996b, #986d52);
+  border-radius: 15%;
+  box-shadow:
+    inset 0 2px 0 #f1c49f99,
+    inset 0 -3px 0 #452c274d;
+}
+[data-skin="leather"] .block::after {
+  inset: 4px;
+  height: auto;
+  border: 1px dashed #f5d1acb3;
+  background: transparent;
+  border-radius: 12%;
+}

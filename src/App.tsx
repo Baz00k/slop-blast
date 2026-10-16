@@ -99,6 +99,9 @@ const themes: { id: Theme; name: string; caption: string }[] = [
   { id: "mono", name: "Midnight", caption: "Cool, calm, collected" },
 ];
 const initialChallenge = challengeSeed();
+const linkedPuzzle =
+  initialChallenge !== null &&
+  new URLSearchParams(location.search).get("puzzle") === "1";
 type Session = { mode: Mode; seed: number };
 const session = read<Session | null>("session", null, (v): v is Session => {
   const s = v as Session | null;
@@ -111,7 +114,9 @@ const session = read<Session | null>("session", null, (v): v is Session => {
   );
 });
 const initialMode: Mode = initialChallenge
-  ? "challenge"
+  ? linkedPuzzle
+    ? "daily"
+    : "challenge"
   : (session?.mode ?? "classic");
 const initialSeed =
   initialChallenge ??
@@ -285,6 +290,7 @@ export default function App() {
     const url = new URL(location.href);
     if (nextMode === "challenge") url.searchParams.set("seed", String(seed));
     else url.searchParams.delete("seed");
+    url.searchParams.delete("puzzle");
     history.replaceState(null, "", url);
     const next =
       (resume && loadGame(keyFor(nextMode, seed))) ||
@@ -449,7 +455,10 @@ export default function App() {
   async function share() {
     const url = new URL(location.pathname, location.origin);
     url.searchParams.set("seed", String(game.seed));
-    const text = `I scored ${format(game.score)} in Slop Blast. Same start, fair trays. Your move!`;
+    if (game.goal) url.searchParams.set("puzzle", "1");
+    const text = game.goal
+      ? `Slop Blast daily puzzle: ${game.lines}/${game.goal.lines} lines in ${game.moves} moves. Can you solve it?`
+      : `I scored ${format(game.score)} in Slop Blast. Same start, fair trays. Your move!`;
     setShareUrl(url.href);
     if (navigator.share) {
       try {
@@ -598,7 +607,18 @@ export default function App() {
             </div>
             {game.goal && (
               <div className="puzzle-goal" role="status">
-                Clear {game.goal.lines} lines ·{" "}
+                <time
+                  dateTime={String(game.seed).replace(
+                    /^(\d{4})(\d{2})(\d{2})$/,
+                    "$1-$2-$3",
+                  )}
+                >
+                  {String(game.seed).replace(
+                    /^(\d{4})(\d{2})(\d{2})$/,
+                    "$1-$2-$3",
+                  )}
+                </time>{" "}
+                · Clear {game.goal.lines} lines ·{" "}
                 {Math.max(0, game.goal.moves - game.moves)} moves left ·{" "}
                 {game.lines}/{game.goal.lines}
               </div>
@@ -1258,6 +1278,7 @@ export default function App() {
                     restoreBackup(pendingBackup);
                     const url = new URL(location.href);
                     url.searchParams.delete("seed");
+                    url.searchParams.delete("puzzle");
                     location.replace(url.href);
                   } catch {
                     setToast(
@@ -1359,8 +1380,9 @@ export default function App() {
             <>
               <p className="modal-intro">
                 I scored {format(game.score)}. Can you find a little more room?
-                Copy this link to start the same Classic challenge. Later sets
-                follow your board, with a solution in every new tray.
+                {game.goal
+                  ? "Copy this link to try the same daily board and fixed pieces."
+                  : "Copy this link to start the same Classic challenge. Later sets follow your board, with a solution in every new tray."}
               </p>
               <input
                 className="share-input"

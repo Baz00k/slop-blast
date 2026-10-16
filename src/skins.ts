@@ -3,6 +3,13 @@ export const skins = [
   { id: "jelly", name: "Jellies", caption: "Soft & glossy" },
   { id: "candy", name: "Candy", caption: "A little extra color" },
   { id: "pixel", name: "Pixels", caption: "A tiny arcade" },
+  { id: "cheese", name: "Cheese", caption: "Swiss-style holes" },
+  { id: "fuzzy", name: "Fuzzy", caption: "Soft little fibers" },
+  { id: "glass", name: "Glass", caption: "Translucent facets" },
+  { id: "slime", name: "Slime", caption: "Glossy green goo" },
+  { id: "single", name: "Single color", caption: "One cool shade" },
+  { id: "rainbow", name: "Rainbow", caption: "A spectrum in every square" },
+  { id: "leather", name: "Leather", caption: "Stitched and textured" },
 ] as const;
 export type Skin = (typeof skins)[number]["id"];
 export type Appearance = { skin: Skin; autoSkins: boolean };

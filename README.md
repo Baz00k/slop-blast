@@ -8,13 +8,21 @@ Make a little room. A free, ad-free block puzzle for your browser and home scree
 
 Place pieces on the board to complete rows and columns. Each placed block earns **1 point**. Clearing lines adds **10 × lines² × combo**, and clearing the entire board adds **100 points**. Your combo extends when you clear again within three moves.
 
-**Under Rules 2, every fresh three-piece set has a solution.** The deterministic dealer checks your board and constructs a legal way to place all three pieces, allowing different orders and clears between moves. It never uses score, session length, spending, or performance targets. Your choices can still block the remaining pieces; sets never change after they are dealt. This is our explicit fairness contract, not a claim to reproduce the original's unpublished algorithm.
+**Under Rules 3, every fresh Classic tray has a solution.** The dealer proposes varied, size-weighted triples and accepts only a verified placement sequence, with a bounded constructive fallback. This reduces the old small-piece bias without dropping the fairness guarantee. It never uses score, session length, spending, or performance targets. Your choices can still block the remaining pieces. This is our contract, not a claim to reproduce the original's unpublished algorithm.
 
-Daily puzzles and friend links share a starting seed. Identical boards and moves produce identical future sets; different choices can produce different sets so every new tray remains solvable. Shared scores are self-reported, not verified by a server or an authoritative leaderboard.
+**Daily puzzles** have a prefilled board, three fixed pieces, and a line-clear target. Solve the position in three moves; there are no refills. Authored puzzle templates rotate and reflect deterministically each day. Classic friend links share a starting seed; identical boards and moves produce identical future sets. Shared scores remain self-reported, not server-verified.
 
 Four original **block skins** change the blocks themselves, independently of the three overall themes. A clean sweep cycles skins automatically; disable this in Settings or choose a fixed skin at any time without altering the run.
 
-Existing 1.0 saved runs retain their old rules and are labeled **Legacy** in Settings. Start a new game to use guaranteed-solvable sets. Saves are not silently discarded or retroactively changed.
+**Alpha reset:** 1.2 starts a fresh Rules 3 save namespace and accepts only current-format backups. There is no legacy migration. Old browser entries are not deleted, but are not loaded. This deliberately simplifies alpha development; prior scores/runs do not carry into this version.
+
+## Sound, haptics and controls
+
+Enable sound in Settings or the game toolbar. Enabling it plays a preview; **Test sound** plays the clear chime. Audio unlocks directly from user gestures and schedules after the audio context resumes. Physical output still depends on browser/device audio policy and volume.
+
+Android browsers with Vibration API support can vibrate on placement. **iPhone Safari does not support web vibration**, including installed web apps; its haptic option is disabled with an explanation. No unsupported workaround is presented as working haptics.
+
+Touch dragging has a modest 1.22× movement gain; mouse remains 1:1. Main mobile gameplay is a fixed viewport, with scrolling restricted to secondary dialogs. Page theme (Arcade, Bloom, Midnight) styles the whole app, including dialogs; block skins remain independent.
 
 ## Install on your home screen
 
@@ -63,7 +71,7 @@ docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml up --
 curl --fail http://localhost:8080/healthz
 ```
 
-Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.1.1` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
+Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.2.0` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
 
 The image builds with Node.js 24, then serves only static files using unprivileged nginx on port 8080. Nginx is a static file server here, not a second reverse proxy. There is no database or persistent server volume. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification.
 
@@ -71,7 +79,9 @@ The image builds with Node.js 24, then serves only static files using unprivileg
 
 The familiar 8×8 / three-piece / simultaneous-clear / no-rotation loop is retained. Our scoring is explicit rather than claimed identical to the original. [Gameplay research](docs/gameplay-fidelity.md) distinguishes publisher evidence from unpublished or version-dependent rules, including adaptive generation and automatic skin swaps. Skins are original artwork/CSS, not extracted assets.
 
-Unit tests cover generator witnesses, adversarial boards, scoring, legacy saves and backup validation. Browser tests cover production offline play, real Chromium touch input, visual text visibility, short phone layouts, skin changes, saves, and dialogs. Physical-device and Safari testing remain separate release checks; emulation is not a claim of physical-device coverage.
+Unit tests cover generator witnesses, adversarial boards, scoring, finite puzzle objectives, audio lifecycle and backup validation. Browser tests cover production offline play, Chromium touch input, visible text/animations, phone scroll lock, themes, skins, saves, and dialogs. Physical-device testing remains separate; emulation and audio scheduling are not a claim of physical audio/haptic output.
+
+Dependabot checks npm, Docker and GitHub Actions weekly. The app uses the current stable TypeScript 7/Vite 8/React 19 toolchain; Node types track the deployed Node 24 LTS runtime. [Stack evaluation](docs/stack-evolution.md) explains why a TanStack Start/account migration is staged rather than bundled into gameplay fixes.
 
 ## Original work
 
