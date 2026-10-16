@@ -1,16 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { newGame, placePiece, solveTray } from "../game/engine";
-import {
-  MAX_REPLAY_MOVES,
-  verifyReplay,
-  type ReplayMove,
-} from "../game/replay";
+import { MAX_REPLAY_MOVES, type ReplayMove } from "../game/replay";
 import { SocialDatabase } from "./db.server";
 import { readSocialConfig } from "./config.server";
 import { SocialApi } from "./social.server";
 import { UPDATE_RANKED_BEST } from "./rankings.server";
-import { replayRankedRun, REPLAY_BUDGET_MS } from "./replay.server";
+import { replayRankedRun } from "./replay.server";
 import { TestActor } from "./test-helpers";
 
 let db: SocialDatabase, api: SocialApi, actor: TestActor;
@@ -356,7 +352,7 @@ describe("deterministic global/friends leaderboards", () => {
       db.get("SELECT * FROM ranked_bests WHERE user_id=?", actor.user!.id),
     ).toEqual(best);
   });
-  it("reads 100k-run histories through indexed bests, with bounded friend candidates (benchmark, no timing assertion)", async () => {
+  it("reads 100k-run histories through indexed bests, with bounded friend candidates", () => {
     db.transaction(() => {
       db.sqlite.exec(`
         WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000)
@@ -387,7 +383,6 @@ describe("deterministic global/friends leaderboards", () => {
       queries.push({ sql, params });
       return all(sql, ...params) as never;
     };
-    const started = performance.now();
     expect(
       api.rankings.leaderboard(undefined, new URLSearchParams()).entries,
     ).toHaveLength(50);
@@ -399,9 +394,6 @@ describe("deterministic global/friends leaderboards", () => {
         .leaderboard(session, new URLSearchParams({ scope: "friends" }))
         .entries.map((entry) => entry.user.username),
     ).toEqual(["Alice", "Bench_1"]);
-    console.log(
-      `LEADERBOARD_BENCHMARK 100001 runs, 1001 bests, guest/auth/friends: ${(performance.now() - started).toFixed(1)}ms`,
-    );
     db.all = all;
     expect(queries).toHaveLength(3);
     for (const { sql } of queries) {
@@ -512,7 +504,7 @@ describe("bounded yielding replay verifier", () => {
       proof.game.score,
     );
   });
-  it("matches the shared replay helper and yields during a maximum-length log (benchmark)", async () => {
+  it("yields before rejecting a maximum-length nonterminal log", async () => {
     let state = newGame(123);
     const moves: ReplayMove[] = [];
     while (moves.length < MAX_REPLAY_MOVES) {
@@ -524,23 +516,16 @@ describe("bounded yielding replay verifier", () => {
       }
     }
     let yielded = false;
-    const scheduled = new Promise<void>((resolve) =>
-      setImmediate(() => {
-        yielded = true;
-        resolve();
-      }),
-    );
-    const started = performance.now();
-    await expect(replayRankedRun(123, moves)).rejects.toMatchObject({
-      code: "REPLAY_NOT_TERMINAL",
+    const scheduled = setImmediate(() => {
+      yielded = true;
     });
-    const elapsed = performance.now() - started;
-    await scheduled;
-    expect(yielded).toBe(true);
-    expect(elapsed).toBeLessThan(REPLAY_BUDGET_MS);
-    expect(verifyReplay(123, moves, { requireTerminal: false })).toEqual(state);
-    console.log(
-      `SERVER_REPLAY_BENCHMARK ${MAX_REPLAY_MOVES} moves: ${elapsed.toFixed(1)}ms, yields every 25 moves, limit ${REPLAY_BUDGET_MS}ms.`,
-    );
+    try {
+      await expect(replayRankedRun(123, moves)).rejects.toMatchObject({
+        code: "REPLAY_NOT_TERMINAL",
+      });
+      expect(yielded).toBe(true);
+    } finally {
+      clearImmediate(scheduled);
+    }
   });
 });

@@ -379,7 +379,7 @@ describe("automatic account continuation", () => {
     await second.coordinator.keepLocal();
     expect(first.server.cloud().snapshot?.game.moves).toBe(1);
   });
-  it("does not upload account A's board or outbox to account B, and ignores an in-flight response for A", async () => {
+  it("does not upload account A's board or outbox to account B", async () => {
     const { server, coordinator } = setup();
     coordinator.setOwner("a");
     await coordinator.flush();

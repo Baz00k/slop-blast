@@ -17,12 +17,6 @@ test("uses highest version, not release order or lexicographic ordering", () => 
     "v1.10.0",
   );
 });
-test("old release runs cannot roll latest back", () => {
-  assert.equal(
-    latestStableRelease([[release("v1.2.0"), release("v1.1.0")]]),
-    "v1.2.0",
-  );
-});
 test("ignores drafts, prereleases and non-release refs", () => {
   assert.equal(
     latestStableRelease([

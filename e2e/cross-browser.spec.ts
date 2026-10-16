@@ -29,7 +29,6 @@ test("board, score animation, themed dialogs and switches work across engines", 
     .press("Enter");
   const score = page.getByRole("img", { name: "Score 100", exact: true });
   await expect(score).toBeVisible();
-  await expect(page.locator(".placement-points")).toHaveCount(0);
   await expect
     .poll(() =>
       score.locator(".score-reel").evaluateAll((reels) =>

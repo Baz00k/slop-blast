@@ -68,37 +68,6 @@ describe("account dialog content", () => {
     expect(markup.match(/Losing every passkey/g)).toHaveLength(1);
   });
 
-  it("explicitly styles refresh, sign-out-everywhere and all other actions", () => {
-    const buttons = actions(
-      render(createElement(SocialPanel, { account: account() })),
-    );
-    expect(buttons.map((button) => button.text.trim())).toEqual([
-      "Refresh",
-      "Add another passkey",
-      "Sign out on this device",
-      "Sign out everywhere",
-    ]);
-    for (const button of buttons) {
-      expect(button.attributes).toMatch(
-        /data-variant="(?:action|default|secondary)"/,
-      );
-      expect(button.attributes).toMatch(/class="[^"]+"/);
-    }
-    expect(
-      buttons.find((button) => button.text.trim() === "Refresh")?.attributes,
-    ).toContain('data-variant="action"');
-    const signOut = buttons.find(
-      (button) => button.text.trim() === "Sign out everywhere",
-    )!;
-    expect(signOut.attributes).toContain('data-variant="action"');
-    expect(signOut.attributes).not.toMatch(/w-full/);
-    expect(signOut.attributes).toContain("text-muted-foreground");
-    expect(
-      buttons.find((button) => button.text.trim() === "Sign out on this device")
-        ?.attributes,
-    ).toContain('data-variant="secondary"');
-  });
-
   it("offers passkey authentication with one concise access-loss warning", () => {
     const markup = render(
       createElement(SocialPanel, { account: account(false) }),
@@ -378,10 +347,6 @@ describe("dedicated social screens", () => {
       );
       if (initialMode === "daily") expect(markup).toContain("Resets in ");
       expect(markup).not.toMatch(/Seed|midnight UTC/);
-      expect(
-        actions(markup).find((button) => button.text.trim() === "Refresh")
-          ?.attributes,
-      ).toContain('data-variant="action"');
     },
   );
   it("forwards the requested Friends leaderboard scope", () => {

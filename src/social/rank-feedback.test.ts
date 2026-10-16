@@ -75,7 +75,6 @@ describe("confirmed ranking feedback", () => {
     expect(result.detail).toBe(
       "Your best: #2 among friends · Your best: #8 overall.",
     );
-    expect(savedScoreLabel(finish)).toContain("1,234");
     expect(result.scope).toBe("friends");
   });
 

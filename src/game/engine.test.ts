@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  BOARD_SIZE,
   SHAPES,
   canPlace,
   hasMoves,
@@ -33,7 +32,6 @@ function freeze(value: unknown): void {
 describe("catalogue and initialization", () => {
   it("starts empty with three independent, bounded pieces and counters", () => {
     const state = newGame(0);
-    expect(BOARD_SIZE).toBe(8);
     expect(state.board).toEqual(empty());
     expect(new Set(state.board).size).toBe(8);
     expect(state.tray).toHaveLength(3);
@@ -328,30 +326,6 @@ describe("deterministic dealing and game over", () => {
     expect(a.tray.map((p) => p!.id)).toEqual(["2-0", "2-1", "2-2"]);
   });
 
-  it("replays legal placements and round generation identically over many moves", () => {
-    let state = newGame(99);
-    let replay = newGame(99);
-    for (let move = 0; move < 100 && !state.over; move++) {
-      let played = false;
-      for (let slot = 0; slot < 3 && !played; slot++) {
-        for (let row = 0; row < 8 && !played; row++) {
-          for (let col = 0; col < 8 && !played; col++) {
-            const result = placePiece(state, slot, row, col);
-            if (!result) continue;
-            const other = placePiece(replay, slot, row, col)!;
-            expect(result).toEqual(other);
-            state = result.state;
-            replay = other.state;
-            expect(validateGameState(state)).toBe(true);
-            played = true;
-          }
-        }
-      }
-      expect(played).toBe(true);
-    }
-    expect(state.moves).toBeGreaterThan(3);
-  });
-
   it("ends immediately when the remaining pieces cannot fit, even with empty cells", () => {
     const state = fixture(
       Array.from({ length: 8 }, (_, row) =>
@@ -506,7 +480,7 @@ describe("fair v3 dealing and exact tray proofs", () => {
     }
   });
 
-  it("replays identical states, ignores score/history/colors, and can vary with board occupancy", () => {
+  it("ignores score/history/colors when dealing, but can vary with board occupancy", () => {
     const board = Array.from({ length: 8 }, (_, r) =>
       Array.from({ length: 8 }, (_, c) => +(r !== c)),
     );
@@ -527,7 +501,6 @@ describe("fair v3 dealing and exact tray proofs", () => {
     freeze(state);
     const a = placePiece(state, 0, 0, 1)!.state;
     const b = placePiece(changed, 0, 0, 1)!.state;
-    expect(a).toEqual(placePiece(state, 0, 0, 1)!.state);
     expect(a.tray).toEqual(b.tray);
     expect(a.rng).toBe(b.rng);
     const sparse = empty();

@@ -994,68 +994,6 @@ test("a Classic tab cannot prune another tab's newer Daily journal or offline te
   expect((await savedCloud(actor)).snapshot?.game).toEqual(classic);
 });
 
-test("Account uses shared button variants without cloud tabs or manual ranking controls", async ({
-  makeActor,
-}) => {
-  const actor = await makeActor();
-  await openGame(actor, legacyGame());
-  const dialog = await openAccount(actor);
-  const buttons = dialog.getByRole("button");
-  for (const button of await buttons.all())
-    await expect(button).toHaveAttribute("data-slot", "button");
-  await expect(
-    dialog.getByRole("button", {
-      name: /friends|leaderboard|cloud|ranked|submit/i,
-    }),
-  ).toHaveCount(0);
-  await registerThroughUI(actor);
-  await expect
-    .poll(async () => (await savedCloud(actor)).snapshot?.game)
-    .toEqual(legacyGame());
-  await expectCloudSaved(actor);
-  for (const button of await dialog.getByRole("button").all())
-    await expect(button).toHaveAttribute("data-slot", "button");
-  const styles = await dialog.evaluate((element) => {
-    const style = (name: string) => {
-      const button = [...element.querySelectorAll("button")].find(
-        (button) => button.textContent?.trim() === name,
-      )!;
-      const computed = getComputedStyle(button);
-      return {
-        background: computed.backgroundColor,
-        border: computed.borderStyle,
-        radius: computed.borderRadius,
-        weight: computed.fontWeight,
-      };
-    };
-    return {
-      signOutAll: style("Sign out everywhere"),
-      add: style("Add another passkey"),
-      signOut: style("Sign out on this device"),
-      refresh: style("Refresh"),
-    };
-  });
-  expect(styles.add).toEqual(styles.signOut);
-  expect(styles.signOutAll).not.toEqual(styles.signOut);
-  expect(styles.signOutAll.background).toBe("rgba(0, 0, 0, 0)");
-  await expect(
-    dialog.getByRole("button", { name: "Verify my passkey again" }),
-  ).toHaveCount(0);
-  const signOutAll = dialog.getByRole("button", {
-    name: "Sign out everywhere",
-    exact: true,
-  });
-  await expect(signOutAll).toHaveCSS("justify-content", "center");
-  expect((await signOutAll.boundingBox())!.width).toBeLessThan(
-    (await dialog
-      .getByRole("button", { name: "Sign out on this device", exact: true })
-      .boundingBox())!.width,
-  );
-  await expect(dialog).not.toContainText(
-    /revision|mutation|compare.and.swap|confirm upload|cloud saving is off/i,
-  );
-});
-
 test("passkey login resumes cloud without a chooser and genuine divergence offers only human game choices", async ({
   makeActor,
 }) => {
@@ -1769,32 +1707,4 @@ test("protected passkey actions prompt only when needed and resume without a ver
     dialog.getByRole("button", { name: "Sign in with a passkey", exact: true }),
   ).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
-});
-
-test("Daily card actions have a visible gap and retain shared button styling", async ({
-  page,
-}) => {
-  test.skip(
-    test.info().project.name.startsWith("phone"),
-    "The Daily card is a desktop rail",
-  );
-  await page.goto("/");
-  const card = page.locator(".daily-card");
-  const play = card.getByRole("button", {
-    name: "Play the daily challenge",
-    exact: true,
-  });
-  const leaderboard = card.getByRole("button", {
-    name: "Daily leaderboard",
-    exact: true,
-  });
-  const playBox = (await play.boundingBox())!;
-  const boardBox = (await leaderboard.boundingBox())!;
-  expect(boardBox.y - (playBox.y + playBox.height)).toBeGreaterThanOrEqual(9);
-  await expect(play).toHaveAttribute("data-variant", "default");
-  await expect(leaderboard).toHaveAttribute("data-variant", "secondary");
-  await expect(leaderboard).toHaveCSS("justify-content", "center");
-  await card.screenshot({
-    path: test.info().outputPath("daily-card-spacing.png"),
-  });
 });

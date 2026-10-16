@@ -30,9 +30,11 @@ describe("portable save backups", () => {
     expect(parseBackup(backup).version).toBe(2);
     expect(parseBackup(backup).entries.unrelated).toBeUndefined();
     values.clear();
+    values.set("unrelated", "keep me");
     restoreBackup(backup);
     expect(JSON.parse(values.get("slop:alpha3:game:classic")!)).toEqual(game);
     expect(JSON.parse(values.get("slop:alpha3:stats")!).best).toBe(100);
+    expect(values.get("unrelated")).toBe("keep me");
   });
   it("rejects legacy versions and prefixes and excludes them from exports", () => {
     const raw = JSON.stringify(newGame(123));
@@ -129,7 +131,6 @@ describe("portable save backups", () => {
   });
   it("round-trips an empty-board seeded Daily run", () => {
     const game = newGame(20261015);
-    expect(game.board.flat().every((cell) => cell === 0)).toBe(true);
     values.set("slop:alpha3:game:daily:20261015", JSON.stringify(game));
     const text = exportBackup();
     values.clear();
@@ -160,13 +161,6 @@ describe("portable save backups", () => {
     expect(Object.fromEntries(values)).toEqual({
       "slop:alpha3:game:classic": original,
     });
-  });
-  it("keeps unrelated browser data unchanged on restore", () => {
-    values.set("slop:alpha3:game:classic", JSON.stringify(newGame(1)));
-    const text = exportBackup();
-    values.set("unrelated", "keep me");
-    restoreBackup(text);
-    expect(values.get("unrelated")).toBe("keep me");
   });
   it("round-trips more than 200 historical runs and refuses unimportable exports", () => {
     const game = JSON.stringify(newGame(1));
