@@ -177,7 +177,9 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
       actor.request("POST", "register/verify", { response }),
       actor.request("POST", "register/verify", { response }),
     ]);
-    expect(responses.map((r) => r.status).sort()).toEqual([200, 429]);
+    expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+      200, 429,
+    ]);
     expect(db.get<{ n: number }>("SELECT count(*) AS n FROM users")!.n).toBe(1);
   });
   it("rejects missing UV, wrong RP binding and credential id mismatches", async () => {
@@ -309,9 +311,9 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
         }),
       }),
     ]);
-    expect(responses.map((response) => response.status).sort()).toEqual([
-      200, 400,
-    ]);
+    expect(
+      responses.map((response) => response.status).sort((a, b) => a - b),
+    ).toEqual([200, 400]);
     expect(
       db.get<{ counter: number }>("SELECT counter FROM credentials")!.counter,
     ).toBe(1);

@@ -552,12 +552,13 @@ test("last legal move produces game over, final score and a working replay", asy
 test("seeded challenge reproduces pieces across two deals and fresh sessions", async ({
   page,
   browser,
+  baseURL,
 }) => {
   const seed = 711;
   const key = `slop:alpha3:game:challenge:${seed}`;
   const initial = newGame(seed);
   const otherContext = await browser.newContext({
-    baseURL: "http://localhost:4173",
+    baseURL,
     hasTouch: test.info().project.name.startsWith("phone"),
   });
   try {
@@ -702,6 +703,7 @@ test("Daily replays its original seed overnight and selects today on reload", as
 
 test("leaving a challenge clears its URL and restores Classic after reload", async ({
   page,
+  baseURL,
 }) => {
   await page.goto("/?seed=711");
   await expect(page.locator(".mode-label")).toHaveText("FRIEND CHALLENGE");
@@ -713,7 +715,7 @@ test("leaving a challenge clears its URL and restores Classic after reload", asy
     })
     .getByRole("button", { name: "Classic", exact: true })
     .click();
-  await expect(page).toHaveURL("http://localhost:4173/");
+  await expect(page).toHaveURL(new URL("/", baseURL).href);
   await expect(page.locator(".mode-label")).toHaveText("CLASSIC");
   const classic = await saved(page);
   await page.reload();

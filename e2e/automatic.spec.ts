@@ -313,7 +313,10 @@ async function playGameMove(
 async function assertNoStoredSecrets(actor: Actor) {
   const session = success(await read<SocialSession>(actor, "session"));
   const stored = await actor.page.evaluate(() =>
-    JSON.stringify({ ...localStorage, ...sessionStorage }),
+    JSON.stringify({
+      local: Object.fromEntries(Object.entries(localStorage)),
+      session: Object.fromEntries(Object.entries(sessionStorage)),
+    }),
   );
   expect(stored).not.toContain(session.csrfToken);
   const cookies = await actor.context.cookies();

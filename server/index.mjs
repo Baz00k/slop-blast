@@ -10,7 +10,7 @@ const { default: start, initializeSocial } =
   await import("../dist/server/server.js");
 if (typeof initializeSocial !== "function")
   throw new Error("Built server is missing its account initialization hook.");
-await initializeSocial();
+initializeSocial();
 const fetch = await createAppHandler({
   clientDirectory: fileURLToPath(new URL("../dist/client", import.meta.url)),
   startHandler: (request) => start.fetch(request),

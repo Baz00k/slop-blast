@@ -1,22 +1,13 @@
 version: 2
 updates:
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      development:
-        dependency-type: development
-      react:
-        patterns: [react, react-dom, '@types/react', '@types/react-dom']
+  # Dependabot cannot regenerate nub.lock yet; update JS deps with nub update.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     groups:
       actions:
-        patterns: ['*']
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule:

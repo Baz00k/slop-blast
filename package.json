@@ -9,16 +9,19 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build && node runtime/build-offline.mjs && tsc -b",
-    "preview": "npm run start",
+    "preview": "nub run start",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "test:server": "node --test server/*.test.mjs",
     "test:e2e": "playwright test",
     "test:cross-browser": "playwright test --config playwright.cross-browser.config.ts",
-    "format": "prettier --write src runtime server vite.config.ts vitest.config.ts \"!src/routeTree.gen.ts\"",
-    "format:check": "prettier --check src runtime server vite.config.ts vitest.config.ts \"!src/routeTree.gen.ts\"",
-    "check": "npm run test && npm run test:server && npm run build",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "lint": "oxlint --deny-warnings .",
+    "lint:fix": "oxlint --fix --deny-warnings .",
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "check": "nub run format:check && nub run lint && nub run test && nub run test:server && nub run test:scripts && nub run build",
     "start": "node server/index.mjs"
   },
   "dependencies": {
@@ -44,12 +47,23 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "prettier": "^3.9.10",
+    "oxfmt": "0.73.0",
+    "oxlint": "1.88.0",
+    "oxlint-tsgolint": "7.0.2004",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.0.5",
-    "workbox-build": "^7.4.1"
+    "workbox-build": "^7.4.1",
+    "workbox-window": "7.4.1"
+  },
+  "packageManager": "nub@0.9.6",
+  "devEngines": {
+    "packageManager": {
+      "name": "nub",
+      "version": "^0.9.6",
+      "onFail": "ignore"
+    }
   }
 }
