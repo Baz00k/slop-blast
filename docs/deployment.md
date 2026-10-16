@@ -95,12 +95,14 @@ volumes:
 Start with the matching restore image and without the build override, keeping the original public origin and RP ID configuration. Include any hosting-specific overrides in this command:
 
 ```sh
-export APP_IMAGE="$RESTORE_IMAGE"
+export APP_IMAGE="${RESTORE_IMAGE:?Set the matching restore image}"
 docker compose -f compose.yaml -f compose.restore.yaml \
   up -d --no-build --pull never
 ```
 
-Restrict public traffic during the recovery rehearsal. Include any hosting-specific overrides in the restore command. Verify health, real passkey sign-in and a known save, friendship and score before reopening access. Keep the restore override in subsequent deployment commands until the volume selection is made permanent. Restoring loses all changes since the snapshot; communicate that loss window. Unsynced guest progress remains in browser storage and is not in a database snapshot.
+Persist `APP_IMAGE` alongside `RESTORE_VOLUME` and the restore override in the deployment configuration; an exported shell variable alone does not protect a later restart from selecting a different image. Keep the matching image pinned until a deliberate upgrade, then update `APP_IMAGE` while retaining the restored volume.
+
+Restrict public traffic during the recovery rehearsal. Verify health, real passkey sign-in and a known save, friendship and score before reopening access. Keep the restore override in subsequent deployment commands until the volume selection is made permanent. Restoring loses all changes since the snapshot; communicate that loss window. Unsynced guest progress remains in browser storage and is not in a database snapshot.
 
 ## Upgrades and schema rollback
 
