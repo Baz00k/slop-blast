@@ -1,31 +1,113 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import "./score.css";
 
-export default function Score({ value }: { value: number }) {
-  const [shown, setShown] = useState(value);
-  const previous = useRef(value);
-  useEffect(() => {
-    const from = previous.current;
-    previous.current = value;
-    if (
-      value <= from ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      setShown(value);
+const DIGITS = Array.from({ length: 20 }, (_, index) => index % 10);
+
+function DigitReel({
+  quotient,
+  previousQuotient,
+  rolling,
+  place,
+}: {
+  quotient: number;
+  previousQuotient: number;
+  rolling: boolean;
+  place: number;
+}) {
+  const viewport = useRef<HTMLSpanElement>(null);
+  const strip = useRef<HTMLSpanElement>(null);
+  const initialPosition = useRef(previousQuotient % 10);
+  const digit = quotient % 10;
+
+  useLayoutEffect(() => {
+    const reel = strip.current!;
+    const window = viewport.current!;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (!rolling || reduced) {
+      reel.style.transition = "none";
+      reel.style.setProperty("--reel-position", String(digit));
       return;
     }
-    let frame = 0;
-    const start = performance.now();
-    const tick = (time: number) => {
-      const t = Math.min(1, (time - start) / 280);
-      setShown(Math.round(from + (value - from) * (1 - (1 - t) ** 3)));
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
+
+    // Read the *interpolated* position before interrupting an in-flight roll.
+    // Rebase to one revolution so even long sessions need only twenty rows.
+    const transform = getComputedStyle(reel).transform;
+    const height = window.getBoundingClientRect().height;
+    const position =
+      transform === "none" || !height
+        ? previousQuotient % 10
+        : -new DOMMatrixReadOnly(transform).m42 / height;
+    const start = ((position % 10) + 10) % 10;
+    let target = digit;
+    if (
+      target < start - 0.001 ||
+      (Math.abs(target - start) < 0.001 && quotient > previousQuotient)
+    ) {
+      target += 10;
+    }
+
+    reel.style.transition = "none";
+    reel.style.setProperty("--reel-position", String(start));
+    // Commit the equivalent position before starting the next CSS transition.
+    void reel.offsetHeight;
+    reel.style.removeProperty("transition");
+    reel.style.setProperty("--reel-position", String(target));
+  }, [digit, quotient, previousQuotient, rolling]);
+
   return (
-    <strong key={value} aria-label={`Score ${value}`} data-score={value}>
-      {shown.toLocaleString()}
+    <span
+      ref={viewport}
+      className="score-reel"
+      data-place={place}
+      data-digit={digit}
+      aria-hidden="true"
+    >
+      <span
+        ref={strip}
+        className="score-reel-strip"
+        style={{ "--reel-position": initialPosition.current } as CSSProperties}
+      >
+        {DIGITS.map((rowDigit, index) => (
+          <span
+            className="score-reel-digit"
+            data-digit={rowDigit}
+            key={index}
+          />
+        ))}
+      </span>
+    </span>
+  );
+}
+
+export default function Score({ value }: { value: number }) {
+  const [transition, setTransition] = useState({ value, from: value });
+  if (transition.value !== value) {
+    setTransition({ value, from: transition.value });
+  }
+  const from = transition.from;
+
+  return (
+    <strong
+      className="odometer-score"
+      aria-label={`Score ${value}`}
+      data-score={value}
+    >
+      {String(value)
+        .split("")
+        .map((_, index, digits) => {
+          const place = digits.length - index - 1;
+          const divisor = 10 ** place;
+          return (
+            <DigitReel
+              key={place}
+              place={place}
+              quotient={Math.floor(value / divisor)}
+              previousQuotient={Math.floor(from / divisor)}
+              rolling={value > from}
+            />
+          );
+        })}
     </strong>
   );
 }

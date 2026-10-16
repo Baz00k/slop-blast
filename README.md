@@ -10,7 +10,7 @@ Place pieces on the board to complete rows and columns. Each placed block earns 
 
 **Under Rules 3, every fresh Classic tray has a solution.** The dealer proposes varied, size-weighted triples and accepts only a verified placement sequence, with a bounded constructive fallback. This reduces the old small-piece bias without dropping the fairness guarantee. It never uses score, session length, spending, or performance targets. Your choices can still block the remaining pieces. This is our contract, not a claim to reproduce the original's unpublished algorithm.
 
-**Daily puzzles** have a prefilled board, three fixed pieces, and a line-clear target. Solve the position in three moves; there are no refills. Authored puzzle templates rotate and reflect deterministically each day. Classic friend links share a starting seed; identical boards and moves produce identical future sets. Shared scores remain self-reported, not server-verified.
+**Daily challenge** is endless Classic play with a forced UTC-date seed. Everyone starts with the same three pieces; identical boards and moves produce identical future trays. There is no move limit or simple finite puzzle. Replay the same day or share its seed with a friend. Shared scores remain self-reported, not server-verified.
 
 Eleven original **block skins** change the blocks themselves, independently of the three overall themes: Gems, Jellies, Candy, Pixels, Cheese, Fuzzy, Glass, Slime, Single color, Rainbow, and Leather. A clean sweep cycles skins automatically; disable this in Settings or choose a fixed skin at any time without altering the run.
 
@@ -18,11 +18,11 @@ Eleven original **block skins** change the blocks themselves, independently of t
 
 ## Sound, haptics and controls
 
-Enable sound in Settings or the game toolbar. Enabling it plays a preview; **Test sound** plays the clear chime. Audio unlocks directly from user gestures and schedules after the audio context resumes. Physical output still depends on browser/device audio policy and volume.
+Enable sound in Settings or the game toolbar. Enabling it plays a short preview. Audio unlocks directly from user gestures and schedules after the audio context resumes. Physical output still depends on browser/device audio policy and volume.
 
 Android browsers with Vibration API support can vibrate on placement. **iPhone Safari does not support web vibration**, including installed web apps; its haptic option is disabled with an explanation. No unsupported workaround is presented as working haptics.
 
-Touch dragging has a modest 1.22× movement gain; mouse remains 1:1. Main mobile gameplay is a fixed viewport, with scrolling restricted to secondary dialogs. Page theme (Arcade, Bloom, Midnight) styles the whole app, including dialogs; block skins remain independent.
+Touch dragging has a 1.5× movement gain; mouse remains 1:1. Completed rows and columns are highlighted before placement, independently of the active skin. Score digits roll vertically like an odometer, with instant updates under reduced motion. Main mobile gameplay is a fixed viewport, with scrolling restricted to secondary dialogs. Page theme (Arcade, Bloom, Midnight) styles the whole app, including dialogs; block skins remain independent. Install controls hide in standalone/installed windows and after the browser reports installation.
 
 ## Install on your home screen
 
@@ -71,7 +71,7 @@ docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml up --
 curl --fail http://localhost:8080/healthz
 ```
 
-Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.2.0` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
+Open <http://localhost:8080>. The local override binds only to loopback. For production, the base Compose file pins `ghcr.io/baz00k/slop-blast:v1.3.0` and publishes no ports. Attach your existing **Traefik** with `compose.traefik.yaml`; no reverse proxy is bundled. HTTPS is required on real phones for offline/PWA features. Localhost is a browser exception.
 
 The image builds with Node.js 24, then serves only static files using unprivileged nginx on port 8080. Nginx is a static file server here, not a second reverse proxy. There is no database or persistent server volume. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification.
 
@@ -81,7 +81,7 @@ Prefer the pinned release for controlled upgrades. To follow new stable releases
 
 The familiar 8×8 / three-piece / simultaneous-clear / no-rotation loop is retained. Our scoring is explicit rather than claimed identical to the original. [Gameplay research](docs/gameplay-fidelity.md) distinguishes publisher evidence from unpublished or version-dependent rules, including adaptive generation and automatic skin swaps. Skins are original artwork/CSS, not extracted assets.
 
-Unit tests cover generator witnesses, adversarial boards, scoring, finite puzzle objectives, audio lifecycle and backup validation. Browser tests cover production offline play, Chromium touch input, visible text/animations, phone scroll lock, themes, skins, saves, and dialogs. Physical-device testing remains separate; emulation and audio scheduling are not a claim of physical audio/haptic output.
+Unit tests cover generator witnesses, adversarial boards, scoring, audio lifecycle and backup validation. Browser tests cover production offline play, Chromium touch input, rolling digits, clear previews, installed display modes, daily seeds, phone scroll lock, themes, skins, saves, and dialogs. Physical-device testing remains separate; emulation and audio scheduling are not a claim of physical audio/haptic output.
 
 Dependabot checks npm, Docker and GitHub Actions weekly. The app uses the current stable TypeScript 7/Vite 8/React 19 toolchain; Node types track the deployed Node 24 LTS runtime. [Stack evaluation](docs/stack-evolution.md) explains why a TanStack Start/account migration is staged rather than bundled into gameplay fixes.
 

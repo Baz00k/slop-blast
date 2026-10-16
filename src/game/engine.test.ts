@@ -590,6 +590,15 @@ describe("fair v3 dealing and exact tray proofs", () => {
 });
 
 describe("persisted state validation", () => {
+  it.each([undefined, null, {}, { lines: 2, moves: 3 }])(
+    "rejects obsolete finite Daily goal properties: %j",
+    (goal) => {
+      const state = { ...newGame(123), goal };
+      expect(validateGameState(state)).toBe(false);
+      expect(state).toEqual({ ...newGame(123), goal });
+    },
+  );
+
   it.each([undefined, 1, 2])(
     "rejects obsolete rules version %s without migrating",
     (rulesVersion) => {

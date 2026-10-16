@@ -1,6 +1,6 @@
 services:
   slop-blast:
-    image: ${SLOP_BLAST_IMAGE:-ghcr.io/baz00k/slop-blast:v1.2.0}
+    image: ${SLOP_BLAST_IMAGE:-ghcr.io/baz00k/slop-blast:v1.3.0}
     restart: unless-stopped
     read_only: true
     tmpfs:

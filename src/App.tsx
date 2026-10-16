@@ -60,7 +60,7 @@ import {
 import Modal from "./Modal";
 import Score from "./Score";
 import { dragPosition, visitHeadline } from "./interaction";
-import { createDailyPuzzle } from "./game/puzzle";
+import { isStandalone } from "./install";
 import { nextSkin, skins, validAppearance, type Appearance } from "./skins";
 import { version } from "../package.json";
 import { exportBackup, parseBackup, restoreBackup } from "./backup";
@@ -99,9 +99,11 @@ const themes: { id: Theme; name: string; caption: string }[] = [
   { id: "mono", name: "Midnight", caption: "Cool, calm, collected" },
 ];
 const initialChallenge = challengeSeed();
-const linkedPuzzle =
+const linkedDaily =
   initialChallenge !== null &&
-  new URLSearchParams(location.search).get("puzzle") === "1";
+  ["daily", "puzzle"].some(
+    (key) => new URLSearchParams(location.search).get(key) === "1",
+  );
 type Session = { mode: Mode; seed: number };
 const session = read<Session | null>("session", null, (v): v is Session => {
   const s = v as Session | null;
@@ -114,14 +116,12 @@ const session = read<Session | null>("session", null, (v): v is Session => {
   );
 });
 const initialMode: Mode = initialChallenge
-  ? linkedPuzzle
+  ? linkedDaily
     ? "daily"
     : "challenge"
   : (session?.mode ?? "classic");
 const initialSeed =
-  initialChallenge ??
-  session?.seed ??
-  (initialMode === "daily" ? dailySeed() : undefined);
+  initialChallenge ?? (initialMode === "daily" ? dailySeed() : session?.seed);
 const keyFor = (mode: Mode, seed?: number) =>
   mode === "classic" ? "classic" : `${mode}:${seed}`;
 function PieceView({
@@ -159,9 +159,7 @@ export default function App() {
   const [game, setGame] = useState<GameState>(
     () =>
       loadGame(keyFor(initialMode, initialSeed)) ??
-      (initialMode === "daily"
-        ? createDailyPuzzle(initialSeed ?? dailySeed()).game
-        : newGame(initialSeed ?? randomSeed())),
+      newGame(initialSeed ?? randomSeed()),
   );
   const [settings, setSettings] = useState(loadSettings);
   const [appearance, setAppearance] = useState(() =>
@@ -192,6 +190,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [storageWarning, setStorageWarning] = useState(false);
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
+  const [installed, setInstalled] = useState(isStandalone);
   const [shareUrl, setShareUrl] = useState("");
   const [pendingBackup, setPendingBackup] = useState<string | null>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
@@ -209,7 +208,6 @@ export default function App() {
     updateServiceWorker,
   } = useRegisterSW();
   const closePanel = useCallback(() => setPanel(null), []);
-  const puzzleWon = !!game.goal && game.lines >= game.goal.lines;
   const activePiece = selected === null ? null : game.tray[selected];
   const validHover = !!(
     activePiece &&
@@ -299,7 +297,21 @@ export default function App() {
       setInstallEvent(e as InstallEvent);
     };
     window.addEventListener("beforeinstallprompt", handler);
-    return () => window.removeEventListener("beforeinstallprompt", handler);
+    const queries = ["standalone", "fullscreen", "minimal-ui"].map((mode) =>
+      matchMedia(`(display-mode: ${mode})`),
+    );
+    const update = () => setInstalled(isStandalone());
+    const onInstalled = () => {
+      setInstalled(true);
+      setInstallEvent(null);
+    };
+    queries.forEach((query) => query.addEventListener("change", update));
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handler);
+      window.removeEventListener("appinstalled", onInstalled);
+      queries.forEach((query) => query.removeEventListener("change", update));
+    };
   }, []);
 
   function reset(nextMode = mode, resume = false) {
@@ -315,10 +327,9 @@ export default function App() {
     if (nextMode === "challenge") url.searchParams.set("seed", String(seed));
     else url.searchParams.delete("seed");
     url.searchParams.delete("puzzle");
+    url.searchParams.delete("daily");
     history.replaceState(null, "", url);
-    const next =
-      (resume && loadGame(keyFor(nextMode, seed))) ||
-      (nextMode === "daily" ? createDailyPuzzle(seed).game : newGame(seed));
+    const next = (resume && loadGame(keyFor(nextMode, seed))) || newGame(seed);
     setGame(next);
     gameRef.current = next;
     setMode(nextMode);
@@ -479,10 +490,8 @@ export default function App() {
   async function share() {
     const url = new URL(location.pathname, location.origin);
     url.searchParams.set("seed", String(game.seed));
-    if (game.goal) url.searchParams.set("puzzle", "1");
-    const text = game.goal
-      ? `Slop Blast daily puzzle: ${game.lines}/${game.goal.lines} lines in ${game.moves} moves. Can you solve it?`
-      : `I scored ${format(game.score)} in Slop Blast. Same start, fair trays. Your move!`;
+    if (mode === "daily") url.searchParams.set("daily", "1");
+    const text = `I scored ${format(game.score)} in Slop Blast${mode === "daily" ? " Daily" : ""}. Same seed. Your move!`;
     setShareUrl(url.href);
     if (navigator.share) {
       try {
@@ -504,6 +513,7 @@ export default function App() {
     }
   }
   async function install() {
+    if (installed) return;
     if (!installEvent) {
       setPanel("install");
       return;
@@ -551,7 +561,7 @@ export default function App() {
         </a>
         <nav aria-label="Game modes">
           {nav("classic", "Classic", <Grid2X2 size={20} />)}
-          {nav("daily", "Daily puzzle", <Sun size={21} />)}
+          {nav("daily", "Daily challenge", <Sun size={21} />)}
           {mode === "challenge" &&
             nav("challenge", "Friend challenge", <Heart size={20} />)}
           <button className="nav-item" onClick={() => setPanel("stats")}>
@@ -560,10 +570,12 @@ export default function App() {
           </button>
         </nav>
         <div className="sidebar-bottom">
-          <button className="install-link" onClick={() => void install()}>
-            <ArrowDownToLine size={17} /> Install the app{" "}
-            <ChevronRight size={16} />
-          </button>
+          {!installed && (
+            <button className="install-link" onClick={() => void install()}>
+              <ArrowDownToLine size={17} /> Install the app{" "}
+              <ChevronRight size={16} />
+            </button>
+          )}
           <div className="sidebar-footer">
             <span>Slop Blast {version}</span>
           </div>
@@ -601,7 +613,7 @@ export default function App() {
                 {mode === "classic"
                   ? "CLASSIC"
                   : mode === "daily"
-                    ? "DAILY PUZZLE"
+                    ? "DAILY CHALLENGE"
                     : "FRIEND CHALLENGE"}
               </div>
             </div>
@@ -629,8 +641,8 @@ export default function App() {
                 </span>
               </div>
             </div>
-            {game.goal && (
-              <div className="puzzle-goal" role="status">
+            {mode === "daily" && (
+              <div className="daily-seed" role="status">
                 <time
                   dateTime={String(game.seed).replace(
                     /^(\d{4})(\d{2})(\d{2})$/,
@@ -642,9 +654,7 @@ export default function App() {
                     "$1-$2-$3",
                   )}
                 </time>{" "}
-                · Clear {game.goal.lines} lines ·{" "}
-                {Math.max(0, game.goal.moves - game.moves)} moves left ·{" "}
-                {game.lines}/{game.goal.lines}
+                · Seed {game.seed}
               </div>
             )}
             <div className="board-wrap">
@@ -852,18 +862,8 @@ export default function App() {
                   <div className="over-icon">
                     <Sparkles size={30} />
                   </div>
-                  <h2 id="game-over-title">
-                    {game.goal
-                      ? puzzleWon
-                        ? "Puzzle solved!"
-                        : "Try another approach."
-                      : "That's a wrap."}
-                  </h2>
-                  <p>
-                    {game.goal
-                      ? `${game.lines}/${game.goal.lines} lines cleared in ${game.moves} moves.`
-                      : "No pieces fit."}
-                  </p>
+                  <h2 id="game-over-title">That's a wrap.</h2>
+                  <p>No pieces fit.</p>
                   <strong>
                     {format(game.score)}
                     <small>FINAL SCORE</small>
@@ -873,8 +873,7 @@ export default function App() {
                     className="primary-button"
                     onClick={() => reset()}
                   >
-                    <Play size={17} fill="currentColor" />{" "}
-                    {game.goal ? "Replay puzzle" : "Let's go again"}
+                    <Play size={17} fill="currentColor" /> Let's go again
                   </button>
                   <button className="text-button" onClick={() => void share()}>
                     <Share2 size={16} /> Share this challenge
@@ -889,10 +888,10 @@ export default function App() {
               <div className="daily-art">
                 <Sun size={39} strokeWidth={1.4} />
               </div>
-              <h2>Today's puzzle</h2>
-              <p>A set board. Three moves. Find the clears.</p>
+              <h2>Daily challenge</h2>
+              <p>One shared seed. How far can you go?</p>
               <button onClick={() => setPanel("daily")}>
-                Play the daily puzzle <ArrowRight size={17} />
+                Play the daily challenge <ArrowRight size={17} />
               </button>
               <span className="daily-date">
                 {new Intl.DateTimeFormat("en", {
@@ -953,10 +952,12 @@ export default function App() {
             <Trophy size={19} />
             Records
           </button>
-          <button onClick={() => void install()}>
-            <ArrowDownToLine size={19} />
-            Install
-          </button>
+          {!installed && (
+            <button onClick={() => void install()}>
+              <ArrowDownToLine size={19} />
+              Install
+            </button>
+          )}
         </nav>
       </main>
 
@@ -1171,17 +1172,6 @@ export default function App() {
                 />
                 <span className="toggle" />
               </label>
-              {settings.sound && (
-                <button
-                  className="secondary-button"
-                  onClick={() => {
-                    void unlockAudio();
-                    void playSound(true, 2);
-                  }}
-                >
-                  Test sound
-                </button>
-              )}
               <label className="setting-row">
                 <span>
                   <Zap size={19} />
@@ -1190,7 +1180,7 @@ export default function App() {
                     <small>
                       {isHapticsSupported()
                         ? "Vibration on this device"
-                        : "Unavailable in this browser. iPhone Safari does not support web vibration."}
+                        : "Unavailable in this browser"}
                     </small>
                   </span>
                 </span>
@@ -1301,6 +1291,7 @@ export default function App() {
                     const url = new URL(location.href);
                     url.searchParams.delete("seed");
                     url.searchParams.delete("puzzle");
+                    url.searchParams.delete("daily");
                     location.replace(url.href);
                   } catch {
                     setToast(
@@ -1332,7 +1323,7 @@ export default function App() {
                 <RotateCcw size={17} />
                 {mode === "classic"
                   ? "Start a new game"
-                  : "Replay the same puzzle"}
+                  : "Replay the same seed"}
               </button>
               <button className="secondary-button" onClick={closePanel}>
                 Keep this one going
@@ -1345,17 +1336,18 @@ export default function App() {
                 <Sun size={50} />
               </div>
               <p className="modal-intro">
-                A prepared board, three pieces, and a clear target. Solve it in
-                three moves. New puzzle at midnight UTC.
+                Classic endless play with a shared seed. A new challenge starts
+                at midnight UTC.
               </p>
               <div className="scoring-box">
                 <ShieldCheck size={22} />
                 <div>
-                  <strong>Find the right order.</strong>
+                  <strong>Same seed. Your choices.</strong>
                   <p>
-                    Clear the required lines before your three pieces run out.
-                    Everyone gets the same board and pieces. No refills, no
-                    timer; replay as often as you like.
+                    Everyone starts with the same three pieces. Identical moves
+                    produce identical future trays; different boards can receive
+                    different trays to keep each new set solvable. No timer or
+                    move limit.
                   </p>
                 </div>
               </div>
@@ -1367,7 +1359,7 @@ export default function App() {
                 className="primary-button"
                 onClick={() => reset("daily", true)}
               >
-                <Play size={17} /> Play today's puzzle
+                <Play size={17} /> Play today's challenge
               </button>
             </>
           )}
@@ -1402,9 +1394,8 @@ export default function App() {
             <>
               <p className="modal-intro">
                 I scored {format(game.score)}. Can you find a little more room?
-                {game.goal
-                  ? "Copy this link to try the same daily board and fixed pieces."
-                  : "Copy this link to start the same Classic challenge. Later sets follow your board, with a solution in every new tray."}
+                Copy this link to start the same seed. Later sets follow your
+                board, with a solution in every new tray.
               </p>
               <input
                 className="share-input"

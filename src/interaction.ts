@@ -1,4 +1,4 @@
-export const DRAG_GAIN = 1.22;
+export const DRAG_GAIN = 1.5;
 export function dragPosition(start: number, current: number, touch: boolean) {
   return start + (current - start) * (touch ? DRAG_GAIN : 1);
 }

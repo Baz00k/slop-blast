@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM node:24-alpine AS build
-ARG VERSION=1.2.0
+ARG VERSION=1.3.0
 ARG REVISION=unknown
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -11,7 +11,7 @@ ENV VITE_APP_VERSION=${VERSION} VITE_APP_REVISION=${REVISION}
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:stable-alpine AS runtime
-ARG VERSION=1.2.0
+ARG VERSION=1.3.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Slop Blast" \
       org.opencontainers.image.source="https://github.com/baz00k/slop-blast" \

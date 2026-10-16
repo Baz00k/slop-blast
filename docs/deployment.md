@@ -4,7 +4,7 @@ Slop Blast is a static React/Vite PWA. The image contains compiled files and an 
 
 ## Production: existing Traefik
 
-The default image is `ghcr.io/baz00k/slop-blast:v1.2.0`. The `v` prefix is intentional and matches the Git release tag. Production `compose.yaml` has no build and publishes **no host ports**. It runs as UID/GID 101 with a read-only root filesystem, temporary `/tmp`, all capabilities dropped, and privilege escalation disabled. No application data volume is required.
+The default image is `ghcr.io/baz00k/slop-blast:v1.3.0`. The `v` prefix is intentional and matches the Git release tag. Production `compose.yaml` has no build and publishes **no host ports**. It runs as UID/GID 101 with a read-only root filesystem, temporary `/tmp`, all capabilities dropped, and privilege escalation disabled. No application data volume is required.
 
 Your Traefik must already have its Docker provider, HTTPS entrypoint, certificates, and HTTP-to-HTTPS redirect configured. Set the external network to the actual Docker network shared with Traefik; Compose does not create it. The domain is a hostname, without a scheme or path.
 
@@ -55,7 +55,7 @@ Keep the scheme, hostname, and port stable. Moving from HTTP to HTTPS, changing 
 Choose a channel deliberately: the base Compose file pins a version for predictable upgrades. `ghcr.io/baz00k/slop-blast:latest` is also supported and tracks the highest published stable SemVer release. It is a moving tag: you must pull it and recreate the container to receive an update. For reproducible deployments and rollback, pin the exact version or registry manifest digest.
 
 ```sh
-export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:v1.2.0
+export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:v1.3.0
 # Alternatively: export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast@sha256:YOUR_MANIFEST_DIGEST
 docker compose -f compose.yaml -f compose.traefik.yaml pull
 docker compose -f compose.yaml -f compose.traefik.yaml up -d --no-build
@@ -88,7 +88,7 @@ Publication is serialized and fails closed if either release/SHA image tag alrea
 ## Verification and cache behavior
 
 ```sh
-docker build --build-arg VERSION=1.2.0 --build-arg REVISION="$(git rev-parse HEAD)" -t slop-blast:ci .
+docker build --build-arg VERSION=1.3.0 --build-arg REVISION="$(git rev-parse HEAD)" -t slop-blast:ci .
 bash scripts/smoke-container.sh slop-blast:ci
 ```
 

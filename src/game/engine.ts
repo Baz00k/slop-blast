@@ -3,8 +3,6 @@ export type Board = Cell[][];
 export type Piece = { id: string; shape: number[][]; color: number };
 export type GameState = {
   rulesVersion: 3;
-  /** Finite puzzle objective, measured from the puzzle's zeroed counters. */
-  goal?: { lines: number; moves: number };
   board: Board;
   tray: (Piece | null)[];
   score: number;
@@ -377,15 +375,6 @@ export function hasMoves(board: Board, tray: (Piece | null)[]): boolean {
   );
 }
 
-function goalReachedOrExhausted(
-  state: Pick<GameState, "goal" | "lines" | "moves">,
-): boolean {
-  return (
-    !!state.goal &&
-    (state.lines >= state.goal.lines || state.moves >= state.goal.moves)
-  );
-}
-
 function filledLines(board: Board): { rows: number[]; cols: number[] } {
   const rows: number[] = [];
   const cols: number[] = [];
@@ -472,7 +461,7 @@ export function placePiece(
   );
   let rng = state.rng;
   let round = state.round;
-  if (!state.goal && tray.every((item) => item === null)) {
+  if (tray.every((item) => item === null)) {
     round++;
     const next = fairDeal(board, rng, round);
     tray = next.tray;
@@ -490,12 +479,7 @@ export function placePiece(
     movesSinceClear,
     moves: state.moves + 1,
     lines: state.lines + lineCount,
-    over:
-      goalReachedOrExhausted({
-        goal: state.goal,
-        lines: state.lines + lineCount,
-        moves: state.moves + 1,
-      }) || !hasMoves(board, tray),
+    over: !hasMoves(board, tray),
   };
   return { state: nextState, cleared, lineCount, points, allClear };
 }
@@ -538,12 +522,8 @@ export function validateGameState(value: unknown): value is GameState {
   if (!value || typeof value !== "object") return false;
   const state = value as Record<string, unknown>;
   if (state.rulesVersion !== 3) return false;
-  if (state.goal !== undefined) {
-    if (!state.goal || typeof state.goal !== "object") return false;
-    const goal = state.goal as Record<string, unknown>;
-    if (!integer(goal.lines, 1, 16) || !integer(goal.moves, 1, 3)) return false;
-    if (!integer(state.moves, 0, goal.moves)) return false;
-  }
+  // Finite Daily saves used different boards and must not resume as Classic.
+  if ("goal" in state) return false;
   if (
     !Array.isArray(state.board) ||
     state.board.length !== BOARD_SIZE ||
@@ -556,12 +536,6 @@ export function validateGameState(value: unknown): value is GameState {
   )
     return false;
   if (!Array.isArray(state.tray) || state.tray.length !== 3) return false;
-  if (
-    state.goal &&
-    (state.round !== 1 ||
-      state.tray.filter((piece) => piece === null).length !== state.moves)
-  )
-    return false;
   const ids = new Set<string>();
   if (
     !Array.from(state.tray).every((piece: unknown) => {
@@ -580,7 +554,7 @@ export function validateGameState(value: unknown): value is GameState {
       ids.add(p.id);
       return true;
     }) ||
-    (!state.goal && state.tray.every((piece) => piece === null))
+    state.tray.every((piece) => piece === null)
   )
     return false;
   if (
@@ -600,7 +574,6 @@ export function validateGameState(value: unknown): value is GameState {
     return false;
   return (
     state.over ===
-    (goalReachedOrExhausted(value as GameState) ||
-      !hasMoves(state.board as Board, state.tray as (Piece | null)[]))
+    !hasMoves(state.board as Board, state.tray as (Piece | null)[])
   );
 }
