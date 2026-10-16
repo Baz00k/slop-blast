@@ -37,41 +37,27 @@ export function useAccount() {
     "account",
   );
   const access = useRef<SessionAccess | null>(null);
-  if (!access.current) access.current = new SessionAccess();
-  const transport = access.current;
+  if (access.current === null) access.current = new SessionAccess();
   const [sessionState, setSessionState] = useState({
     ready: false,
     refreshing: false,
-    epoch: transport.epoch,
+    epoch: 0,
   });
-  transport.onChange = () => {
-    setSession(transport.session);
-    setSessionState({
-      ready: transport.ready,
-      refreshing: transport.refreshing,
-      epoch: transport.epoch,
-    });
-  };
-  transport.onError = (message) => {
-    setFeedbackScope("account");
-    setError(message);
-  };
-  transport.onInvalidate = () => WebAuthnAbortService.cancelCeremony();
   const operation = useRef(false);
   const alive = useRef(true);
   const adopt = useCallback(
-    (next: SocialSession | null) => transport.adopt(next),
-    [transport],
+    (next: SocialSession | null) => access.current!.adopt(next),
+    [],
   );
-  const refresh = useCallback(() => transport.refresh(), [transport]);
+  const refresh = useCallback(() => access.current!.refresh(), []);
   const call = useCallback(
     <T>(
       path: string,
       method = "GET",
       body?: unknown,
       signal?: AbortSignal,
-    ): Promise<T> => transport.call<T>(path, method, body, signal),
-    [transport],
+    ): Promise<T> => access.current!.call<T>(path, method, body, signal),
+    [],
   );
   const run = useCallback(
     async (
@@ -85,52 +71,53 @@ export function useAccount() {
       setBusy(label);
       setError("");
       setNotice("");
+      let succeeded = false;
       try {
         await action();
-        return true;
+        succeeded = true;
       } catch (error) {
         if (alive.current) {
           setFeedbackScope(scope);
           setError(errorMessage(error));
         }
-        return false;
-      } finally {
-        operation.current = false;
-        if (alive.current) setBusy("");
       }
+      operation.current = false;
+      if (alive.current) setBusy("");
+      return succeeded;
     },
     [],
   );
   const authenticate = useCallback(
     (username?: string, label?: string) =>
       run(username ? "Creating account…" : "Waiting for passkey…", async () => {
+        const transport = access.current!;
         const existing = transport.session?.user;
         await authenticateAccount(transport, ceremonies, username, label);
         writeSocial("session-event", clientId());
         if (!existing)
           setNotice(`Signed in as ${transport.session!.user!.username}.`);
       }),
-    [run, transport],
+    [run],
   );
-  const protectedCall = useCallback(
-    <T>(action: () => Promise<T>) =>
-      withRecentAuthentication(transport, action, async (expected) => {
-        setBusy("Confirm with your passkey…");
-        const verified = await authenticateAccount(
-          transport,
-          ceremonies,
-          undefined,
-          undefined,
-          expected,
-        );
-        writeSocial("session-event", clientId());
-        return verified;
-      }),
-    [transport],
-  );
+  const protectedCall = useCallback(<T>(action: () => Promise<T>) => {
+    const transport = access.current!;
+    return withRecentAuthentication(transport, action, async (expected) => {
+      setBusy("Confirm with your passkey…");
+      const verified = await authenticateAccount(
+        transport,
+        ceremonies,
+        undefined,
+        undefined,
+        expected,
+      );
+      writeSocial("session-event", clientId());
+      return verified;
+    });
+  }, []);
   const addPasskey = useCallback(
     (label: string) =>
       run("Adding passkey…", async () => {
+        const transport = access.current!;
         let generation = transport.epoch;
         const optionsJSON = await protectedCall(() => {
           generation = transport.epoch;
@@ -152,7 +139,7 @@ export function useAccount() {
         });
         setNotice("Passkey added. Keep another working passkey for recovery.");
       }),
-    [call, run, transport, protectedCall],
+    [call, run, protectedCall],
   );
   const removePasskey = useCallback(
     (id: string) =>
@@ -175,6 +162,20 @@ export function useAccount() {
     [call, adopt, refresh, run, protectedCall],
   );
   useEffect(() => {
+    const transport = access.current!;
+    transport.onChange = () => {
+      setSession(transport.session);
+      setSessionState({
+        ready: transport.ready,
+        refreshing: transport.refreshing,
+        epoch: transport.epoch,
+      });
+    };
+    transport.onError = (message) => {
+      setFeedbackScope("account");
+      setError(message);
+    };
+    transport.onInvalidate = () => WebAuthnAbortService.cancelCeremony();
     alive.current = true;
     transport.alive = true;
     void refresh();
@@ -208,7 +209,7 @@ export function useAccount() {
       window.removeEventListener("offline", changed);
       window.removeEventListener("focus", focused);
     };
-  }, [refresh, transport]);
+  }, [refresh]);
   return {
     session,
     ready: sessionState.ready,

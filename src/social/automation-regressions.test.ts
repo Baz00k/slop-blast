@@ -299,12 +299,12 @@ describe("bounded journal lifecycle", () => {
     c.recordMove(s.before, s.after, s.move);
     const old = c.journal!.meta.id;
     server.setCloud({ version: 1, mode: "classic", game: newGame(111) });
-    // Definitive CAS divergence creates the ordinary chooser before useRemote.
+    // Definitive CAS divergence creates the ordinary chooser before adoptRemote.
     c.state.conflict = {
       local: { version: 1, mode: "classic", game: c.game },
       remote: server.cloud().snapshot!,
     };
-    await c.useRemote();
+    await c.adoptRemote();
     expect(c.game.seed).toBe(111);
     expect(keysFor(old)).toEqual([]);
     expect(outbox()).not.toContain(old);

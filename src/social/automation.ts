@@ -1379,7 +1379,7 @@ export class GameAutomation {
     this.persistBinding();
     await this.retrySync();
   }
-  async useRemote() {
+  async adoptRemote() {
     if (!this.state.conflict || !this.owner) return;
     const owner = this.owner;
     const epoch = this.generation;

@@ -11,9 +11,8 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
-    // React Compiler adoption is separate from this tooling migration.
-    "react/refs": "off",
-    "react/set-state-in-effect": "off",
+    "react/refs": "error",
+    "react/set-state-in-effect": "error",
     // Composite game widgets and live regions legitimately use ARIA roles.
     "jsx-a11y/prefer-tag-over-role": "off",
     "jsx-a11y/label-has-associated-control": [
@@ -22,6 +21,12 @@
     ],
   },
   "overrides": [
+    {
+      "files": ["src/social/useGameSocial.ts"],
+      // Explicitly uncompiled adapter reads a mutable coordinator held in a ref.
+      // Its constructor writes journals, so a StrictMode state initializer is unsafe.
+      "rules": { "react/refs": "off" },
+    },
     {
       "files": ["e2e/**/*.ts"],
       // Playwright's fixture callback is named `use`, not React.use.

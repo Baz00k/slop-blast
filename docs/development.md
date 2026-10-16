@@ -2,6 +2,12 @@
 
 Commands live in [`package.json`](../package.json); CI coverage lives in [the check workflow](../.github/workflows/ci.yaml).
 
+## React Compiler and Oxc
+
+When upgrading the experimental native compiler, keep `oxc-transform-react` within the React plugin's peer range and check client compiler diagnostics; server renders are uncompiled.
+
+`useGameSocial` stays outside compilation until its mutable coordinator exposes subscribed immutable snapshots. Preserve lazy ref initialization: StrictMode double-invokes state initializers, and a discarded coordinator would write journal ownership records.
+
 ## Changing CI
 
 For change-selection rules, edit [`scripts/ci-plan.mjs`](../scripts/ci-plan.mjs) and add a regression test for each exemption. Unknown inputs and unavailable history select full coverage. Main compares against the last successful push run: comparing only adjacent commits would let a docs push cancel an unfinished application check and then skip its work. Preserve `check` as the aggregate gate, including when optional jobs are skipped.

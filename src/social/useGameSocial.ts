@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { GameState } from "../game/engine";
 import type { ReplayMove, SaveSnapshot } from "../social-types";
 import { STORAGE_PREFIX } from "../storage";
@@ -14,9 +20,11 @@ export function useGameSocial(
 ) {
   const [version, render] = useState(0);
   const accountRef = useRef(account);
-  accountRef.current = account;
   const replaceRef = useRef(replaceGame);
-  replaceRef.current = replaceGame;
+  useLayoutEffect(() => {
+    accountRef.current = account;
+    replaceRef.current = replaceGame;
+  }, [account, replaceGame]);
   const alive = useRef(false);
   const options = {
     call: account.call,
@@ -29,9 +37,12 @@ export function useGameSocial(
       navigator.locks ? navigator.locks.request("slop-sync", work) : work(),
   };
   const ref = useRef<GameAutomation | null>(null);
-  if (!ref.current) ref.current = new GameAutomation(mode, game, options);
+  if (ref.current === null)
+    ref.current = new GameAutomation(mode, game, options);
   const coordinator = ref.current;
-  coordinator.updateOptions(options);
+  useLayoutEffect(() => {
+    coordinator.updateOptions(options);
+  });
   const owner = account.session?.user?.id ?? null;
 
   useEffect(() => {
@@ -123,7 +134,7 @@ export function useGameSocial(
     syncState: state.syncState,
     conflict: state.conflict,
     keepLocal: () => void coordinator.keepLocal(),
-    useRemote: () => void coordinator.useRemote(),
+    adoptRemote: () => void coordinator.adoptRemote(),
     retrySync: () => void coordinator.retrySync(),
     notice: state.notice,
     error: state.error,

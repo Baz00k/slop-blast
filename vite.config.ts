@@ -11,7 +11,11 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     tanstackStart(),
-    react(),
+    react({
+      compiler: { target: "19", reportDiagnostics: true },
+      // This imperative adapter reads mutable journal state, not React snapshots.
+      exclude: [/\/node_modules\//, /\/social\/useGameSocial\.ts$/],
+    }),
     VitePWA({
       // Start owns the document, so the root route links the manifest explicitly.
       injectRegister: false,

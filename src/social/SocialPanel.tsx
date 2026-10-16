@@ -12,7 +12,7 @@ export type AccountSync = Pick<
   | "syncState"
   | "conflict"
   | "keepLocal"
-  | "useRemote"
+  | "adoptRemote"
   | "retrySync"
   | "notice"
   | "error"
