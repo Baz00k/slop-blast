@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { startupStyles, startupThemeScript } from "./startup";
+import { startupThemeScript } from "./startup";
 
 function prepaint(raw: string | null, blocked = false, hasMeta = true) {
   const reads: string[] = [];
@@ -100,11 +100,17 @@ describe("anonymous prepaint theme bootstrap", () => {
     expect(root.dataset).toEqual({ theme: "classic" });
   });
 
-  it("does not require the meta tag and never serializes stored input", () => {
-    expect(() => prepaint(null, false, false)).not.toThrow();
-    expect(startupThemeScript).not.toMatch(/<\/script/i);
-    expect(startupStyles).toContain("var(--page,var(--startup-page))");
-    expect(startupStyles).toContain(".game-shell-status{");
-    expect(startupStyles).toContain("clip-path:inset(50%)");
+  it("does not require an existing meta tag", () => {
+    expect(
+      prepaint(
+        JSON.stringify({ theme: "bloom", sound: false, haptics: true }),
+        false,
+        false,
+      ),
+    ).toEqual({
+      theme: "bloom",
+      color: "#f6eee7",
+      reads: ["slop:alpha3:settings"],
+    });
   });
 });

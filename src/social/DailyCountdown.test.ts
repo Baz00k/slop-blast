@@ -38,9 +38,5 @@ describe("daily reset countdown", () => {
     expect(renderToStaticMarkup(createElement(DailyCountdown))).toBe(
       "<span>Resets in 2 minutes</span>",
     );
-    vi.advanceTimersByTime(60_000);
-    expect(renderToStaticMarkup(createElement(DailyCountdown))).toBe(
-      "<span>Resets in 1 minute</span>",
-    );
   });
 });

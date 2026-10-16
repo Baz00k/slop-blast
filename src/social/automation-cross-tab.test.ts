@@ -123,7 +123,6 @@ describe("shared-storage journal coordination", () => {
       a.setOwner("a");
       await settle(a);
       const done = terminal(20261016);
-      expect(done).toHaveLength(17);
       online = false;
       play(b, done);
       const id = b.journal!.meta.id;
@@ -156,7 +155,7 @@ describe("shared-storage journal coordination", () => {
       });
       expect(server.cloud("daily").snapshot).toMatchObject({
         game: done.at(-1)!.after,
-        checkpoint: { runId: id, moves: 17 },
+        checkpoint: { runId: id, moves: done.length },
       });
       expect(server.records.games).toBe(1);
       expect(b.state.records?.games).toBe(1);
@@ -230,7 +229,8 @@ describe("shared-storage journal coordination", () => {
     const b = tab(server, "daily", 20261016);
     b.setOwner("a");
     await settle(b);
-    play(b, terminal(20261016));
+    const done = terminal(20261016);
+    play(b, done);
     const id = b.journal!.meta.id;
     server.owner = "b";
     const a = tab(server, "classic", 7);
@@ -242,7 +242,7 @@ describe("shared-storage journal coordination", () => {
     expect(server.calls.slice(start).some((c) => c.body?.runId === id)).toBe(
       false,
     );
-    expect(MoveJournal.load(id)?.remaining).toBe(17);
+    expect(MoveJournal.load(id)?.remaining).toBe(done.length);
     expect(MoveJournal.load(id)?.meta.owner).toBe("a");
     expect(server.records.games).toBe(0);
   });

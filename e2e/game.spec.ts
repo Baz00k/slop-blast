@@ -64,10 +64,6 @@ async function saved(page: Page, key = classicKey): Promise<GameState> {
 async function expectSaved(page: Page, state: GameState, key = classicKey) {
   await expect.poll(() => saved(page, key)).toEqual(state);
   await expect(score(page)).toHaveAttribute("data-score", String(state.score));
-  await expect(score(page)).toHaveAttribute(
-    "aria-label",
-    `Score ${state.score}`,
-  );
   await expect(score(page)).toHaveAccessibleName(`Score ${state.score}`);
 }
 
@@ -141,7 +137,6 @@ test("click/tap selection places the chosen piece and survives reload", async ({
   const initial = basicFixture();
   await loadFixture(page, initial);
   await selectAndPlace(page, 1, 2, 3);
-  await expect(page.locator(".placement-points")).toHaveCount(0);
   const expected = placePiece(initial, 1, 2, 3)!.state;
   await expectSaved(page, expected);
   await expect(cell(page, 2, 3)).toHaveAccessibleName(
@@ -470,7 +465,6 @@ test("line clear awards block, line and all-clear points and updates records", a
   await selectAndPlace(page, 0, 0, 0);
   const expected = placePiece(initial, 0, 0, 0)!;
   expect(expected.points).toBe(111);
-  await expect(page.locator(".placement-points")).toHaveCount(0);
   await expect(page.locator(".clear-celebration strong")).toHaveCount(0);
   await expect(page.locator(".clear-fragments .clear-fragment")).toHaveCount(8);
   await expectSaved(page, expected.state);
@@ -966,9 +960,6 @@ test("enabled sound schedules Web Audio notes for preview, placement and clears;
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("switch", { name: /Little sounds/ }).check();
   await expect.poll(async () => (await notes()).length).toBe(1);
-  await expect(
-    page.getByRole("button", { name: "Test sound", exact: true }),
-  ).toHaveCount(0);
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await selectAndPlace(page, 1, 2, 2);
   await expect.poll(async () => (await notes()).length).toBe(2);

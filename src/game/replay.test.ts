@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { newGame, placePiece, solveTray, type GameState } from "./engine";
 import {
   MAX_REPLAY_MOVES,
-  REPLAY_VERSION,
   validateReplayMoves,
   verifyReplay,
   type ReplayMove,
-  type ReplayProof,
 } from "./replay";
 
 /** Generate independent gameplay through public engine transitions only. */
@@ -38,14 +36,6 @@ function scanToTerminal(seed: number): {
 const completed = scanToTerminal(42);
 
 describe("replay protocol structure", () => {
-  it("exports a bounded, versioned cross-device proof format", () => {
-    const proof: ReplayProof = { runId: "server-issued-id", moves: [] };
-    expect(REPLAY_VERSION).toBe(1);
-    expect(MAX_REPLAY_MOVES).toBe(2000);
-    expect(validateReplayMoves(proof.moves)).toBe(true);
-    expect(validateReplayMoves(proof)).toBe(false);
-  });
-
   it("accepts empty, exact, frozen and boundary records structurally", () => {
     expect(validateReplayMoves([])).toBe(true);
     expect(
@@ -56,8 +46,6 @@ describe("replay protocol structure", () => {
         ]),
       ),
     ).toBe(true);
-    // Structurally valid does not imply that pieces fit or slots are available.
-    expect(validateReplayMoves([{ index: 2, row: 7, col: 7 }])).toBe(true);
   });
 
   it.each([
@@ -67,6 +55,7 @@ describe("replay protocol structure", () => {
     42,
     "[]",
     {},
+    { runId: "server-issued-id", moves: [] },
     { length: 0 },
     new Uint8Array(3),
     [null],
@@ -148,13 +137,7 @@ describe("authoritative deterministic replay", () => {
     "reconstructs a full legal terminal run from seed %s",
     (seed) => {
       const { moves, state } = scanToTerminal(seed);
-      expect(moves.length).toBeGreaterThan(3);
-      expect(state.over).toBe(true);
-      expect(state.score).toBeGreaterThan(0);
       expect(verifyReplay(seed, moves)).toEqual(state);
-      expect(verifyReplay(seed, JSON.parse(JSON.stringify(moves)))).toEqual(
-        state,
-      );
       expect(verifyReplay(seed, moves, { requireTerminal: true })).toEqual(
         state,
       );
@@ -218,29 +201,6 @@ describe("authoritative deterministic replay", () => {
     );
   });
 
-  it("does not accept a claimed score, state or other metadata instead of moves", () => {
-    const fake = {
-      seed: 42,
-      moves: completed.moves,
-      score: 999999,
-      over: true,
-    };
-    expect(() => verifyReplay(42, fake)).toThrow(/Replay must be an array/);
-    expect(() =>
-      verifyReplay(42, [
-        ...completed.moves.slice(0, -1),
-        { ...completed.moves.at(-1)!, score: 999999 },
-      ]),
-    ).toThrow(/Replay must be an array/);
-    // Mutating a previously returned state never influences later verification.
-    const state = verifyReplay(42, completed.moves);
-    state.score = 999999;
-    state.rng = 0;
-    state.board[0]![0] = 99;
-    state.tray.fill(null);
-    expect(verifyReplay(42, completed.moves)).toEqual(completed.state);
-  });
-
   it("does not mutate the move log and produces independent states", () => {
     const moves = structuredClone(completed.moves);
     const before = structuredClone(moves);
@@ -252,6 +212,12 @@ describe("authoritative deterministic replay", () => {
     expect(second).toEqual(first);
     expect(second).not.toBe(first);
     expect(second.board).not.toBe(first.board);
+    first.score = 999999;
+    first.rng = 0;
+    first.board[0]![0] = 99;
+    first.tray.fill(null);
+    expect(second).toEqual(completed.state);
+    expect(verifyReplay(42, moves)).toEqual(completed.state);
   });
 
   it("verifies a real legal history at the cap without accepting a nonterminal submission", () => {

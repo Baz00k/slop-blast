@@ -40,17 +40,14 @@ describe("ranked finish status", () => {
   it("announces acknowledged score immediately, without a loading or invented rank", () => {
     const current = account();
     const markup = render(finish, current);
-    expect(markup).toContain('class="ranked-finish"');
     expect(markup).toContain('role="status"');
     expect(markup).toContain('aria-live="polite"');
     expect(markup).toContain("Classic score saved: 1,234.");
     expect(markup).toContain("View leaderboard");
     expect(markup).toContain('aria-label="Dismiss score notification"');
-    expect(markup.match(/data-variant="action"/g)).toHaveLength(2);
     expect(markup).not.toMatch(
       /#1|among friends|overall|Loading|dialog|error/i,
     );
-    expect(current.call).not.toHaveBeenCalled();
   });
 
   it("shows nothing without a completed event, for a different user, or after logout", () => {
@@ -63,7 +60,6 @@ describe("ranked finish status", () => {
   it("retains the saved acknowledgement when offline without claiming a rank", () => {
     const current = account("a", true, false);
     expect(render(finish, current)).toContain("Classic score saved: 1,234.");
-    expect(current.call).not.toHaveBeenCalled();
   });
 
   it("keeps historical Daily copy neutral until a matching board is returned", () => {

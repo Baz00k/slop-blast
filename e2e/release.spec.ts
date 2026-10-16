@@ -312,6 +312,7 @@ test("skin previews retain their own materials regardless of selected global ski
         ),
       );
   const original = await materials();
+  expect(new Set(original).size).toBeGreaterThan(1);
   await page.getByRole("button", { name: "Rainbow", exact: true }).click();
   expect(await materials()).toEqual(original);
   await page.getByRole("button", { name: "Leather", exact: true }).click();

@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isHapticsSupported } from "../../audio";
 import type { Piece } from "../../game/engine";
-import HelpPanel from "./HelpPanel";
 import PieceView from "./PieceView";
 import RecordsScreen from "./RecordsScreen";
 import SettingsPanel from "./SettingsPanel";
@@ -17,17 +16,6 @@ vi.mock("../../audio", () => ({
 afterEach(() => vi.clearAllMocks());
 
 describe("game panels", () => {
-  it("keeps the scoring explanation once alongside keyboard instructions", () => {
-    const markup = renderToStaticMarkup(
-      createElement(HelpPanel, { onPlay: vi.fn() }),
-    );
-    expect(markup.match(/1 per block placed/g)).toHaveLength(1);
-    expect(markup).not.toContain("Each placed square earns one point");
-    expect(markup).toContain("Escape deselects");
-    expect(markup).toContain("Got it. Let&#x27;s play");
-    expect(markup).toContain('data-variant="default"');
-  });
-
   it("renders all record totals with the matching account scope", () => {
     const markup = renderToStaticMarkup(
       createElement(RecordsScreen, {

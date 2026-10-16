@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DRAG_GAIN, dragPosition, visitHeadline } from "./interaction";
+import { dragPosition, visitHeadline } from "./interaction";
 
 describe("responsive drag mapping", () => {
   it("keeps mouse tracking one-to-one and gives touch a modest gain", () => {
     expect(dragPosition(100, 150, false)).toBe(150);
-    expect(dragPosition(100, 150, true)).toBe(100 + 50 * DRAG_GAIN);
-    expect(dragPosition(100, 50, true)).toBe(100 - 50 * DRAG_GAIN);
+    expect(dragPosition(100, 150, true)).toBe(175);
+    expect(dragPosition(100, 50, true)).toBe(25);
     expect(dragPosition(100, 100, true)).toBe(100);
   });
 });

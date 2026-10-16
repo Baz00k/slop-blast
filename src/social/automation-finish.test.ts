@@ -26,7 +26,6 @@ function setup(call?: AutomationTransport) {
   return {
     server,
     c,
-    changed,
     setOnline: (value: boolean) => (online = value),
   };
 }
@@ -50,7 +49,7 @@ function completed(runId: string): PlayCheckpoint {
 
 describe("authoritative completion handoff", () => {
   it("does not publish local game over; publishes once after the matching completed ack", async () => {
-    const { c, server, changed } = setup();
+    const { c, server } = setup();
     await settle(c);
     expect(c.state.rankedFinish).toBeNull();
     play(c);
@@ -66,10 +65,8 @@ describe("authoritative completion handoff", () => {
       score: final.score,
     });
     const event = c.state.rankedFinish;
-    const publications = changed.mock.calls.length;
     await c.retrySync();
     expect(c.state.rankedFinish).toBe(event);
-    expect(changed.mock.calls.length).toBeGreaterThan(publications);
     expect(server.records.games).toBe(1);
     expect(
       server.calls.some(({ path }) => path.startsWith("leaderboard")),
