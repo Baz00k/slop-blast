@@ -1,110 +1,159 @@
-# Deploying Slop Blast
+# Deployment
 
-Slop Blast uses TanStack Start with a non-root **Node.js 24 HTTP server**. One container serves built client assets, anonymous server-rendered document shells and same-origin Start server routes. Optional passkey accounts, cloud continuation, friends and rankings use SQLite in a local volume; no separate database service is required. Use your existing Traefik for HTTPS and public routing; no nginx, second reverse proxy or TLS service is bundled. Guest gameplay still runs locally in the browser.
+One Node.js 24 process serves the TanStack Start app, built client assets and same-origin API. Accounts use SQLite; no separate database, identity provider, email service or Redis is required. The container does not include nginx or a TLS proxy. Use your existing Traefik. See the [README](../README.md) for local commands and the release/source-build distinction.
 
-This migration is source-only until a new release is explicitly published. The default published `v1.3.0` image still uses the previous static runtime. Use the source-build override below to test the new server; do not assume pulling `latest` installs untagged source changes.
+## Configure the stable origin
 
-## Production: existing Traefik
-
-The default image is `ghcr.io/baz00k/slop-blast:v1.3.0`. The `v` prefix is intentional and matches the Git release tag. Production `compose.yaml` has no build and publishes **no host ports**. Source-built containers run as the Node image's non-root `node` user (UID/GID 1000), with a read-only root filesystem, temporary `/tmp`, all capabilities dropped, and privilege escalation disabled. The `slop-data` named volume mounts `/data`, including SQLite WAL files. Do not delete the volume during updates. See [account operations](accounts-and-social.md) before enabling registrations: configure the exact public origin/RP ID and establish off-host backups.
-
-Your Traefik must already have its Docker provider, HTTPS entrypoint, certificates, and HTTP-to-HTTPS redirect configured. Set the external network to the actual Docker network shared with Traefik; Compose does not create it. The domain is a hostname, without a scheme or path.
+Confirm the hostname you intend to keep before enrolling real passkeys. For the existing deployment hostname:
 
 ```sh
-export SLOP_BLAST_DOMAIN=play.example.com
+export SLOP_BLAST_DOMAIN=slop-blast.buzuk.dev
+export SLOP_PUBLIC_ORIGIN=https://slop-blast.buzuk.dev
+export SLOP_RP_ID=slop-blast.buzuk.dev
 export TRAEFIK_NETWORK=traefik
 export TRAEFIK_ENTRYPOINT=websecure
-docker compose -f compose.yaml -f compose.traefik.yaml config
-docker compose -f compose.yaml -f compose.traefik.yaml pull
-docker compose -f compose.yaml -f compose.traefik.yaml up -d --no-build
-docker compose -f compose.yaml -f compose.traefik.yaml ps
-curl --fail https://play.example.com/healthz
 ```
 
-You can put these non-secret settings in a deployment-host `.env` file instead. The example enables TLS routing but does not provision certificates. If your Traefik requires a router-specific certificate resolver rather than an entrypoint default, add `traefik.http.routers.slop-blast.tls.certresolver: YOUR_EXISTING_RESOLVER` in your own override. Router/service names in this example assume one Slop Blast instance per Traefik; use unique labels for multiple instances. The backend uses HTTP on container port 8080 over the shared Docker network. Do not publish 8080 publicly or mount the Docker socket into this app.
+Use your actual existing domain if different. `SLOP_PUBLIC_ORIGIN` is the exact browser-facing origin, including a nondefault port if applicable, with no path or trailing slash. `SLOP_RP_ID` defaults to its hostname and must equal it, without scheme, path or port. Neither is inferred from request or forwarded headers. Empty origin disables accounts; invalid nonempty configuration prevents startup. Settings are server-only, never `VITE_*` variables. Compose can read these non-secret settings from a deployment-host `.env`.
 
-Serve the site at the root of a stable HTTPS origin, such as `https://play.example.com/`; root-relative manifest URLs and scope `/` do not support subdirectory hosting. Service workers require HTTPS except on localhost. A phone opening `http://192.168.x.x:8080` is not using localhost. DNS, public ports, certificate issuance, renewal, redirects, and optional HSTS belong to your existing Traefik configuration, outside this project.
+Production requires HTTPS at the site's root; subdirectory hosting is unsupported. HTTP is allowed only for local loopback development. Use `localhost` for local passkeys: IP-address RP IDs are rejected. A phone opening a host's LAN IP is not using localhost and needs trusted HTTPS.
 
-### Private GHCR access
+Keep the scheme, host, port and RP ID stable. Changing origin separates browser storage. Changing the RP ID makes existing credentials unusable for the new RP and requires planned re-enrollment while the old deployment remains accessible. An origin change alone does not inherently invalidate a passkey if its RP ID remains valid and the new origin is explicitly allowed; this app requires RP ID and hostname to match. Plan how to preserve browser-local guest progress before any origin change; there is no manual backup flow in Settings. Recovery limits are in [Accounts and social play](accounts-and-social.md).
 
-The workflow does not change package visibility. If the package is private, grant the deployment identity access and authenticate with a token permitted to read packages (including organization SSO where required). Enter the token through the terminal prompt or a secret manager, never in Compose, a URL, or source control:
+## Start behind existing Traefik
+
+Traefik must already supply its Docker provider, HTTPS entrypoint, certificates, redirects and an external Docker network. Compose does not create that network or provision TLS. Build this source branch with:
+
+```sh
+docker compose -f compose.yaml -f compose.build.yaml -f compose.traefik.yaml config
+docker compose -f compose.yaml -f compose.build.yaml -f compose.traefik.yaml up -d --build
+docker compose -f compose.yaml -f compose.build.yaml -f compose.traefik.yaml ps
+curl --fail "https://$SLOP_BLAST_DOMAIN/healthz"
+curl --fail "https://$SLOP_BLAST_DOMAIN/api/health"
+```
+
+`compose.yaml` publishes no host ports. Traefik connects by HTTP to container port 8080. Do not expose that port publicly or mount the Docker socket into the app. If your Traefik needs a router-specific certificate resolver, add `traefik.http.routers.slop-blast.tls.certresolver: YOUR_EXISTING_RESOLVER` in your own override. Use unique router/service labels for multiple instances. DNS, certificate renewal, HSTS and public port configuration belong to Traefik.
+
+For local Docker access use the README's `compose.local.yaml` command; `SLOP_BLAST_PORT` changes its loopback-only host port. If accounts are enabled, update `SLOP_PUBLIC_ORIGIN` to match that port. To rebuild with current base-image fixes, deliberately run `docker compose -f compose.yaml -f compose.build.yaml build --pull`. This does not rebuild published releases.
+
+For a released image, omit `compose.build.yaml`, set `SLOP_BLAST_IMAGE` to the chosen version or digest, then run `pull` and `up -d --no-build` with the base and Traefik files. If GHCR is private, grant the deployment identity package-read access, including required organization SSO, then authenticate at the prompt:
 
 ```sh
 docker login ghcr.io --username YOUR_GITHUB_USERNAME
 ```
 
-Use a Docker credential helper. A private image does not make the deployed game URL private. Add access control in your existing proxy if needed. Container request logs go to stdout/stderr and may contain challenge URLs; configure host log retention accordingly.
+Use a credential helper or secret manager; never put a token in Compose, URLs or source control. Private package visibility does not protect the game's public URL. Add proxy access controls if needed. Logs go to stdout/stderr and can contain challenge URLs; configure retention.
 
-## Local source build and optional loopback port
+## SQLite ownership and persistence
 
-Source builds are explicitly opt-in. `compose.build.yaml` selects `slop-blast:local`, while `compose.local.yaml` adds only a loopback host port:
+Use one app instance with its own SQLite directory. Compose mounts `slop-data` at `/data`, with the database at `/data/slop.sqlite`. Keep the database, WAL and shared-memory files together. Fresh volumes inherit UID/GID 1000 ownership and mode 0700 from the image; database files use mode 0600 and the process starts with umask 0077. For a bind mount, provision its ownership and restrictive permissions before startup. Do not run as root to hide permission errors.
+
+The runtime uses the non-root `node` user, a read-only root filesystem, temporary `/tmp`, dropped capabilities and disabled privilege escalation. A container replacement retains account data only when the same volume is attached. Never use `docker compose down -v` or delete `slop-data` during an update or rollback. A [Docker volume](https://docs.docker.com/engine/storage/volumes/) is persistence, not a backup; browser-local guest saves live elsewhere.
+
+## Backups and restore
+
+Choose a backup owner, retention period and acceptable data-loss window before opening registration. Keep encrypted off-host copies and rehearse a restore. A snapshot contains public keys, usernames, private saves and session material; restrict access, and never commit it or serve it through the app.
+
+Create a consistent snapshot while the app runs:
 
 ```sh
-docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml up -d --build
-curl --fail http://127.0.0.1:8080/healthz
+umask 077
+docker compose exec slop-blast node server/backup.mjs /data/backups/pre-update.sqlite
+docker compose cp slop-blast:/data/backups/pre-update.sqlite ./pre-update.sqlite
 ```
 
-Set `SLOP_BLAST_PORT` to choose another loopback port. For local access to the published image, omit `-f compose.build.yaml`. For a source build behind Traefik, use the build and Traefik overrides without the local override. Base images use maintained tags rather than digest pins; use `docker compose -f compose.yaml -f compose.build.yaml build --pull` when deliberately rebuilding for base-image security fixes. Previously published release images are not rebuilt in place.
+Use a unique destination each time; the tool refuses overwrite and checks integrity. It uses [SQLite's online backup API](https://www.sqlite.org/backup.html) to include committed WAL changes, then produces a self-contained rollback-journal snapshot. Do not copy just the live `.sqlite` file. Copy the completed snapshot off-host; `/data/backups` on the same volume is not disaster recovery.
 
-## Saves, restarts, updates, and rollback
-
-Local saves and preferences live in **that browser's storage for that origin**, not in the container. Restarting or replacing the container does not touch them. Opted-in active games also have a private cloud copy in SQLite; replacing the container retains it only if the same data volume is attached. Same-origin updates normally retain browser storage, but **alpha 1.2 intentionally starts a new Rules 3 namespace**, without migrating prior games/scores/settings. Prior entries are left untouched but not loaded; current backup imports accept only the new format. Browser cleanup, private browsing, eviction, device loss, or clearing site data can still lose unsynced progress. Passkey account recovery has no email fallback. Ordinary shared scores remain self-reported; only server-issued and replay-verified runs qualify for rankings.
-
-Version 1.3 keeps the Rules 3 namespace and preserves 1.2 Classic runs, records, and preferences. Its endless Daily mode rejects obsolete finite-puzzle saves and starts from the selected UTC-date seed instead. Backups containing those removed finite Daily positions are rejected; export a new backup after updating.
-
-Keep the scheme, hostname, and port stable. Moving from HTTP to HTTPS, changing a subdomain, or changing the port creates a different origin and does not transfer existing saves. Before changing origin or rolling back across save-format changes, use any available in-app export/backup feature and retain the export separately; this deployment does not supply a server backup service. A container volume cannot back up browser storage.
-
-### Pin and update
-
-Choose a channel deliberately: the base Compose file pins a version for predictable upgrades. `ghcr.io/baz00k/slop-blast:latest` is also supported and tracks the highest published stable SemVer release. It is a moving tag: you must pull it and recreate the container to receive an update. For reproducible deployments and rollback, pin the exact version or registry manifest digest.
+Restore into a new volume while retaining the old volume unchanged. Use a compatible account-enabled image, not a static release image. This example uses the source-built `slop-blast:local`; replace it with the recorded matching image/digest for a real recovery. On a Linux Docker host, prepare a read-only snapshot mount readable by UID 1000:
 
 ```sh
-export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:v1.3.0
-# Alternatively: export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast@sha256:YOUR_MANIFEST_DIGEST
+export SLOP_RESTORE_IMAGE=slop-blast:local
+export SLOP_RESTORE_VOLUME="slop-blast-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+install -d -m 700 ./restore-input
+install -m 600 ./pre-update.sqlite ./restore-input/pre-update.sqlite
+sudo chown -R 1000:1000 ./restore-input
+docker volume create "$SLOP_RESTORE_VOLUME"
+docker compose stop slop-blast
+docker run --rm --user 1000:1000 --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --mount "type=bind,source=$(pwd)/restore-input,target=/restore,readonly" \
+  --mount "type=volume,source=$SLOP_RESTORE_VOLUME,target=/data" \
+  "$SLOP_RESTORE_IMAGE" \
+  node server/restore.mjs /restore/pre-update.sqlite /data/slop.sqlite
+```
+
+The image initializes the fresh `/data` volume's non-root ownership. The tool refuses an existing destination, validates schema/integrity and foreign keys, and invalidates restored sessions and pending authentication challenges. It leaves the original snapshot untouched. Existing passkeys remain valid. Do not run it against a live database or a file with an outstanding WAL.
+
+Create a deployment-host `compose.restore.yaml` override to select that new volume and matching image:
+
+```yaml
+services:
+  slop-blast:
+    image: ${SLOP_RESTORE_IMAGE:?Set the matching restore image}
+volumes:
+  slop-data:
+    external: true
+    name: ${SLOP_RESTORE_VOLUME:?Set the new restore volume}
+```
+
+Start without the build override, keeping the original public origin and RP ID configuration:
+
+```sh
+docker compose -f compose.yaml -f compose.traefik.yaml -f compose.restore.yaml \
+  up -d --no-build --pull never
+```
+
+Restrict public traffic at Traefik during the recovery rehearsal. Verify health, real passkey sign-in and a known save, friendship and score before reopening access. Keep the restore override in subsequent deployment commands until the volume selection is made permanent. Restoring loses all changes since the snapshot; communicate that loss window. Unsynced guest progress remains in browser storage and is not in a database snapshot.
+
+## Upgrades and schema rollback
+
+Before updating, record the current image digest and database schema version, take the online snapshot above and keep the compatible pair. To read the schema from the running container:
+
+```sh
+docker compose exec slop-blast node --input-type=module -e \
+  'import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.env.SLOP_DB_PATH, { readOnly: true }); console.log(db.prepare("PRAGMA user_version").get()); db.close();'
+```
+
+The current schema is 3. Startup migrations are numbered and transactional, run before listening and refuse newer schemas. Schema 2 materializes best-per-player rankings and compacts save retry receipts. Schema 3 adds incremental verified game checkpoints, per-mode saves and account records; allow time for backfill. The restore tool accepts schema 1, 2 and 3 snapshots, and the current app migrates an older restored snapshot on startup.
+
+A schema-2-only image cannot open schema 3. Rolling back code is not a database downgrade: restore the pre-upgrade snapshot into a new volume and use its matching image. Never point older code at the upgraded volume. Even with unchanged schema, check release compatibility before downgrading.
+
+For released-image updates, pin a version or preferably a registry manifest digest:
+
+```sh
+export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast@sha256:YOUR_MANIFEST_DIGEST
 docker compose -f compose.yaml -f compose.traefik.yaml pull
 docker compose -f compose.yaml -f compose.traefik.yaml up -d --no-build
 ```
 
-Record the previous image digest before updating. To roll back, set `SLOP_BLAST_IMAGE` to that known-good version/digest and run the same two commands. Keep the same public origin. **Do not clear site data, rewrite saves, or remove browser storage as a deployment step.** Rolling back an application image neither rolls back browser saves nor guarantees that an older app understands a newer save format. Check release compatibility notes and keep a browser export before risky rollbacks. Existing tabs can still run a cached app version until the prompted service-worker update is accepted or the browser activates a new worker. Check both an already-installed session and a fresh profile.
+`ghcr.io/baz00k/slop-blast:latest` follows the highest published stable release; pulling and recreating is still required. Record the previous digest for rollback. Image rollback also does not roll back browser saves or guarantee old code understands a new save format. Accept any prompted PWA update and check Settings for the running version; test both an existing installed session and a fresh profile without clearing site data.
 
-For account-enabled builds, also record the SQLite schema version and take an online database snapshot **before** updating. Schema 2 adds materialized rankings and compacts save receipts; a schema-1-only image cannot open the migrated database. Database rollback requires a pre-upgrade snapshot restored into a new volume with its matching image, losing changes since that snapshot. Never delete `slop-data` or run `docker compose down -v` as an update or rollback step. See [backup and restore](accounts-and-social.md#backups-and-restore).
+## Abuse controls before public registration
 
-To follow the stable channel, set `SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:latest`, then run `pull` and `up -d --no-build` as above. Existing containers do not update merely because the registry tag moved. Check the app version in Settings after accepting any pending PWA update; do not clear browser data to refresh the app.
+Persisted app quotas bound session creation, passkey ceremonies, saves, ranking work and request concurrency. Per-actor quotas are checked before shared quotas, and anonymous leaderboard reads have separate capacity from authenticated work. The app does not trust client-supplied forwarded IP headers.
 
-## Release process
+These limits are not DDoS or Sybil protection. Cheap new accounts can exhaust shared budgets or upload slots; new visitors also share preauth capacity. Configure trusted-proxy per-IP limits at Traefik for registration, session creation and signed-in requests, plus connection/body timeouts and request-body limits. Configure IP extraction for your actual trusted proxy chain, not arbitrary forwarded headers. Monitor quota failures, latency and database/disk growth before widening access. Do not weaken origin/RP-ID checks to solve proxy problems.
 
-`.github/workflows/ci.yaml` runs on PRs, pushes to `main`, `v*` tags, and manual dispatch. It runs `npm ci`, formatting, unit tests, production build, **all configured Playwright projects**, Compose validation, and a hardened container smoke test including `docker restart`. Chromium is installed for the current Chromium-based projects; add the corresponding browser install if adding other engines. All external Actions are pinned to official release commit SHAs whose action runtime is Node 24. CI and the Docker build use Node 24 too. Update pins deliberately against official releases; self-hosted runners must support these modern Actions.
+## HTTP, caching and deployment checks
 
-Only a pushed stable release tag publishes images, after checks pass. A tag such as `v1.1.0` must exactly match `1.1.0` in `package.json` and both root version entries in `package-lock.json`. The validation script rejects prereleases, malformed tags, and mismatches. No branch/PR/manual-dispatch publication, automatic version bump, or GitHub release creation happens here.
+- `/healthz` checks the HTTP runtime; `/api/health` exercises a Start route. A healthy response does not prove passkeys or backups work.
+- HTML, manifest, service-worker and registration/runtime scripts use `Cache-Control: no-store`; content-hashed `/assets/` files are immutable for a year. Other static files revalidate. Do not override these policies at a CDN.
+- API and server-function responses are network-only and `no-store`. The intentional offline cache covers the anonymous game, not private data. Unknown pages and missing assets return 404 rather than a successful game shell.
+- Responses include CSP, framing denial, MIME-sniffing protection, referrer policy and disabled camera/microphone/location permissions. The Node adapter buffers HTML to hash Start's inline bootstrap scripts; streaming SSR needs a deliberate nonce-based policy first. HSTS belongs at Traefik.
 
-For a maintainer preparing a release (these commands are intentional manual actions):
-
-1. Choose a SemVer version: patch for compatible fixes, minor for compatible features, major for breaking compatibility. Review save-format compatibility separately from deployment compatibility.
-2. Update the package and lockfile versions together, for example `npm version 1.1.0 --no-git-tag-version`. Keep the production Compose default and Docker/build-override version defaults aligned with the new release. The app's visible version should import the package version rather than maintain a separate string.
-3. Run `node scripts/check-release.mjs v1.1.0`, `npm run check`, `npm run test:e2e`, and the Docker smoke test below. Review/commit the release changes and let CI pass.
-4. Create an annotated tag on that reviewed commit with `git tag -a v1.1.0 -m 'Slop Blast v1.1.0'`, then explicitly push it with `git push origin v1.1.0`. Do not move or reuse published tags. Apply repository tag rules limiting release-tag creation, update, and deletion to maintainers.
-5. Confirm the publish job succeeds and record the manifest digest in release/deployment notes. Document user-visible changes and any save compatibility limits.
-
-The build workflow uses `GITHUB_TOKEN` with job-scoped `packages: write` and publishes a multi-platform manifest for **linux/amd64 and linux/arm64**, tagged with the exact version and `sha-<full-40-character-commit>`. There are no mutable major/minor aliases. `VERSION` and `REVISION` set OCI labels and must match the package; the app imports the package version for display.
-
-`.github/workflows/latest.yaml` runs on a published GitHub release, a successful tag-publication workflow, or manual dispatch. Under the same publication lock, it selects the highest **published, non-draft, non-prerelease** SemVer release and copies its existing multi-platform manifest to `latest` without rebuilding. It verifies both CPU architectures and that `latest` resolves to the exact source digest. An older release finishing later cannot roll the channel backward. It never overwrites version/SHA tags; registry/auth failures fail the job instead of claiming success. If channel promotion needs retrying, dispatch **Promote latest release** from the default branch.
-
-Publication is serialized and fails closed if either release/SHA image tag already exists or the registry cannot verify its absence. This prevents workflow reruns from overwriting published images. GHCR tags themselves are not an immutability boundary against an administrator or another writer: restrict package write access and pin **digests** for registry-enforced content identity. A failed job after a successful push is investigated, not solved by deleting/replacing the tag; publish a new patch release if necessary.
-
-## Verification and cache behavior
+For a source-built image, run the existing hardened smoke check when preparing a deployment:
 
 ```sh
 docker build --build-arg VERSION=1.3.0 --build-arg REVISION="$(git rev-parse HEAD)" -t slop-blast:ci .
 bash scripts/smoke-container.sh slop-blast:ci
 ```
 
-The smoke test creates a temporary, hardened container and volume with a randomly assigned loopback port. It checks health, cache/security headers, unknown-route and missing-asset 404s, restarts and replaces the container, compares hashed JavaScript bytes, verifies that an anonymous account session survived on the volume and takes an online database backup. SSR bootstrap data may differ per response. It does **not** claim to test browser-save persistence, physical passkeys or ARM hardware execution. Test a real browser save, reload, restart, and same-origin upgrade on the deployed HTTPS site; also test passkeys, installation and offline use on physical iOS and Android devices.
+The version argument must match `package.json`. Verify browser-save survival through reload, restart and same-origin update; then test offline launch, installation and real passkeys on physical iOS and Android devices. Chromium's virtual authenticator and container smoke checks cannot establish provider interoperability, physical audio/haptics or an off-host restore on your deployment host.
 
-- HTML, manifests, service-worker scripts, registration scripts, and Workbox runtime scripts receive `Cache-Control: no-store`.
-- Content-hashed `/assets/` files receive a one-year immutable cache policy; other static files revalidate.
-- `/` is handled by Start. Unknown page routes and missing static assets return 404 rather than a successful game fallback. Seed-sharing URLs remain query parameters on `/`.
-- `/healthz` returns `200 ok` independently of application state and browser storage.
-- `/api/health` returns JSON from a Start server route. API and server-function responses are `no-store` and excluded from service-worker navigation caches, including unknown routes.
-- Responses include CSP, MIME-sniffing protection, framing denial, a referrer policy, and disabled camera/microphone/location permissions. The Node adapter buffers HTML to hash Start's inline bootstrap scripts; arbitrary inline scripts remain disallowed. The offline shell has matching build-time script hashes. Streaming SSR needs a deliberate nonce-based policy before it is enabled. HSTS belongs at Traefik.
+## Release controls
 
-Do not override these cache rules at a CDN. HTTP `no-store` does not disable the PWA's intentional offline cache. Load once online before expecting offline play. Never recommend clearing site data as routine update troubleshooting: that can erase saves.
+`.github/workflows/ci.yaml` checks formatting, unit/server/browser tests, the production build, Compose and hardened-container behavior. Only an explicitly pushed stable `vX.Y.Z` tag publishes after checks pass. The tag must match `package.json` and both root lockfile versions; `node scripts/check-release.mjs vX.Y.Z` validates it. Update the package, lockfile and Compose/build version defaults together, review compatibility and let checks pass before tagging. Tags are maintainer actions; no branch push or manual CI dispatch publishes a release automatically.
+
+Publication produces linux/amd64 and linux/arm64 manifests with exact version and full-commit SHA tags. Publication is serialized and refuses existing tags or unverifiable registry state. Do not delete/reuse tags to retry a partially successful publish. Restrict registry writers and use digest pins; tag immutability is not enforced against an administrator.
+
+`.github/workflows/latest.yaml` copies the highest published, non-draft, non-prerelease release's existing manifest to `latest`, verifies both architectures and digest equality, and does not rebuild or alter version/SHA tags. An older release finishing later cannot move the channel backward. Retry channel promotion through **Promote latest release** on the default branch if needed. Creating a GitHub release and publishing new versions remain deliberate maintainer actions.
