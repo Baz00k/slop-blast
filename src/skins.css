@@ -63,14 +63,14 @@
   min-width: 0;
   position: relative;
   min-height: 84px;
-  border: 1px solid #dce5dd;
-  background: #fff;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
   border-radius: 10px;
   padding: 12px 7px 9px;
 }
 .skin-option.chosen {
-  border-color: #689879;
-  background: #eef6ef;
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .skin-option > span {
   display: flex;
@@ -80,8 +80,10 @@
 }
 .skin-option .block {
   display: inline-block;
-  width: clamp(14px, 4.1vw, 20px);
-  height: clamp(14px, 4.1vw, 20px);
+  width: clamp(10px, 3vw, 18px);
+  height: clamp(10px, 3vw, 18px);
+  flex-shrink: 1;
+  aspect-ratio: 1;
 }
 .skin-option strong {
   font-size: 11px;
@@ -90,12 +92,12 @@
   position: absolute;
   right: 4px;
   top: 4px;
-  color: #56866a;
+  color: var(--accent);
 }
 .setting-heading {
   font-size: 12px;
   margin: 23px 0 7px;
-  color: #596e60;
+  color: var(--text);
 }
 .skin-toast {
   position: absolute;
@@ -113,9 +115,9 @@
 .version-label {
   margin-top: 22px;
   padding-top: 15px;
-  border-top: 1px solid #e2e8e1;
+  border-top: 1px solid var(--line);
   font-size: 10px;
-  color: #7f8e83;
+  color: var(--muted);
 }
 .backup-controls {
   display: flex;
@@ -124,6 +126,7 @@
 }
 .backup-controls > button {
   flex: 1;
+  min-width: 0;
   margin: 0;
 }
 .restore-input {
@@ -132,7 +135,7 @@
   font-size: 12px;
   width: 100%;
 }
-@media (max-width: 360px) {
+@media (max-width: 400px) {
   .skin-picker {
     grid-template-columns: repeat(2, 1fr);
   }

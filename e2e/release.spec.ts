@@ -87,13 +87,11 @@ test("exports a valid portable backup and requires confirmation before restoring
   expect(backup.format).toBe("slop-blast-backup");
   expect(backup.version).toBe(2);
   expect(backup.entries["slop:alpha3:game:classic"]).toBeTruthy();
-  await page
-    .getByLabel("Import save file")
-    .setInputFiles({
-      name: "backup.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(text),
-    });
+  await page.getByLabel("Import save file").setInputFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(text),
+  });
   await expect(
     page.getByRole("dialog", { name: "Restore your saved games?" }),
   ).toBeVisible();
@@ -118,6 +116,19 @@ test("phone game and touch controls fit without document scrolling, including la
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.documentElement.style.getPropertyValue("--app-height"),
+        ),
+      )
+      .toBe(`${height}px`);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
     await expect
       .poll(() =>
         page.evaluate(() => ({
@@ -145,11 +156,16 @@ test("phone game and touch controls fit without document scrolling, including la
       .getByRole("navigation", { name: "Mobile navigation" })
       .boundingBox();
     expect(Math.abs(board!.width - board!.height)).toBeLessThan(1);
-    expect(tray!.y).toBeGreaterThanOrEqual(board!.y + board!.height - 1);
-    expect(
-      toolbar!.y + toolbar!.height,
-      `Toolbar hidden at ${width}x${height}`,
-    ).toBeLessThanOrEqual(nav!.y + 1);
+    if (height > width) {
+      expect(tray!.y).toBeGreaterThanOrEqual(board!.y + board!.height - 1);
+      expect(
+        toolbar!.y + toolbar!.height,
+        `Toolbar hidden at ${width}x${height}`,
+      ).toBeLessThanOrEqual(nav!.y + 1);
+    } else {
+      expect(tray!.x).toBeGreaterThanOrEqual(board!.x + board!.width - 1);
+      expect(toolbar!.x + toolbar!.width).toBeLessThanOrEqual(nav!.x + 1);
+    }
     for (const locator of [
       page.getByRole("grid"),
       page.locator(".tray"),

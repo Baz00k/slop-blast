@@ -223,8 +223,32 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute(
+        "content",
+        settings.theme === "bloom"
+          ? "#f6eee7"
+          : settings.theme === "mono"
+            ? "#0a151e"
+            : "#0e1730",
+      );
     save("settings", settings);
   }, [settings]);
+  useEffect(() => {
+    const resize = () =>
+      document.documentElement.style.setProperty(
+        "--app-height",
+        `${window.visualViewport?.height ?? window.innerHeight}px`,
+      );
+    resize();
+    window.visualViewport?.addEventListener("resize", resize);
+    window.addEventListener("resize", resize);
+    return () => {
+      window.visualViewport?.removeEventListener("resize", resize);
+      window.removeEventListener("resize", resize);
+    };
+  }, []);
   useEffect(() => {
     document.documentElement.dataset.skin = appearance.skin;
     save("appearance", appearance);
@@ -1056,6 +1080,9 @@ export default function App() {
           )}
           {panel === "settings" && (
             <>
+              <button className="text-button" onClick={() => setPanel("help")}>
+                <CircleHelp size={17} /> How to play
+              </button>
               <p className="modal-intro">
                 Same satisfying puzzle. Your kind of atmosphere.
               </p>
