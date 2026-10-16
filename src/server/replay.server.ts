@@ -1,0 +1,77 @@
+import { setImmediate as yieldTurn } from "node:timers/promises";
+import { newGame, placePiece, type GameState } from "../game/engine";
+import { MAX_REPLAY_MOVES, validateReplayMoves } from "../game/replay";
+import { ApiError, fail } from "./http.server";
+
+// No pending queue or unbounded synchronous 2,000-placement request. Each
+// placement itself is bounded by the engine's fixed six 9,000-node searches.
+// This gate is process-wide, not per user/service instance.
+let active = false;
+export const REPLAY_BUDGET_MS = 2_000;
+export const REPLAY_BATCH_SIZE = 25;
+export { MAX_REPLAY_MOVES };
+
+export async function replayRankedRun(
+  seed: number,
+  moves: unknown,
+  signal?: AbortSignal,
+): Promise<GameState> {
+  if (!validateReplayMoves(moves))
+    fail(
+      400,
+      `Invalid replay (maximum ${MAX_REPLAY_MOVES} moves).`,
+      "REPLAY_INVALID",
+    );
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
+    fail(400, "Invalid run seed.", "REPLAY_INVALID");
+  if (active)
+    throw new ApiError(
+      429,
+      "Another replay is being verified. Try again shortly.",
+      "REPLAY_BUSY",
+      { "Retry-After": "1" },
+    );
+  active = true;
+  const started = performance.now();
+  const check = () => {
+    if (signal?.aborted)
+      fail(408, "Replay request was cancelled.", "REPLAY_CANCELLED");
+    if (performance.now() - started > REPLAY_BUDGET_MS)
+      fail(
+        422,
+        "Replay verification exceeded its time budget.",
+        "REPLAY_BUDGET",
+      );
+  };
+  try {
+    check();
+    let state = newGame(seed);
+    for (let index = 0; index < moves.length; index++) {
+      check();
+      const move = moves[index]!;
+      const next = placePiece(state, move.index, move.row, move.col);
+      if (!next)
+        fail(
+          400,
+          "Replay contains an illegal placement or moves after game over.",
+          "REPLAY_INVALID",
+        );
+      state = next!.state;
+      if ((index + 1) % REPLAY_BATCH_SIZE === 0) {
+        await yieldTurn(undefined, signal ? { signal } : undefined).catch(() =>
+          fail(408, "Replay request was cancelled.", "REPLAY_CANCELLED"),
+        );
+      }
+    }
+    check();
+    if (!state.over)
+      fail(
+        400,
+        "Only a completed ranked game can be submitted.",
+        "REPLAY_NOT_TERMINAL",
+      );
+    return state;
+  } finally {
+    active = false;
+  }
+}

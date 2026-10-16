@@ -162,3 +162,25 @@ test("dynamic responses with immutable headers are secured, not crashed", async 
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.ok(response.headers.get("Content-Security-Policy"));
 });
+
+test("application JSON errors retain their error codes and cookie changes", async (t) => {
+  const request = await fixture(t, () =>
+    Response.json(
+      { error: "Passkey not found", code: "PASSKEY_NOT_FOUND" },
+      {
+        status: 404,
+        headers: {
+          "Set-Cookie": "__Host-session=; Path=/; Secure; HttpOnly; Max-Age=0",
+        },
+      },
+    ),
+  );
+  const response = await request("/api/social/passkeys", { method: "DELETE" });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), {
+    error: "Passkey not found",
+    code: "PASSKEY_NOT_FOUND",
+  });
+  assert.match(response.headers.get("Set-Cookie"), /Max-Age=0/);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+});
