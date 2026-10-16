@@ -7,7 +7,7 @@ FROM tooling AS build
 COPY package.json nub.lock nub.jsonc ./
 RUN nub ci
 COPY . .
-ARG VERSION=1.3.0
+ARG VERSION=2.0.0
 ARG REVISION=unknown
 RUN node -e 'if (process.env.VERSION !== JSON.parse(require("fs").readFileSync("package.json")).version) throw new Error("VERSION must match package.json")'
 ENV VITE_APP_VERSION=${VERSION} VITE_APP_REVISION=${REVISION}
@@ -26,7 +26,7 @@ RUN mkdir /data && chown node:node /data && chmod 700 /data
 COPY --from=build /app/dist ./dist
 COPY server/http.mjs server/index.mjs server/options.mjs ./server/
 COPY server/backup.mjs server/restore.mjs ./server/
-ARG VERSION=1.3.0
+ARG VERSION=2.0.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Slop Blast" \
       org.opencontainers.image.source="https://github.com/baz00k/slop-blast" \
