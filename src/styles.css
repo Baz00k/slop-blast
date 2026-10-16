@@ -27,7 +27,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-destructive: var(--danger);
   --color-border: var(--line);
-  --color-input: var(--line);
+  --color-input: var(--control);
   --color-ring: var(--accent);
   --font-sans: "DM Sans", sans-serif;
   --font-display: Manrope, sans-serif;
@@ -46,6 +46,7 @@
     --text: #edf2ff;
     --muted: #b3c1dc;
     --line: #344361;
+    --control: var(--line);
     --accent: #8ae0c2;
     --accent-soft: #243f46;
     --danger: #ffd6db;
@@ -78,6 +79,7 @@
     --text: #493c3b;
     --muted: #705c56;
     --line: #d3beb1;
+    --control: #8f7a6e;
     --accent: #315f4c;
     --accent-soft: #e0e9dc;
     --danger: #8f1c30;
