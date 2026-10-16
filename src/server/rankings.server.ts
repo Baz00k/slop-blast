@@ -4,10 +4,12 @@ import { validateReplayMoves } from "../game/replay";
 import type { AuthService, Session } from "./auth.server";
 import type { SocialDatabase } from "./db.server";
 import { canonical, fail, hash, object, uuid } from "./http.server";
+import { UPDATE_RECORDS } from "./records.server";
 import { replayRankedRun } from "./replay.server";
 
 type Run = {
   id: string;
+  client_run_id: string | null;
   user_id: string;
   seed: number;
   mode: "classic" | "daily";
@@ -98,7 +100,7 @@ export class RankingsService {
       user.user_id,
     );
     if (!run) return fail(404, "Ranked run not found.", "RUN_NOT_FOUND");
-    if (run.rules_version !== 3)
+    if (run.rules_version !== 3 || run.client_run_id !== null)
       fail(400, "Unsupported ranked rules version.", "RUN_INVALID");
     const fingerprint = hash(canonical(body.moves));
     if (run.proof_hash) {
@@ -135,16 +137,18 @@ export class RankingsService {
       if (current.expires_at <= this.now())
         fail(410, "This ranked run expired.", "RUN_EXPIRED");
       this.db.run(
-        "UPDATE runs SET proof_hash=?,score=?,lines=?,moves=?,submitted_at=? WHERE id=? AND user_id=? AND proof_hash IS NULL",
+        "UPDATE runs SET proof_hash=?,score=?,lines=?,moves=?,best_combo=?,submitted_at=? WHERE id=? AND user_id=? AND proof_hash IS NULL",
         fingerprint,
         state.score,
         state.lines,
         state.moves,
+        state.bestCombo,
         this.now(),
         id,
         user.user_id,
       );
       this.db.run(UPDATE_RANKED_BEST, id);
+      this.db.run(UPDATE_RECORDS, id);
       return { ok: true, score: state.score };
     });
   }

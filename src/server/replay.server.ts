@@ -1,6 +1,10 @@
 import { setImmediate as yieldTurn } from "node:timers/promises";
 import { newGame, placePiece, type GameState } from "../game/engine";
-import { MAX_REPLAY_MOVES, validateReplayMoves } from "../game/replay";
+import {
+  MAX_REPLAY_MOVES,
+  validateReplayMoves,
+  type ReplayMove,
+} from "../game/replay";
 import { ApiError, fail } from "./http.server";
 
 // No pending queue or unbounded synchronous 2,000-placement request. Each
@@ -24,6 +28,27 @@ export async function replayRankedRun(
     );
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     fail(400, "Invalid run seed.", "REPLAY_INVALID");
+  return verifyPlacements(newGame(seed), moves, true, false, signal);
+}
+
+/** Checkpoint batches share the legacy verifier's process-wide active gate. */
+export async function replayCheckpoint(
+  state: GameState,
+  moves: ReplayMove[],
+  signal?: AbortSignal,
+  onAcquired?: () => void,
+): Promise<GameState> {
+  return verifyPlacements(state, moves, false, true, signal, onAcquired);
+}
+
+async function verifyPlacements(
+  initial: GameState,
+  moves: ReplayMove[],
+  requireTerminal: boolean,
+  yieldFirst: boolean,
+  signal?: AbortSignal,
+  onAcquired?: () => void,
+): Promise<GameState> {
   if (active)
     throw new ApiError(
       429,
@@ -44,8 +69,11 @@ export async function replayRankedRun(
       );
   };
   try {
+    onAcquired?.();
     check();
-    let state = newGame(seed);
+    let state = initial;
+    // Progress always yields before engine work, including one-move autosaves.
+    if (yieldFirst) await yieldTurn();
     for (let index = 0; index < moves.length; index++) {
       check();
       const move = moves[index]!;
@@ -64,7 +92,7 @@ export async function replayRankedRun(
       }
     }
     check();
-    if (!state.over)
+    if (requireTerminal && !state.over)
       fail(
         400,
         "Only a completed ranked game can be submitted.",

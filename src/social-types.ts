@@ -13,6 +13,27 @@ export type SaveSnapshot = {
   mode: "classic" | "daily" | "challenge";
   game: GameState;
   proof?: RunProof;
+  checkpoint?: RunCheckpointRef;
+};
+export type RunCheckpointRef = {
+  runId: string;
+  revision: number;
+  moves: number;
+};
+export type PlayCheckpoint = {
+  runId: string;
+  clientRunId: string;
+  mode: "classic" | "daily";
+  seed: number;
+  revision: number;
+  state: GameState;
+  completed: boolean;
+};
+export type AccountRecords = {
+  best: number;
+  games: number;
+  lines: number;
+  combo: number;
 };
 export type CloudSave = {
   revision: number;

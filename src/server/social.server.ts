@@ -3,6 +3,7 @@ import { SocialDatabase } from "./db.server";
 import { AuthService, type Session } from "./auth.server";
 import { FriendsService } from "./friends.server";
 import { SavesService } from "./saves.server";
+import { PlayService } from "./play.server";
 import { RankingsService } from "./rankings.server";
 import { ApiError, fail, json, readBody } from "./http.server";
 
@@ -24,6 +25,10 @@ const METHODS: Record<string, readonly string[]> = {
   runs: ["POST"],
   scores: ["POST"],
   leaderboard: ["GET"],
+  "play/start": ["POST"],
+  "play/checkpoint": ["GET"],
+  "play/progress": ["POST"],
+  records: ["GET"],
 };
 let inFlight = 0;
 let anonymousBodyReads = 0;
@@ -45,6 +50,7 @@ export class SocialApi {
   readonly friends: FriendsService;
   readonly saves: SavesService;
   readonly rankings: RankingsService;
+  readonly play: PlayService;
   private lastCleanup = -Infinity;
   constructor(
     readonly config: SocialConfig,
@@ -55,6 +61,7 @@ export class SocialApi {
     this.friends = new FriendsService(db, this.auth, now);
     this.saves = new SavesService(db, this.auth, now);
     this.rankings = new RankingsService(db, this.auth, now);
+    this.play = new PlayService(db, this.auth, now);
   }
   async handle(request: Request): Promise<Response> {
     let counted = false;
@@ -104,16 +111,21 @@ export class SocialApi {
       // Reject an exhausted actor before spending shared capacity. Otherwise
       // even rejected requests let one cookie drain everyone else's allowance.
       if (session)
-        this.db.quota(`session:${session.token_hash}`, 120, 60_000, this.now());
+        this.db.quota(
+          `session:${session.token_hash}`,
+          session.user_id ? 600 : 120,
+          60_000,
+          this.now(),
+        );
       if (session?.user_id)
-        this.db.quota(`user:${session.user_id}`, 120, 60_000, this.now());
+        this.db.quota(`user:${session.user_id}`, 600, 60_000, this.now());
       this.db.quota(
         session?.user_id
           ? "global:requests:authenticated"
           : path === "leaderboard"
             ? "global:requests:anonymous:leaderboard"
             : "global:requests:anonymous",
-        1200,
+        session?.user_id ? 6000 : 1200,
         60_000,
         this.now(),
       );
@@ -124,9 +136,11 @@ export class SocialApi {
           request,
           bootstrap
             ? 1024
-            : path === "save" || path === "scores"
-              ? 256 * 1024
-              : 32 * 1024,
+            : path === "play/progress"
+              ? 64 * 1024
+              : path === "save" || path === "scores"
+                ? 256 * 1024
+                : 32 * 1024,
         );
         // Body streaming yields: logout, expiry and account revocation may race it.
         if (session) this.auth.requireActive(session);
@@ -200,8 +214,12 @@ export class SocialApi {
         case "save":
           return json(
             request.method === "GET"
-              ? this.saves.get(this.auth.requireUser(session))
-              : this.saves.put(this.auth.requireUser(session), body),
+              ? this.saves.get(this.auth.requireUser(session), url.searchParams)
+              : this.saves.put(
+                  this.auth.requireUser(session),
+                  body,
+                  url.searchParams,
+                ),
           );
         case "friends":
           return json(
@@ -220,6 +238,24 @@ export class SocialApi {
             request.method === "POST"
               ? this.friends.block(this.auth.requireUser(session), body)
               : this.friends.unblock(this.auth.requireUser(session), body),
+          );
+        case "play/start":
+          return json(this.play.start(this.auth.requireUser(session), body));
+        case "play/checkpoint":
+          return json(
+            this.play.get(this.auth.requireUser(session), url.searchParams),
+          );
+        case "play/progress":
+          return json(
+            await this.play.progress(
+              this.auth.requireUser(session),
+              body,
+              request.signal,
+            ),
+          );
+        case "records":
+          return json(
+            this.play.records(this.auth.requireUser(session), url.searchParams),
           );
         case "runs":
           return json(

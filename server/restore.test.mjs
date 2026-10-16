@@ -102,25 +102,29 @@ test("legacy standalone WAL-mode snapshots restore without writing to their sour
   await assert.rejects(stat(`${source}-wal`), { code: "ENOENT" });
 });
 
-test("schema two restores retain the materialized ranking table", async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), "slop-restore-v2-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const source = join(directory, "snapshot.sqlite");
-  const target = join(directory, "new.sqlite");
-  const db = new DatabaseSync(source);
-  db.exec(`PRAGMA user_version=2;
+for (const version of [2, 3])
+  test(`schema ${version} restores retain the materialized ranking table`, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "slop-restore-v2-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const source = join(directory, "snapshot.sqlite");
+    const target = join(directory, "new.sqlite");
+    const db = new DatabaseSync(source);
+    db.exec(`PRAGMA user_version=${version};
     CREATE TABLE users(id TEXT PRIMARY KEY,auth_generation INTEGER);
     CREATE TABLE sessions(id TEXT); CREATE TABLE challenges(id TEXT);
     CREATE TABLE ranked_bests(user_id TEXT,score INTEGER);
     INSERT INTO users VALUES ('player',0);
     INSERT INTO ranked_bests VALUES ('player',42);`);
-  db.close();
-  await exec(process.execPath, [script.pathname, source, target]);
-  const restored = new DatabaseSync(target, { readOnly: true });
-  assert.equal(restored.prepare("PRAGMA user_version").get().user_version, 2);
-  assert.equal(
-    restored.prepare("SELECT score FROM ranked_bests").get().score,
-    42,
-  );
-  restored.close();
-});
+    db.close();
+    await exec(process.execPath, [script.pathname, source, target]);
+    const restored = new DatabaseSync(target, { readOnly: true });
+    assert.equal(
+      restored.prepare("PRAGMA user_version").get().user_version,
+      version,
+    );
+    assert.equal(
+      restored.prepare("SELECT score FROM ranked_bests").get().score,
+      42,
+    );
+    restored.close();
+  });

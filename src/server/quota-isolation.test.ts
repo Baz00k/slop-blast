@@ -33,7 +33,7 @@ it("rejected authenticated requests cannot drain a second player's shared reques
   await other.register("Other");
   const before = counter(api, "global:requests:authenticated");
   for (let i = 0; i < 1300; i++) await noisy.request("GET", "save");
-  expect(counter(api, "global:requests:authenticated") - before).toBe(120);
+  expect(counter(api, "global:requests:authenticated") - before).toBe(600);
   expect((await other.request("GET", "save")).status).toBe(200);
 });
 

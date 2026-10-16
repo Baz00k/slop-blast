@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { ApiError } from "./http.server";
 
 type Row = Record<string, unknown>;
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SCHEMA = `
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
@@ -135,6 +135,52 @@ UPDATE save_mutations SET result_json=json_object(
 );
 `;
 
+// A checkpoint contains only the current authoritative board. Receipts retain
+// the latest 20 acknowledgements, never an ever-growing placement history.
+const MIGRATION_3 = `
+ALTER TABLE runs ADD COLUMN client_run_id TEXT;
+ALTER TABLE runs ADD COLUMN best_combo INTEGER;
+CREATE UNIQUE INDEX runs_client_run ON runs(user_id,client_run_id) WHERE client_run_id IS NOT NULL;
+CREATE TABLE save_slots (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL CHECK(mode IN ('classic','daily','challenge')),
+  revision INTEGER NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id,mode)
+) STRICT;
+INSERT INTO save_slots(user_id,mode,revision,snapshot_json,updated_at)
+SELECT user_id,json_extract(snapshot_json,'$.mode'),revision,snapshot_json,updated_at FROM saves;
+CREATE TABLE user_records (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  best INTEGER NOT NULL,
+  games INTEGER NOT NULL,
+  lines INTEGER NOT NULL,
+  combo INTEGER NOT NULL
+) STRICT;
+INSERT INTO user_records(user_id,best,games,lines,combo)
+SELECT user_id,max(score),count(*),sum(lines),coalesce(max(best_combo),0)
+FROM runs WHERE rules_version=3 AND submitted_at IS NOT NULL GROUP BY user_id;
+CREATE TABLE run_checkpoints (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL CHECK(revision >= 0),
+  state_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX run_checkpoints_expiry ON run_checkpoints(expires_at);
+CREATE TABLE play_mutations (
+  run_id TEXT NOT NULL REFERENCES run_checkpoints(run_id) ON DELETE CASCADE,
+  id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  request_hash TEXT NOT NULL,
+  result_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(run_id,id),
+  UNIQUE(run_id,revision)
+) STRICT;
+`;
+
 export class SocialDatabase {
   readonly sqlite: DatabaseSync;
   constructor(path: string) {
@@ -159,6 +205,7 @@ export class SocialDatabase {
           this.sqlite.exec(SCHEMA);
         }
         if (version < 2) this.sqlite.exec(MIGRATION_2);
+        if (version < 3) this.sqlite.exec(MIGRATION_3);
         this.sqlite.exec(`PRAGMA user_version=${SCHEMA_VERSION}`);
       });
     } catch (error) {
@@ -198,6 +245,10 @@ export class SocialDatabase {
           `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE expires_at <= ? ORDER BY expires_at LIMIT 100)`,
           now,
         );
+      this.run(
+        "DELETE FROM run_checkpoints WHERE rowid IN (SELECT rowid FROM run_checkpoints WHERE expires_at <= ? ORDER BY expires_at LIMIT 100)",
+        now,
+      );
       this.run(
         "DELETE FROM runs WHERE rowid IN (SELECT rowid FROM runs WHERE submitted_at IS NULL AND expires_at <= ? ORDER BY expires_at LIMIT 100)",
         now,

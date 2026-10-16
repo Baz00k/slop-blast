@@ -30,6 +30,20 @@ function api() {
   );
 }
 
+/** Reproduce a deployed schema2 database, rather than relabelling schema3. */
+function removeSchema3(db: SocialDatabase) {
+  db.sqlite.exec(`
+    DROP TABLE play_mutations;
+    DROP TABLE run_checkpoints;
+    DROP TABLE user_records;
+    DROP TABLE save_slots;
+    DROP INDEX runs_client_run;
+    ALTER TABLE runs DROP COLUMN client_run_id;
+    ALTER TABLE runs DROP COLUMN best_combo;
+    PRAGMA user_version=2;
+  `);
+}
+
 describe("fail-closed runtime configuration and migration", () => {
   it("requires exact configured origins, a safe RP ID and localhost-only HTTP", () => {
     expect(readSocialConfig({})).toBeNull();
@@ -75,7 +89,7 @@ describe("fail-closed runtime configuration and migration", () => {
   it("persists transactional migrations with FULL durability, WAL, FK indexes and private permissions", () => {
     const path = join(temp(), "nested", "social.sqlite");
     const first = new SocialDatabase(path);
-    expect(first.get("PRAGMA user_version")).toEqual({ user_version: 2 });
+    expect(first.get("PRAGMA user_version")).toEqual({ user_version: 3 });
     expect(first.get("PRAGMA synchronous")).toEqual({ synchronous: 2 });
     expect(first.get("PRAGMA journal_mode")).toEqual({ journal_mode: "wal" });
     expect(first.get("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
@@ -147,6 +161,7 @@ describe("fail-closed runtime configuration and migration", () => {
     const actor = new TestActor(service);
     await actor.register("Alice");
     // Reproduce the deployed v1 tables, including full-snapshot receipts.
+    removeSchema3(original);
     original.sqlite.exec("DROP TABLE ranked_bests; PRAGMA user_version=1");
     for (const [id, score, submittedAt, mode, day] of [
       ["lower", 1, 1, "classic", null],
@@ -180,7 +195,7 @@ describe("fail-closed runtime configuration and migration", () => {
     original.close();
     const migrated = new SocialDatabase(path);
     databases.push(migrated);
-    expect(migrated.get("PRAGMA user_version")).toEqual({ user_version: 2 });
+    expect(migrated.get("PRAGMA user_version")).toEqual({ user_version: 3 });
     expect(
       migrated.all("SELECT run_id,day FROM ranked_bests ORDER BY day"),
     ).toEqual([
@@ -220,6 +235,7 @@ describe("fail-closed runtime configuration and migration", () => {
   it("rolls back the whole v1→v2 upgrade when receipt compaction fails", () => {
     const path = join(temp(), "invalid-v1.sqlite");
     const original = new SocialDatabase(path);
+    removeSchema3(original);
     original.sqlite.exec("DROP TABLE ranked_bests; PRAGMA user_version=1");
     original.run(
       "INSERT INTO users(id,username,created_at) VALUES('u','Alice',1)",
@@ -250,6 +266,86 @@ describe("fail-closed runtime configuration and migration", () => {
       });
     } finally {
       rollback.close();
+    }
+  });
+  it("upgrades schema2 saves into independent mode slots and backfills verified records without inventing combos", () => {
+    const path = join(temp(), "v2.sqlite");
+    const original = new SocialDatabase(path);
+    removeSchema3(original);
+    original.run(
+      "INSERT INTO users(id,username,created_at) VALUES('u','Alice',1)",
+    );
+    original.run(
+      "INSERT INTO runs(id,user_id,seed,mode,rules_version,created_at,expires_at,proof_hash,score,lines,moves,submitted_at) VALUES('legacy','u',1,'classic',3,1,2,'verified',100,7,20,1)",
+    );
+    original.run(
+      "INSERT INTO runs(id,user_id,seed,mode,rules_version,created_at,expires_at) VALUES('unfinished','u',2,'classic',3,1,9999999999999)",
+    );
+    const snapshot = JSON.stringify({
+      version: 1,
+      mode: "daily",
+      game: { seed: 20261016 },
+    });
+    original.run(
+      "INSERT INTO saves(user_id,revision,snapshot_json,updated_at) VALUES('u',12,?,456)",
+      snapshot,
+    );
+    original.close();
+    const upgraded = new SocialDatabase(path);
+    databases.push(upgraded);
+    expect(upgraded.get("PRAGMA user_version")).toEqual({ user_version: 3 });
+    expect(upgraded.get("SELECT * FROM save_slots")).toEqual({
+      user_id: "u",
+      mode: "daily",
+      revision: 12,
+      snapshot_json: snapshot,
+      updated_at: 456,
+    });
+    expect(
+      upgraded.get(
+        "SELECT best,games,lines,combo FROM user_records WHERE user_id='u'",
+      ),
+    ).toEqual({ best: 100, games: 1, lines: 7, combo: 0 });
+    expect(
+      upgraded.get(
+        "SELECT score,best_combo,client_run_id FROM runs WHERE id='legacy'",
+      ),
+    ).toEqual({ score: 100, best_combo: null, client_run_id: null });
+    expect(upgraded.all("PRAGMA foreign_key_check")).toEqual([]);
+  });
+  it("rolls the complete schema2→3 migration back after a late DDL failure", () => {
+    const path = join(temp(), "invalid-v2.sqlite");
+    const original = new SocialDatabase(path);
+    removeSchema3(original);
+    original.sqlite.exec("CREATE TABLE play_mutations(existing TEXT)");
+    original.close();
+    expect(() => new SocialDatabase(path)).toThrow();
+    const unchanged = new DatabaseSync(path);
+    try {
+      expect(unchanged.prepare("PRAGMA user_version").get()).toEqual({
+        user_version: 2,
+      });
+      expect(
+        unchanged
+          .prepare(
+            "SELECT name FROM pragma_table_info('runs') WHERE name IN ('client_run_id','best_combo')",
+          )
+          .all(),
+      ).toEqual([]);
+      expect(
+        unchanged
+          .prepare(
+            "SELECT name FROM sqlite_schema WHERE name IN ('run_checkpoints','user_records','save_slots','runs_client_run')",
+          )
+          .all(),
+      ).toEqual([]);
+      expect(
+        unchanged
+          .prepare("SELECT name FROM pragma_table_info('play_mutations')")
+          .all(),
+      ).toEqual([{ name: "existing" }]);
+    } finally {
+      unchanged.close();
     }
   });
   it("does not create a database on import/disabled calls and exposes an explicit initialization hook", async () => {
