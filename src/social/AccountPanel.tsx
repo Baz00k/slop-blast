@@ -139,7 +139,6 @@ export default function AccountPanel({
             <label className="social-field">
               Public username
               <Input
-                className="h-11 px-3"
                 name="username"
                 required
                 minLength={3}
@@ -161,7 +160,6 @@ export default function AccountPanel({
             <label className="social-field">
               Passkey label <span>(optional)</span>
               <Input
-                className="h-11 px-3"
                 maxLength={60}
                 placeholder="For example, my phone"
                 value={label}
@@ -279,7 +277,6 @@ export default function AccountPanel({
           <label className="social-field">
             New passkey label <span>(optional)</span>
             <Input
-              className="h-11 px-3"
               maxLength={60}
               value={label}
               placeholder="For example, backup security key"

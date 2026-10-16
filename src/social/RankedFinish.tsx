@@ -88,7 +88,7 @@ export default function RankedFinish({
       </div>
       <Button
         variant="ghost"
-        size="icon"
+        size="icon-lg"
 
         aria-label="Dismiss score notification"
         onClick={() => {

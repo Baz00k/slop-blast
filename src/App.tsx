@@ -1040,7 +1040,7 @@ export default function App() {
                   >
                     <Play fill="currentColor" /> Let's go again
                   </Button>
-                  <Button variant="link" onClick={() => void share()}>
+                  <Button variant="link" size="lg" onClick={() => void share()}>
                     <Share2 size={16} /> Share this challenge
                   </Button>
                 </div>
@@ -1333,6 +1333,7 @@ export default function App() {
                 {needRefresh && (
                   <Button
                     variant="ghost"
+                    size="lg"
                     onClick={() => void updateServiceWorker(true)}
                   >
                     Update

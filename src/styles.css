@@ -5,6 +5,7 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "shadcn/tailwind.css";
 
+@custom-variant dark (&:not(:where([data-theme="bloom"], [data-theme="bloom"] *)));
 @custom-variant short-landscape (@media (max-width: 1000px) and (max-height: 600px) and (orientation: landscape));
 
 /* Inline aliases resolve at the control, including inside live-themed portals. */
@@ -47,7 +48,9 @@
     --line: #344361;
     --accent: #8ae0c2;
     --accent-soft: #243f46;
-    --danger: #ff8d9b;
+    --danger: #ffd6db;
+    --foreground: var(--text);
+    --secondary: var(--surface-raised);
     --button: #a0e8ce;
     --button-text: #112e27;
     --gold: #f4cd78;
@@ -77,7 +80,7 @@
     --line: #d3beb1;
     --accent: #315f4c;
     --accent-soft: #e0e9dc;
-    --danger: #b3263f;
+    --danger: #8f1c30;
     --button: #416a53;
     --button-text: #fffdf7;
     --gold: #80591e;
@@ -102,7 +105,7 @@
     --line: #3a535f;
     --accent: #a7d7df;
     --accent-soft: #24414a;
-    --danger: #ffa8a0;
+    --danger: #ffe2de;
     --button: #b5dce2;
     --button-text: #132c34;
     --navy: #101e29;

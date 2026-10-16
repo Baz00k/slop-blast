@@ -43,7 +43,7 @@ export default function SettingsPanel({
 
   return (
     <>
-      <Button variant="link" onClick={onHelp}>
+      <Button variant="link" size="lg" onClick={onHelp}>
         <CircleHelp size={17} /> How to play
       </Button>
       <p className="modal-intro">

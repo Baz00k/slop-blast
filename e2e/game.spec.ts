@@ -284,6 +284,7 @@ test("help traps focus, closes with Escape, and restores the opener", async ({
   page,
 }) => {
   await loadFixture(page);
+  await page.setViewportSize({ width: 320, height: 480 });
   const opener = page.getByRole("button", { name: "How to play", exact: true });
   await opener.click();
   const dialog = page.getByRole("dialog", {
@@ -296,8 +297,14 @@ test("help traps focus, closes with Escape, and restores the opener", async ({
   await expect(dialog).not.toContainText(
     "Each placed square earns one point, even without a clear.",
   );
+  await expect(dialog.locator('[data-slot="dialog-body"]')).toHaveJSProperty(
+    "scrollTop",
+    0,
+  );
+  await expect(dialog).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(play).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
   await expect(close).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(play).toBeFocused();

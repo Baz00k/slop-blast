@@ -92,9 +92,6 @@
     color: var(--muted);
     margin: 7px 0;
   }
-  .social-confirm > :is(.primary-button, .secondary-button) {
-    margin-top: 12px;
-  }
   .social-note {
     display: flex;
     align-items: flex-start;
