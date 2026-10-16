@@ -21,21 +21,21 @@ export function useSocialQuery<T>(
     key: string;
     data?: T;
     error: string;
-    loading: boolean;
   } | null>(null);
+  // Drop results on every filter/identity change, including A → B → A while B
+  // is pending. Reconnecting must also start a fresh read for an unchanged key.
+  if (result !== null && (!connected || result.key !== key)) setResult(null);
 
   useEffect(() => {
     if (!connected) return;
     const controller = new AbortController();
-    setResult({ key, loading: true, error: "" });
     void call<T>(path, "GET", undefined, controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted)
-          setResult({ key, data, loading: false, error: "" });
+        if (!controller.signal.aborted) setResult({ key, data, error: "" });
       },
       (error: unknown) => {
         if (!controller.signal.aborted)
-          setResult({ key, loading: false, error: errorMessage(error) });
+          setResult({ key, error: errorMessage(error) });
       },
     );
     return () => controller.abort();
@@ -45,7 +45,7 @@ export function useSocialQuery<T>(
   return {
     data: current?.data,
     error: current?.error ?? "",
-    loading: connected && (!current || current.loading),
+    loading: connected && !current,
     refresh: () => setRevision((value) => value + 1),
   };
 }

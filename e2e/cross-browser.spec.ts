@@ -10,6 +10,7 @@ test("board, score animation, themed dialogs and switches work across engines", 
   const initial = newGame(12345);
   initial.score = 99;
   initial.tray[0] = { id: "single", shape: [[1]], color: 1 };
+  initial.tray[1] = { id: "next-single", shape: [[1]], color: 2 };
   await page.addInitScript((game) => {
     localStorage.setItem("slop:alpha3:game:classic", JSON.stringify(game));
   }, initial);
@@ -46,6 +47,42 @@ test("board, score animation, themed dialogs and switches work across engines", 
       ),
     )
     .toBe(true);
+
+  // After a completed rollover, the next transition must start at normalized
+  // zero, not roll backward from position ten. Inspect keyframes, not timing.
+  const units = score.locator('.score-reel[data-place="0"]');
+  await units.evaluate(async (reel) => {
+    const strip = reel.querySelector(".score-reel-strip")!;
+    await Promise.all(
+      strip.getAnimations().map((animation) => animation.finished),
+    );
+  });
+  await units.evaluate((reel) => {
+    const strip = reel.querySelector<HTMLElement>(".score-reel-strip")!;
+    strip.addEventListener(
+      "transitionrun",
+      () => {
+        const animation = strip.getAnimations()[0];
+        const first = (animation.effect as KeyframeEffect).getKeyframes()[0];
+        const start =
+          -new DOMMatrixReadOnly(String(first.transform)).m42 /
+          reel.getBoundingClientRect().height;
+        reel.setAttribute("data-transition-start", String(start));
+      },
+      { once: true },
+    );
+  });
+  await page.getByRole("button", { name: /^Piece 2,/ }).press("Enter");
+  await page
+    .getByRole("gridcell", { name: "Row 1, column 2, empty", exact: true })
+    .press("Enter");
+  const nextUnits = page
+    .getByRole("img", { name: "Score 101", exact: true })
+    .locator('.score-reel[data-place="0"]');
+  await expect(nextUnits).toHaveAttribute("data-transition-start");
+  expect(
+    Math.abs(Number(await nextUnits.getAttribute("data-transition-start"))),
+  ).toBeLessThan(0.01);
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -198,6 +235,75 @@ test("background identity checks preserve loaded results without refetching", as
   await expect.poll(() => reads).toBe(initialReads + 1);
   await expect(results).toBeVisible();
   await expect(results).not.toHaveAttribute("data-preserved", "true");
+});
+
+test("switching Classic to Daily and back does not resurrect a previous result", async ({
+  page,
+}) => {
+  let reads = 0;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/social/leaderboard?*", async (route) => {
+    reads++;
+    if (reads > 1) await held;
+    await route.fulfill({ json: { entries: [], day: null } }).catch(() => {});
+  });
+  await page.goto("/?view=leaderboards");
+  const empty = page.getByText("No scores yet.", { exact: true });
+  const loading = page.getByText("Loading leaderboard…", { exact: true });
+  await expect(empty).toBeVisible();
+  try {
+    await page.getByRole("tab", { name: "Daily", exact: true }).click();
+    await expect.poll(() => reads).toBe(2);
+    await expect(loading).toBeVisible();
+    await page.getByRole("tab", { name: "Classic", exact: true }).click();
+    await expect.poll(() => reads).toBe(3);
+    await expect(loading).toBeVisible();
+    await expect(empty).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Refresh leaderboard" }),
+    ).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(empty).toBeVisible();
+});
+
+test("reconnecting hides the previous query result until its fresh read completes", async ({
+  page,
+  context,
+}) => {
+  let reads = 0;
+  let holdRead: Promise<void> | undefined;
+  await page.route("**/api/social/leaderboard?*", async (route) => {
+    reads++;
+    await holdRead;
+    await route.fulfill({ json: { entries: [], day: null } });
+  });
+  await page.goto("/?view=leaderboards");
+  const empty = page.getByText("No scores yet.", { exact: true });
+  const loading = page.getByText("Loading leaderboard…", { exact: true });
+  await expect(empty).toBeVisible();
+  const initialReads = reads;
+  await context.setOffline(true);
+  await expect(empty).toHaveCount(0);
+
+  let release!: () => void;
+  holdRead = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await context.setOffline(false);
+    await expect.poll(() => reads).toBe(initialReads + 1);
+    await expect(loading).toBeVisible();
+    await expect(empty).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(empty).toBeVisible();
+  await expect(loading).toHaveCount(0);
 });
 
 test("cross-tab invalidation hides old results and retries cancelled same-identity reads", async ({

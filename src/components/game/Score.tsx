@@ -22,7 +22,7 @@ function DigitReel({
 }) {
   const viewport = useRef<HTMLSpanElement>(null);
   const strip = useRef<HTMLSpanElement>(null);
-  const initialPosition = useRef(previousQuotient % 10);
+  const [initialPosition] = useState(previousQuotient % 10);
   const digit = quotient % 10;
 
   useLayoutEffect(() => {
@@ -56,7 +56,9 @@ function DigitReel({
     reel.style.transition = "none";
     reel.style.setProperty("--reel-position", String(start));
     // Commit the equivalent position before starting the next CSS transition.
-    void reel.offsetHeight;
+    // A method call is preserved by the compiler; a discarded offsetHeight read
+    // is optimized away even though its layout flush is observable here.
+    reel.getBoundingClientRect();
     reel.style.removeProperty("transition");
     reel.style.setProperty("--reel-position", String(target));
   }, [digit, quotient, previousQuotient, rolling]);
@@ -72,7 +74,7 @@ function DigitReel({
       <span
         ref={strip}
         className="score-reel-strip"
-        style={{ "--reel-position": initialPosition.current } as CSSProperties}
+        style={{ "--reel-position": initialPosition } as CSSProperties}
       >
         {DIGITS.map((rowDigit, index) => (
           <span

@@ -101,7 +101,7 @@ export default function AccountPanel({
               <Button
                 variant="secondary"
                 disabled={disabled}
-                onClick={() => social.useRemote()}
+                onClick={() => social.adoptRemote()}
               >
                 Use other game
               </Button>

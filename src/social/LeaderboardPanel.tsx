@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { RefreshCw, Trophy } from "lucide-react";
 import { Button } from "../components/ui/button";
 import {
@@ -25,8 +25,15 @@ export default function LeaderboardPanel({
   const [mode, setMode] = useState(initialMode);
   const [selectedScope, setScope] = useState(initialScope);
   const scope = user ? selectedScope : "global";
-  useEffect(() => setMode(initialMode), [initialMode]);
-  useEffect(() => setScope(initialScope), [initialScope]);
+  const [previous, setPrevious] = useState({ initialMode, initialScope });
+  if (
+    previous.initialMode !== initialMode ||
+    previous.initialScope !== initialScope
+  ) {
+    setPrevious({ initialMode, initialScope });
+    if (previous.initialMode !== initialMode) setMode(initialMode);
+    if (previous.initialScope !== initialScope) setScope(initialScope);
+  }
   const disabled = !account.online || !account.ready || !!account.busy;
   const query = useSocialQuery<{
     entries: LeaderboardEntry[];

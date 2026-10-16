@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -217,8 +218,10 @@ export default function App() {
   const dragRef = useRef<Drag | null>(null);
   const gameRef = useRef(game);
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
-  gameRef.current = game;
+  useLayoutEffect(() => {
+    settingsRef.current = settings;
+    gameRef.current = game;
+  }, [settings, game]);
   const {
     needRefresh: [needRefresh, setNeedRefresh],
     offlineReady: [offlineReady, setOfflineReady],
@@ -443,7 +446,9 @@ export default function App() {
       });
   }
   const commitRef = useRef(commit);
-  commitRef.current = commit;
+  useLayoutEffect(() => {
+    commitRef.current = commit;
+  });
   function boardGeometry() {
     const first =
       boardRef.current?.querySelector<HTMLElement>('[role="gridcell"]');
@@ -589,10 +594,9 @@ export default function App() {
       await installEvent.userChoice;
     } catch {
       setPanel("install");
-    } finally {
-      // Browser install prompts are single-use, even if they fail to open.
-      setInstallEvent(null);
     }
+    // Browser install prompts are single-use, even if they fail to open.
+    setInstallEvent(null);
   }
   const nav = (id: Mode, label: string, icon: ReactNode) => (
     <Button

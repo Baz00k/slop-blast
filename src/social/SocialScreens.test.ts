@@ -38,7 +38,7 @@ const sync = (overrides: Partial<AccountSync> = {}): AccountSync => ({
   syncState: "saved",
   conflict: null,
   keepLocal: vi.fn(),
-  useRemote: vi.fn(),
+  adoptRemote: vi.fn(),
   retrySync: vi.fn(),
   error: "",
   notice: "",
