@@ -37,7 +37,11 @@ describe("confirmed ranking feedback", () => {
     expect(savedScoreLabel({ ...finish, mode: "daily" })).toBe(
       "Daily score saved: 1,234.",
     );
-    expect(rankFeedback(finish)).toEqual({ detail: "", scope: "global" });
+    expect(rankFeedback(finish)).toEqual({
+      detail: "",
+      scope: "global",
+      milestone: false,
+    });
   });
 
   it("uses returned ranks, preferring friends when real competitors appear", () => {
@@ -50,7 +54,11 @@ describe("confirmed ranking feedback", () => {
           { id: "friend", rank: 1 },
         ]),
       ),
-    ).toEqual({ detail: "#3 among friends · #19 overall.", scope: "friends" });
+    ).toEqual({
+      detail: "#3 among friends · #19 overall.",
+      scope: "friends",
+      milestone: true,
+    });
   });
 
   it("does not celebrate first among friends when self is the only candidate", () => {
@@ -60,7 +68,7 @@ describe("confirmed ranking feedback", () => {
         board([{ id: "me", rank: 50 }]),
         board([{ id: "me", rank: 1 }]),
       ),
-    ).toEqual({ detail: "#50 overall.", scope: "global" });
+    ).toEqual({ detail: "#50 overall.", scope: "global", milestone: false });
   });
 
   it("qualifies an older higher personal best rather than ranking the current score", () => {
@@ -78,6 +86,15 @@ describe("confirmed ranking feedback", () => {
     expect(result.scope).toBe("friends");
   });
 
+  it("flags a milestone only for a top-10 rank earned by this run's score", () => {
+    const milestone = (rank: number, score = finish.score) =>
+      rankFeedback(finish, board([{ id: "me", rank, score }])).milestone;
+    expect(milestone(1)).toBe(true);
+    expect(milestone(10)).toBe(true);
+    expect(milestone(11)).toBe(false);
+    expect(milestone(2, 5000)).toBe(false);
+  });
+
   it("does not invent an off-board position or rank from a stale lower best", () => {
     expect(
       rankFeedback(
@@ -88,7 +105,7 @@ describe("confirmed ranking feedback", () => {
           { id: "me", rank: 2, score: finish.score - 1 },
         ]),
       ),
-    ).toEqual({ detail: "", scope: "friends" });
+    ).toEqual({ detail: "", scope: "friends", milestone: false });
     expect(rankFeedback(finish, board([{ id: "other", rank: 1 }])).detail).toBe(
       "",
     );
@@ -106,10 +123,12 @@ describe("confirmed ranking feedback", () => {
     expect(rankFeedback(daily, today, today)).toEqual({
       detail: "",
       scope: "global",
+      milestone: false,
     });
     expect(rankFeedback({ ...daily, seed: 20261016 }, today, today)).toEqual({
       detail: "#1 among friends · #1 overall.",
       scope: "friends",
+      milestone: true,
     });
   });
 
@@ -127,7 +146,7 @@ describe("confirmed ranking feedback", () => {
           "2026-10-17",
         ),
       ),
-    ).toEqual({ detail: "#10 overall.", scope: "global" });
+    ).toEqual({ detail: "#10 overall.", scope: "global", milestone: true });
     expect(rankFeedback(daily, board([{ id: "me", rank: 1 }])).detail).toBe("");
   });
 
@@ -150,6 +169,7 @@ describe("confirmed ranking feedback", () => {
     await expect(readRankFeedback(finish, call)).resolves.toEqual({
       detail: "#7 overall.",
       scope: "global",
+      milestone: true,
     });
     expect(call.mock.calls).toEqual([
       ["leaderboard?mode=classic&scope=global"],
@@ -164,6 +184,7 @@ describe("confirmed ranking feedback", () => {
     await expect(readRankFeedback(finish, call)).resolves.toEqual({
       detail: "",
       scope: "global",
+      milestone: false,
     });
     expect(call).toHaveBeenCalledTimes(2);
   });
