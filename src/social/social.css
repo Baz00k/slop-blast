@@ -1,4 +1,17 @@
 @layer components {
+  .social-profile-button {
+    position: relative;
+  }
+  .account-attention {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--gold);
+    border: 1px solid var(--surface);
+  }
   .social-panel {
     font-size: 13px;
     line-height: 1.55;
@@ -6,7 +19,7 @@
   }
   .social-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px;
     padding: 4px;
     background: var(--surface-raised);
@@ -17,10 +30,10 @@
   .social-tabs button {
     background: transparent;
     min-width: 0;
-    min-height: 52px;
+    min-height: 44px;
     border-radius: 8px;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
     justify-content: center;
     gap: 3px;
@@ -42,7 +55,8 @@
     color: var(--accent);
     flex-shrink: 0;
   }
-  .social-heading h3 {
+  .social-heading h3,
+  .social-heading h2 {
     margin: 0;
     font-family: Manrope, sans-serif;
     font-size: 17px;
@@ -72,8 +86,7 @@
     color: var(--muted);
     font-weight: 400;
   }
-  .social-field input,
-  .social-filters select {
+  .social-field input {
     width: 100%;
     min-height: 44px;
     border: 1px solid var(--line);
@@ -230,8 +243,7 @@
     overflow-wrap: anywhere;
   }
   .social-list small,
-  .social-ranks small,
-  .social-archive-row small {
+  .social-ranks small {
     display: block;
     color: var(--muted);
     font-size: 10px;
@@ -258,19 +270,6 @@
     gap: 12px;
     margin: 18px 0;
   }
-  .social-filters label {
-    min-width: 0;
-    flex: 1;
-    color: var(--muted);
-    font-size: 11px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .social-filters select {
-    font-size: 12px;
-    padding-right: 5px;
-  }
   .social-ranks li {
     display: grid;
     grid-template-columns: 27px minmax(0, 1fr) auto;
@@ -292,99 +291,42 @@
     font-family: Manrope, sans-serif;
     font-size: 15px;
   }
-  .social-sync-status {
-    font-size: 12px;
-    font-weight: 600;
-    margin: 17px 0;
-  }
-  .social-summaries {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 9px;
-  }
-  .social-summary {
-    border: 1px solid var(--line);
-    padding: 12px;
-    border-radius: 10px;
+  .social-scope {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    gap: 4px;
+    flex: 1;
     min-width: 0;
   }
-  .social-summary small,
-  .social-summary > span {
-    font-size: 10px;
-    color: var(--muted);
-    overflow-wrap: anywhere;
+  .social-scope [aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--accent-soft);
   }
-  .social-summary strong {
-    font-family: Manrope, sans-serif;
-    font-size: 23px;
-  }
-  .social-summary strong span {
-    font:
-      11px "DM Sans",
-      sans-serif;
-    color: var(--muted);
-  }
-  .social-archives {
-    border-top: 1px solid var(--line);
-    margin-top: 25px;
-    padding-top: 15px;
-  }
-  .social-archives summary {
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 12px;
-  }
-  .social-archive-row {
-    display: flex;
-    align-items: center;
+  .social-filters {
     justify-content: space-between;
-    gap: 8px;
-    padding: 9px 0;
-    border-bottom: 1px solid var(--line);
-    font-size: 11px;
-  }
-  .social-game-status {
-    color: var(--muted);
-    font-size: 10px;
-    max-width: 62%;
-    text-align: right;
-  }
-  .game-topline:has(.social-game-status) {
-    display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
   }
-  .social-score-submit {
-    margin-top: 10px !important;
+  .social-screen {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    scrollbar-gutter: stable;
   }
-  @media (max-width: 1000px) and (max-height: 600px) and (orientation: landscape) {
-    .page-header:has(.social-profile-button) {
-      width: 88px;
-      height: 88px;
-    }
-    .page-header:has(.social-profile-button) .header-actions {
-      width: 88px;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-    }
-    .main-content:has(.social-profile-button) .mobile-nav {
-      margin-top: 88px;
-      height: calc(100% - 88px);
-    }
+  .social-screen-inner {
+    max-width: 700px;
+    margin-inline: auto;
+    padding: 20px 24px 32px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
   }
-  @media (max-width: 360px) {
-    .page-header:has(.social-profile-button) {
-      gap: 2px;
-    }
-    .social-summaries {
-      grid-template-columns: 1fr;
-    }
-    .social-tabs {
-      gap: 1px;
+  @media (max-width: 700px), (max-width: 1000px) and (max-height: 600px) {
+    .social-screen-inner {
+      padding: 4px 16px 24px;
+      border-radius: 12px;
     }
   }
 }

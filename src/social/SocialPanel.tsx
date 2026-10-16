@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowDownToLine,
   Check,
-  Cloud,
   KeyRound,
   RefreshCw,
   ShieldCheck,
@@ -16,72 +14,46 @@ import type {
   FriendEntry,
   LeaderboardEntry,
   PasskeyEntry,
-  SaveSnapshot,
 } from "../social-types";
-import { MAX_REPLAY_MOVES } from "../game/replay";
 import type { AccountController } from "./useAccount";
 import type { GameSocialController } from "./useGameSocial";
 import { errorMessage } from "./client";
-import { downloadArchive, recentArchives } from "./proof";
+import DailyCountdown from "./DailyCountdown";
 import "./social.css";
 
-type Tab = "account" | "friends" | "leaderboard" | "cloud";
-const tabs = [
-  ["account", "Account", UserRound],
-  ["friends", "Friends", Users],
-  ["leaderboard", "Ranks", Trophy],
-  ["cloud", "Cloud", Cloud],
-] as const;
+export type AccountSync = Pick<
+  GameSocialController,
+  | "syncState"
+  | "conflict"
+  | "keepLocal"
+  | "useRemote"
+  | "retrySync"
+  | "notice"
+  | "error"
+>;
+
+type Section = "account" | "friends" | "leaderboard";
 const pretty = (number: number) => number.toLocaleString();
-function Summary({
-  snapshot,
-  label,
-}: {
-  snapshot: SaveSnapshot | null;
-  label: string;
-}) {
-  return (
-    <div className="social-summary">
-      <small>{label}</small>
-      {snapshot ? (
-        <>
-          <strong>
-            {pretty(snapshot.game.score)} <span>points</span>
-          </strong>
-          <span>
-            {snapshot.mode === "daily"
-              ? `Daily · ${snapshot.game.seed}`
-              : snapshot.mode === "classic"
-                ? "Classic"
-                : "Friend challenge"}{" "}
-            · {pretty(snapshot.game.moves)} moves
-            {snapshot.game.over ? " · finished" : " · in progress"}
-          </span>
-        </>
-      ) : (
-        <span>No saved game yet</span>
-      )}
-    </div>
-  );
-}
 export default function SocialPanel({
   account,
+  section = "account",
+  initialMode = "classic",
+  onAccount,
   social,
-  snapshot,
-  initialTab = "account",
 }: {
-  initialTab?: Tab;
   account: AccountController;
-  social: GameSocialController;
-  snapshot: SaveSnapshot;
+  section?: Section;
+  initialMode?: "classic" | "daily";
+  onAccount?: () => void;
+  social?: AccountSync;
 }) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const tab = section;
   const [username, setUsername] = useState("");
   const [label, setLabel] = useState("");
   const [friendName, setFriendName] = useState("");
   const [friends, setFriends] = useState<FriendEntry[]>([]);
   const [passkeys, setPasskeys] = useState<PasskeyEntry[]>([]);
-  const [mode, setMode] = useState<"classic" | "daily">("classic");
+  const [mode, setMode] = useState<"classic" | "daily">(initialMode);
   const [scope, setScope] = useState<"global" | "friends">("global");
   const [ranking, setRanking] = useState<{
     entries: LeaderboardEntry[];
@@ -103,8 +75,7 @@ export default function SocialPanel({
     setRanking(null);
   }, [user?.id, tab]);
   useEffect(() => {
-    if (!available || (tab !== "leaderboard" && !user) || tab === "cloud")
-      return;
+    if (!available || (tab !== "leaderboard" && !user)) return;
     if (!account.online) {
       setLoading(false);
       setViewError("You're offline. Reconnect to load this view.");
@@ -149,9 +120,11 @@ export default function SocialPanel({
     account.call,
   ]);
   useEffect(() => {
-    if (tab === "cloud" && user && available && account.online)
-      void social.loadCloud();
-  }, [tab, user?.id, available, account.online, social.loadCloud]);
+    if (!user) setScope("global");
+  }, [user?.id]);
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
   const mutate = async (
     description: string,
     path: string,
@@ -183,34 +156,19 @@ export default function SocialPanel({
       action === "block" ? { username: entry.user.username } : { id: entry.id },
     );
   };
-  const archives = recentArchives();
   return (
     <div className="social-panel">
-      <nav className="social-tabs" aria-label="Account sections">
-        {tabs.map(([id, name, Icon]) => (
-          <Button
-            key={id}
-            className={tab === id ? "chosen" : ""}
-            aria-label={id === "leaderboard" ? "Leaderboard" : undefined}
-            aria-current={tab === id ? "page" : undefined}
-            onClick={() => setTab(id)}
-          >
-            <Icon size={16} />
-            <span>{name}</span>
-          </Button>
-        ))}
-      </nav>
-      {!account.online && (
+      {!account.online && (tab !== "account" || !user) && (
         <p className="social-message" role="status">
           <WifiOff size={17} />
-          Offline. The puzzle still works; account actions wait for a
-          connection.
+          Offline. Reconnect to use account features.
         </p>
       )}
       {!account.session && (
         <p className="social-message" role="status">
           {account.error || "Checking account availability…"}
           <Button
+            variant="action"
             className="social-inline"
             disabled={!account.online}
             onClick={() => void account.refresh()}
@@ -223,11 +181,10 @@ export default function SocialPanel({
         <div className="social-note">
           <ShieldCheck size={22} />
           <div>
-            <strong>Local play is always here.</strong>
+            <strong>Accounts unavailable</strong>
             <p>
-              Optional accounts aren't configured on this server. The operator
-              needs to enable passkey accounts with a public origin and
-              database. There's nothing you need to fix in your browser.
+              Accounts are unavailable on this server. You can keep playing on
+              this device.
             </p>
           </div>
         </div>
@@ -252,6 +209,7 @@ export default function SocialPanel({
         <p className="social-error" role="alert">
           {viewError}{" "}
           <Button
+            variant="action"
             className="social-inline"
             disabled={disabled}
             onClick={refresh}
@@ -265,20 +223,85 @@ export default function SocialPanel({
           <div className="social-heading">
             <UserRound size={21} />
             <div>
-              <h3>{user ? user.username : "A little more connected."}</h3>
+              <h3>{user ? user.username : "Sign in or create an account"}</h3>
               <p>
                 {user
-                  ? "Your account, without an email or password."
-                  : "Play as a guest for as long as you like."}
+                  ? "Manage your passkeys."
+                  : "Use a passkey to save your progress."}
               </p>
             </div>
           </div>
+          {user && social && (
+            <>
+              {(!account.online || social.syncState !== "off") && (
+                <p className="social-copy" role="status">
+                  {!account.online
+                    ? "Offline"
+                    : {
+                        off: "",
+                        loading: "Loading saved progress…",
+                        saving: "Saving…",
+                        saved: "Saved",
+                        queued: "Waiting to save…",
+                        conflict: "Choose a game to continue.",
+                        error:
+                          "Couldn't save. Your game is still on this device.",
+                      }[social.syncState]}
+                </p>
+              )}
+              {social.notice && (
+                <p className="social-copy" role="status">
+                  {social.notice}
+                </p>
+              )}
+              {social.error && (
+                <p className="social-error" role="alert">
+                  {social.error}
+                </p>
+              )}
+              {social.syncState === "error" && !social.conflict && (
+                <Button
+                  variant="action"
+                  disabled={disabled}
+                  onClick={() => void social.retrySync()}
+                >
+                  Try saving again
+                </Button>
+              )}
+              {social.conflict && (
+                <div className="social-confirm">
+                  <p>Both games changed. Choose which one to continue.</p>
+                  <p>
+                    Current game: {pretty(social.conflict.local.game.score)}{" "}
+                    points
+                  </p>
+                  <p>
+                    Other device: {pretty(social.conflict.remote.game.score)}{" "}
+                    points
+                  </p>
+                  <Button
+                    variant="secondary"
+                    disabled={disabled}
+                    onClick={() => void social.keepLocal()}
+                  >
+                    Keep this game
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={disabled}
+                    onClick={() => void social.useRemote()}
+                  >
+                    Use other game
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
           {!user ? (
             <>
               <p className="social-copy">
-                An optional passkey account brings friends, verified-score
-                leaderboards and one cloud game across devices. Local games and
-                records stay on this device unless you choose otherwise.
+                Sign in to play across devices, add friends and join
+                leaderboards.
               </p>
               <Button
                 variant="default"
@@ -313,9 +336,8 @@ export default function SocialPanel({
                   />
                 </label>
                 <p id="social-username-help" className="social-copy">
-                  3–24 letters, numbers or underscores. This name is public on
-                  leaderboards and to friends. Names are case-insensitive and
-                  cannot be changed here.
+                  3–24 letters, numbers or underscores. Your username is public
+                  and cannot be changed.
                 </p>
                 <label className="social-field">
                   Passkey label <span>(optional)</span>
@@ -328,9 +350,8 @@ export default function SocialPanel({
                   />
                 </label>
                 <p className="social-caution">
-                  No email recovery or recovery code. If you lose access to
-                  every passkey, you lose this account. Add a second passkey
-                  after signing up.
+                  Losing every passkey means losing access to your account. Add
+                  a second passkey as a backup.
                 </p>
                 <Button
                   variant="secondary"
@@ -347,20 +368,14 @@ export default function SocialPanel({
             </>
           ) : (
             <>
-              <div className="social-note">
-                <KeyRound size={20} />
-                <div>
-                  <strong>Keep a second way in.</strong>
-                  <p>
-                    No email recovery. A synced passkey may work on your other
-                    devices; a second passkey or security key protects against
-                    losing access to all of them.
-                  </p>
-                </div>
-              </div>
+              <p className="social-caution">
+                Losing every passkey means losing access to your account. Add a
+                second passkey as a backup.
+              </p>
               <div className="social-section-heading">
                 <h4>Your passkeys</h4>
                 <Button
+                  variant="action"
                   className="social-inline"
                   disabled={disabled || loading}
                   onClick={refresh}
@@ -386,6 +401,7 @@ export default function SocialPanel({
                       {confirm === `key:${key.id}` ? (
                         <span className="social-row-actions">
                           <Button
+                            variant="action"
                             className="social-danger"
                             disabled={disabled}
                             onClick={() =>
@@ -400,6 +416,7 @@ export default function SocialPanel({
                             Confirm remove
                           </Button>
                           <Button
+                            variant="action"
                             className="social-inline"
                             onClick={() => setConfirm(null)}
                           >
@@ -408,6 +425,7 @@ export default function SocialPanel({
                         </span>
                       ) : (
                         <Button
+                          variant="action"
                           className="social-inline"
                           disabled={disabled || passkeys.length <= 1}
                           onClick={() => setConfirm(`key:${key.id}`)}
@@ -464,8 +482,8 @@ export default function SocialPanel({
                 <h4>Sign out</h4>
               </div>
               <p className="social-copy">
-                Your local game stays here. Cloud saving pauses and won't resume
-                on another login without your choice.
+                Your account progress stays saved. You can keep playing on this
+                device.
               </p>
               <Button
                 variant="secondary"
@@ -488,6 +506,7 @@ export default function SocialPanel({
                     Confirm sign out everywhere
                   </Button>
                   <Button
+                    variant="action"
                     className="social-inline"
                     onClick={() => setConfirm(null)}
                   >
@@ -496,6 +515,7 @@ export default function SocialPanel({
                 </div>
               ) : (
                 <Button
+                  variant="action"
                   className="social-inline social-spaced"
                   disabled={disabled}
                   onClick={() => setConfirm("logout-all")}
@@ -512,14 +532,16 @@ export default function SocialPanel({
           <div className="social-heading">
             <Users size={21} />
             <div>
-              <h3>Your people.</h3>
-              <p>Connect by exact public username. No directory or feed.</p>
+              <h2>Friends</h2>
+              <p>Add a friend by username.</p>
             </div>
           </div>
           {!user ? (
             <p className="social-copy">
-              Sign in in Account to send requests and see friends. Guest play
-              needs no account.
+              Sign in to add friends and manage requests.
+              <Button variant="action" onClick={onAccount}>
+                Open Account
+              </Button>
             </p>
           ) : (
             <>
@@ -556,6 +578,7 @@ export default function SocialPanel({
                   Send friend request
                 </Button>
                 <Button
+                  variant="action"
                   className="social-inline social-spaced"
                   disabled={
                     disabled || !/^[A-Za-z0-9_]{3,24}$/.test(friendName.trim())
@@ -571,6 +594,7 @@ export default function SocialPanel({
                       connection or pending request.
                     </p>
                     <Button
+                      variant="action"
                       className="social-danger"
                       disabled={disabled}
                       onClick={() =>
@@ -582,6 +606,7 @@ export default function SocialPanel({
                       Confirm block
                     </Button>
                     <Button
+                      variant="action"
                       className="social-inline"
                       onClick={() => setConfirm(null)}
                     >
@@ -593,6 +618,7 @@ export default function SocialPanel({
               <div className="social-section-heading">
                 <h4>Connections & requests</h4>
                 <Button
+                  variant="action"
                   className="social-inline"
                   disabled={disabled || loading}
                   onClick={refresh}
@@ -625,6 +651,7 @@ export default function SocialPanel({
                         {entry.status === "incoming" && (
                           <>
                             <Button
+                              variant="action"
                               className="social-inline"
                               disabled={disabled}
                               onClick={() => friendAction(entry, "accept")}
@@ -632,6 +659,7 @@ export default function SocialPanel({
                               Accept
                             </Button>
                             <Button
+                              variant="action"
                               className="social-inline"
                               disabled={disabled}
                               onClick={() => friendAction(entry, "remove")}
@@ -642,6 +670,7 @@ export default function SocialPanel({
                         )}
                         {entry.status === "outgoing" && (
                           <Button
+                            variant="action"
                             className="social-inline"
                             disabled={disabled}
                             onClick={() => friendAction(entry, "remove")}
@@ -651,6 +680,7 @@ export default function SocialPanel({
                         )}
                         {entry.status === "blocked" && (
                           <Button
+                            variant="action"
                             className="social-inline"
                             disabled={disabled}
                             onClick={() => friendAction(entry, "unblock")}
@@ -662,6 +692,7 @@ export default function SocialPanel({
                           (confirm === `friend:${entry.id}` ? (
                             <>
                               <Button
+                                variant="action"
                                 className="social-danger"
                                 disabled={disabled}
                                 onClick={() => friendAction(entry, "remove")}
@@ -669,6 +700,7 @@ export default function SocialPanel({
                                 Confirm remove
                               </Button>
                               <Button
+                                variant="action"
                                 className="social-danger"
                                 disabled={disabled}
                                 onClick={() => friendAction(entry, "block")}
@@ -676,6 +708,7 @@ export default function SocialPanel({
                                 Block instead
                               </Button>
                               <Button
+                                variant="action"
                                 className="social-inline"
                                 onClick={() => setConfirm(null)}
                               >
@@ -684,6 +717,7 @@ export default function SocialPanel({
                             </>
                           ) : (
                             <Button
+                              variant="action"
                               className="social-inline"
                               disabled={disabled}
                               onClick={() => setConfirm(`friend:${entry.id}`)}
@@ -697,10 +731,7 @@ export default function SocialPanel({
                 </ul>
               ) : (
                 !viewError && (
-                  <p className="social-empty">
-                    No friends or requests yet. Invite someone who knows your
-                    username.
-                  </p>
+                  <p className="social-empty">No friends or requests yet.</p>
                 )
               )}
             </>
@@ -712,52 +743,84 @@ export default function SocialPanel({
           <div className="social-heading">
             <Trophy size={21} />
             <div>
-              <h3>A little friendly competition.</h3>
+              <h2>Leaderboards</h2>
               <p>Top 50. One best verified run per player.</p>
             </div>
           </div>
+          <div
+            className="social-tabs"
+            role="tablist"
+            aria-label="Leaderboard mode"
+          >
+            {(["classic", "daily"] as const).map((value) => (
+              <Button
+                key={value}
+                variant="tab"
+                role="tab"
+                id={`leaderboard-tab-${value}`}
+                aria-controls="leaderboard-results"
+                aria-selected={mode === value}
+                tabIndex={mode === value ? 0 : -1}
+                onKeyDown={(event) => {
+                  if (
+                    !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                      event.key,
+                    )
+                  )
+                    return;
+                  event.preventDefault();
+                  const next =
+                    event.key === "Home"
+                      ? "classic"
+                      : event.key === "End"
+                        ? "daily"
+                        : mode === "classic"
+                          ? "daily"
+                          : "classic";
+                  setMode(next);
+                  event.currentTarget.parentElement
+                    ?.querySelector<HTMLButtonElement>(
+                      `#leaderboard-tab-${next}`,
+                    )
+                    ?.focus();
+                }}
+                className={mode === value ? "chosen" : ""}
+                onClick={() => setMode(value)}
+              >
+                {value === "classic" ? "Classic" : "Daily"}
+              </Button>
+            ))}
+          </div>
           <div className="social-filters">
-            <label>
-              Mode
-              <select
-                value={mode}
-                onChange={(event) => setMode(event.target.value as typeof mode)}
-              >
-                <option value="classic">Classic</option>
-                <option value="daily">Daily</option>
-              </select>
-            </label>
-            <label>
-              Players
-              <select
-                value={scope}
-                onChange={(event) =>
-                  setScope(event.target.value as typeof scope)
-                }
-              >
-                <option value="global">Everyone</option>
-                <option value="friends" disabled={!user}>
-                  Friends + me
-                </option>
-              </select>
-            </label>
+            <div className="social-scope" role="group" aria-label="Players">
+              {(["global", "friends"] as const).map((value) => (
+                <Button
+                  key={value}
+                  variant="action"
+                  aria-pressed={scope === value}
+                  disabled={value === "friends" && !user}
+                  onClick={() => setScope(value)}
+                >
+                  {value === "global" ? "Everyone" : "Friends"}
+                </Button>
+              ))}
+            </div>
             <Button
-              className="social-inline"
+              variant="action"
               disabled={disabled || loading || !available}
               onClick={refresh}
               aria-label="Refresh leaderboard"
             >
-              <RefreshCw size={17} />
+              <RefreshCw size={16} /> Refresh
             </Button>
           </div>
-          {mode === "daily" && (
-            <p className="social-copy">
-              Daily ranks use the current UTC day
-              {ranking?.day ? `: ${ranking.day}` : ""}. The seed is public;
-              replay verification isn't a claim of bot-proof play.
-            </p>
-          )}
-          <div aria-busy={loading}>
+          {mode === "daily" && <DailyCountdown className="social-copy" />}
+          <div
+            id="leaderboard-results"
+            role="tabpanel"
+            aria-labelledby={`leaderboard-tab-${mode}`}
+            aria-busy={loading}
+          >
             {loading ? (
               <p className="social-empty" role="status">
                 Loading leaderboard…
@@ -786,305 +849,10 @@ export default function SocialPanel({
               </ol>
             ) : (
               ranking &&
-              !viewError && (
-                <p className="social-empty">
-                  No verified scores yet. A fresh ranked run could be the first.
-                </p>
-              )
+              !viewError && <p className="social-empty">No scores yet.</p>
             )}
           </div>
-          <div className="social-section-heading">
-            <h4>Play a ranked run</h4>
-            <ShieldCheck size={17} />
-          </div>
-          <p className="social-copy">
-            Start a server-seeded game while signed in. Finish it, then
-            explicitly submit the complete move log. Existing local or imported
-            scores can't be submitted. Ranked logs support up to{" "}
-            {pretty(MAX_REPLAY_MOVES)} moves; beyond that, play continues
-            unranked without an endless-play limit.
-          </p>
-          {social.rankNotice && (
-            <p className="social-message" role="status">
-              {social.rankNotice}
-            </p>
-          )}
-          {social.ranked && (
-            <Button
-              className="social-inline"
-              disabled={disabled || social.syncState === "saving"}
-              onClick={() => setConfirm("unranked")}
-            >
-              Continue this game unranked
-            </Button>
-          )}
-          {confirm === "unranked" && (
-            <div className="social-confirm">
-              <p>
-                Drop the ranked move log? Your game stays playable and
-                cloud-saveable, but this run can no longer submit a score. This
-                can help when a ranked run has expired.
-              </p>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  social.continueUnranked();
-                  setConfirm(null);
-                }}
-              >
-                Confirm continue unranked
-              </Button>
-              <Button
-                className="social-inline"
-                onClick={() => setConfirm(null)}
-              >
-                Keep ranked proof
-              </Button>
-            </div>
-          )}
-          {social.canSubmit && (
-            <Button
-              variant="default"
-              disabled={disabled}
-              onClick={() => void social.submitScore()}
-            >
-              Submit verified score · {pretty(snapshot.game.score)}
-            </Button>
-          )}
-          {!user && (
-            <p className="social-copy">
-              Sign in in Account to start ranked games. Ordinary New game always
-              works offline.
-            </p>
-          )}
-          {confirm === "ranked" ? (
-            <div className="social-confirm">
-              <strong>Replace your current game?</strong>
-              <p>
-                Your {pretty(snapshot.game.score)}-point,{" "}
-                {pretty(snapshot.game.moves)}-move {snapshot.mode} game will be
-                archived locally first. Cloud saving pauses until you choose
-                this new game. Start a ranked {mode} run?
-              </p>
-              <Button
-                variant="default"
-                disabled={disabled}
-                onClick={async () => {
-                  if (await social.startRanked(mode)) setConfirm(null);
-                }}
-              >
-                Confirm start ranked {mode}
-              </Button>
-              <Button
-                className="social-inline social-spaced"
-                onClick={() => setConfirm(null)}
-              >
-                Keep this game
-              </Button>
-            </div>
-          ) : (
-            <Button
-              variant="secondary"
-              disabled={disabled || !user || !available}
-              onClick={() => setConfirm("ranked")}
-            >
-              <Trophy size={17} />
-              Start ranked {mode} game
-            </Button>
-          )}
         </>
-      )}
-      {tab === "cloud" && (
-        <>
-          <div className="social-heading">
-            <Cloud size={21} />
-            <div>
-              <h3>A game that comes with you.</h3>
-              <p>
-                Optional. Only your active game, not settings or old records.
-              </p>
-            </div>
-          </div>
-          <p className="social-copy">
-            Nothing uploads just because you sign in. Choose which game belongs
-            to this account; then moves save automatically. Starting or
-            switching games pauses sync until you choose again. Local play
-            always works offline.
-          </p>
-          {!user ? (
-            <p className="social-copy">
-              Sign in in Account to choose a cloud game. Your local game won't
-              be uploaded automatically.
-            </p>
-          ) : (
-            <>
-              <p
-                className={`social-sync-status ${social.syncState === "conflict" ? "social-error" : ""}`}
-                role="status"
-              >
-                {
-                  {
-                    off: "Cloud saving is off for this game.",
-                    loading: "Checking your cloud save…",
-                    ready: "Choose a game below to turn on cloud saving.",
-                    saving: "Saving to cloud…",
-                    saved: "Cloud saving is on. Your game is saved.",
-                    queued: account.online
-                      ? "Sign-in is refreshing. The exact pending save will retry automatically for this account."
-                      : "Offline changes are waiting on this device. They'll sync when reconnected, for this account only.",
-                    conflict: "Sync paused: two copies changed.",
-                    error: "Cloud saving paused. Your local game is safe.",
-                  }[social.syncState]
-                }
-              </p>
-              {social.syncError && (
-                <p className="social-error" role="alert">
-                  {social.syncError}
-                </p>
-              )}
-              <div className="social-summaries">
-                <Summary
-                  label="This device · active game"
-                  snapshot={snapshot}
-                />
-                <Summary
-                  label={`Cloud · ${user.username}${social.cloud ? ` · revision ${social.cloud.revision}` : ""}`}
-                  snapshot={social.cloud?.snapshot ?? null}
-                />
-              </div>
-              <Button
-                variant="secondary"
-                disabled={
-                  disabled ||
-                  social.syncState === "saving" ||
-                  social.syncState === "loading"
-                }
-                onClick={() => void social.loadCloud()}
-              >
-                <RefreshCw size={16} />
-                Refresh cloud copy
-              </Button>
-              {social.syncState === "error" && (
-                <Button
-                  variant="secondary"
-                  disabled={disabled}
-                  onClick={social.retrySync}
-                >
-                  Retry pending save
-                </Button>
-              )}
-              {social.cloud && (
-                <>
-                  <Button
-                    variant="secondary"
-                    disabled={
-                      disabled ||
-                      social.syncState === "saving" ||
-                      social.syncState === "loading" ||
-                      !social.cloud.snapshot
-                    }
-                    onClick={() => setConfirm("resume-cloud")}
-                  >
-                    Resume cloud game
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    disabled={
-                      disabled ||
-                      social.syncState === "saving" ||
-                      social.syncState === "loading"
-                    }
-                    onClick={() => setConfirm("upload-local")}
-                  >
-                    Use this device's game
-                  </Button>
-                  {(confirm === "resume-cloud" ||
-                    confirm === "upload-local") && (
-                    <div className="social-confirm">
-                      <strong>
-                        {confirm === "resume-cloud"
-                          ? "Replace this device's active game?"
-                          : "Replace the cloud game with this device's game?"}
-                      </strong>
-                      <p>
-                        {confirm === "resume-cloud"
-                          ? "The current local game will be archived before adopting the cloud copy."
-                          : "The displayed cloud copy will be archived locally before uploading. If another device changed it, saving pauses instead of overwriting."}{" "}
-                        This enables automatic cloud saving for this account and
-                        game.
-                      </p>
-                      <Button
-                        variant="default"
-                        disabled={disabled || social.syncState === "saving"}
-                        onClick={async () => {
-                          if (
-                            await (confirm === "resume-cloud"
-                              ? social.resumeCloud()
-                              : social.uploadLocal())
-                          )
-                            setConfirm(null);
-                        }}
-                      >
-                        Confirm{" "}
-                        {confirm === "resume-cloud"
-                          ? "resume cloud"
-                          : "upload this game"}
-                      </Button>
-                      <Button
-                        className="social-inline social-spaced"
-                        onClick={() => setConfirm(null)}
-                      >
-                        Keep both unchanged
-                      </Button>
-                    </div>
-                  )}
-                </>
-              )}
-              <Button
-                className="social-inline social-spaced"
-                disabled={!!account.busy || social.syncState === "saving"}
-                onClick={social.stopSync}
-              >
-                Turn off automatic cloud saving
-              </Button>
-            </>
-          )}
-        </>
-      )}
-      {(social.archive || archives.length > 0) && (
-        <details className="social-archives">
-          <summary>Preserved game copies ({archives.length})</summary>
-          <p className="social-copy">
-            The latest five copies are available here after reload. Download,
-            then use Settings → Import saves to restore. Downloads restore as
-            unranked games; your personal records and preferences are unchanged.
-          </p>
-          {archives.map((copy, index) => (
-            <div
-              className="social-archive-row"
-              key={`${copy.savedAt}:${index}`}
-            >
-              <span>
-                {copy.snapshot.mode} · {pretty(copy.snapshot.game.score)} points
-                <small>{new Date(copy.savedAt).toLocaleString()}</small>
-              </span>
-              <Button
-                className="social-inline"
-                onClick={() => {
-                  try {
-                    downloadArchive(copy);
-                  } catch (error) {
-                    account.setError(errorMessage(error));
-                  }
-                }}
-                aria-label={`Download preserved ${copy.snapshot.mode} game with ${copy.snapshot.game.score} points`}
-              >
-                <ArrowDownToLine size={16} />
-                Download
-              </Button>
-            </div>
-          ))}
-        </details>
       )}
     </div>
   );

@@ -15,7 +15,6 @@ import {
   Crown,
   Flame,
   Grid2X2,
-  Heart,
   Palette,
   Play,
   RotateCcw,
@@ -28,10 +27,13 @@ import {
   Volume2,
   VolumeX,
   UserRound,
+  Users,
   WifiOff,
   X,
   Zap,
 } from "lucide-react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import type { AppView } from "./navigation";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import {
   canPlace,
@@ -66,10 +68,11 @@ import { dragPosition, visitHeadline } from "./interaction";
 import { isStandalone } from "./install";
 import { nextSkin, skins, validAppearance, type Appearance } from "./skins";
 import { version } from "../package.json";
-import { exportBackup, parseBackup, restoreBackup } from "./backup";
 import { useAccount } from "./social/useAccount";
 import { useGameSocial } from "./social/useGameSocial";
 import SocialPanel from "./social/SocialPanel";
+import { FriendsScreen, LeaderboardsScreen } from "./social/SocialScreens";
+import DailyCountdown from "./social/DailyCountdown";
 import { initialDailySeed } from "./social/proof";
 import type { SaveSnapshot } from "./social-types";
 
@@ -78,13 +81,12 @@ type Panel =
   | "social"
   | "help"
   | "settings"
-  | "stats"
   | "restart"
   | "install"
   | "share"
   | "daily"
-  | "restore"
   | null;
+type Screen = "game" | AppView;
 type Drag = {
   pointerId: number;
   index: number;
@@ -140,6 +142,27 @@ function PieceView({
 }
 
 export default function App() {
+  const routerNavigate = useNavigate({ from: "/" });
+  const search = useSearch({ from: "/" });
+  const screen: Screen = search.view ?? "game";
+  // All game-link edits go through the router so later view changes cannot
+  // restore stale seed/daily search state from the router's cached location.
+  const replaceGameSearch = useCallback(
+    (nextMode: Mode, seed: number, showGame = false) => {
+      void routerNavigate({
+        to: "/",
+        replace: true,
+        search: (previous) => ({
+          ...previous,
+          seed: nextMode === "challenge" ? seed : undefined,
+          daily: undefined,
+          puzzle: undefined,
+          ...(showGame ? { view: undefined } : {}),
+        }),
+      });
+    },
+    [routerNavigate],
+  );
   const [{ initialChallenge, initialMode, initialSeed, headline }] = useState(
     () => {
       const initialChallenge = challengeSeed();
@@ -197,8 +220,8 @@ export default function App() {
   );
   const [stats, setStats] = useState(loadStats);
   const [panel, setPanel] = useState<Panel>(null);
-  const [socialTab, setSocialTab] = useState<"account" | "leaderboard">(
-    "account",
+  const [leaderboardMode, setLeaderboardMode] = useState<"classic" | "daily">(
+    "classic",
   );
   const [selected, setSelected] = useState<number | null>(null);
   const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
@@ -221,8 +244,6 @@ export default function App() {
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
   const [installed, setInstalled] = useState(isStandalone);
   const [shareUrl, setShareUrl] = useState("");
-  const [pendingBackup, setPendingBackup] = useState<string | null>(null);
-  const restoreInputRef = useRef<HTMLInputElement>(null);
   const [focusCell, setFocusCell] = useState(0);
   const boardRef = useRef<HTMLDivElement>(null);
   const replayRef = useRef<HTMLButtonElement>(null);
@@ -238,28 +259,44 @@ export default function App() {
   } = useRegisterSW();
   const closePanel = useCallback(() => setPanel(null), []);
   const account = useAccount();
-  const replaceSocialGame = useCallback((snapshot: SaveSnapshot) => {
-    setGame(snapshot.game);
-    gameRef.current = snapshot.game;
-    setMode(snapshot.mode);
+  const replaceSocialGame = useCallback(
+    (snapshot: SaveSnapshot) => {
+      setGame(snapshot.game);
+      gameRef.current = snapshot.game;
+      setMode(snapshot.mode);
+      setSelected(null);
+      setHover(null);
+      setEffect(null);
+      setPlacement(null);
+      setDrag(null);
+      dragRef.current = null;
+      replaceGameSearch(snapshot.mode, snapshot.game.seed);
+    },
+    [replaceGameSearch],
+  );
+  const social = useGameSocial(account, mode, game, replaceSocialGame);
+  const records = account.session?.user ? social.records : stats;
+  const openAccount = () => {
+    setPanel("social");
+  };
+  const syncNeedsAttention = !!social.conflict || social.syncState === "error";
+  const navigate = (next: Screen) => {
+    void routerNavigate({
+      to: "/",
+      search: (previous) => ({
+        ...previous,
+        view: next === "game" ? undefined : next,
+      }),
+    });
+    setPanel(null);
     setSelected(null);
     setHover(null);
-    setEffect(null);
-    setPlacement(null);
     setDrag(null);
     dragRef.current = null;
-    const url = new URL(location.href);
-    url.searchParams.delete("seed");
-    url.searchParams.delete("daily");
-    url.searchParams.delete("puzzle");
-    if (snapshot.mode === "challenge")
-      url.searchParams.set("seed", String(snapshot.game.seed));
-    history.replaceState(null, "", url);
-  }, []);
-  const social = useGameSocial(account, mode, game, replaceSocialGame);
-  const openAccount = () => {
-    setSocialTab("account");
-    setPanel("social");
+  };
+  const openLeaderboards = (nextMode: "classic" | "daily" = "classic") => {
+    setLeaderboardMode(nextMode);
+    navigate("leaderboards");
   };
   const activePiece = selected === null ? null : game.tray[selected];
   const validHover = !!(
@@ -311,7 +348,7 @@ export default function App() {
     if (!save(`game:${keyFor(mode, game.seed)}`, game)) setStorageWarning(true);
   }, [game, mode]);
   useEffect(() => {
-    if (game.over && !panel) replayRef.current?.focus();
+    if (game.over && !panel && screen === "game") replayRef.current?.focus();
   }, [game.over]);
   useEffect(() => {
     save("stats", stats);
@@ -378,12 +415,7 @@ export default function App() {
         : nextMode === "challenge"
           ? (initialChallenge ?? game.seed)
           : randomSeed();
-    const url = new URL(location.href);
-    if (nextMode === "challenge") url.searchParams.set("seed", String(seed));
-    else url.searchParams.delete("seed");
-    url.searchParams.delete("puzzle");
-    url.searchParams.delete("daily");
-    history.replaceState(null, "", url);
+    replaceGameSearch(nextMode, seed, true);
     const next = (resume && loadGame(keyFor(nextMode, seed))) || newGame(seed);
     social.transition(nextMode, next, !!resume);
     setGame(next);
@@ -401,7 +433,7 @@ export default function App() {
     const current = gameRef.current;
     const result = placePiece(current, index, row, col);
     if (!result) {
-      setToast("A little more room needed. Try another spot.");
+      setToast("That piece needs more room. Try another spot.");
       return;
     }
     // Record every successful move synchronously, outside React state updaters.
@@ -526,7 +558,14 @@ export default function App() {
     };
   }, []);
   function beginDrag(e: ReactPointerEvent, index: number) {
-    if (e.button !== 0 || game.over || panel || dragRef.current) return;
+    if (
+      e.button !== 0 ||
+      game.over ||
+      panel ||
+      screen !== "game" ||
+      dragRef.current
+    )
+      return;
     e.preventDefault();
     setSelected(index);
     const cell = boardGeometry()?.pitch ?? 45;
@@ -580,35 +619,27 @@ export default function App() {
     await installEvent.userChoice;
     setInstallEvent(null);
   }
-  function downloadBackup() {
-    try {
-      const url = URL.createObjectURL(
-        new Blob([exportBackup()], { type: "application/json" }),
-      );
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `slop-blast-${new Date().toISOString().slice(0, 10)}.json`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      setToast("Couldn't export. Browser storage may be unavailable.");
-    }
-  }
   const nav = (id: Mode, label: string, icon: React.ReactNode) => (
     <Button
-      className={`nav-item ${mode === id ? "active" : ""}`}
+      variant="nav"
+      className={`nav-item ${screen === "game" && mode === id ? "active" : ""}`}
+      aria-current={screen === "game" && mode === id ? "page" : undefined}
       onClick={() => {
-        if (id !== mode) id === "daily" ? setPanel("daily") : reset(id, true);
+        if (id === mode) navigate("game");
+        else if (id === "daily") {
+          navigate("game");
+          setPanel("daily");
+        } else reset(id, true);
       }}
     >
       {icon}
       <span>{label}</span>
-      {mode === id && <span className="nav-dot" />}
+      {screen === "game" && mode === id && <span className="nav-dot" />}
     </Button>
   );
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${screen !== "game" ? "showing-screen" : ""}`}>
       <aside className="sidebar">
         <a className="brand" href="/" aria-label="Slop Blast home">
           <img src="/icon.svg" alt="" />
@@ -617,25 +648,48 @@ export default function App() {
             <span className="brand-period">.</span>
           </span>
         </a>
-        <nav aria-label="Game modes">
+        <nav aria-label="Main navigation">
           {nav("classic", "Classic", <Grid2X2 size={20} />)}
-          {nav("daily", "Daily challenge", <Sun size={21} />)}
-          {mode === "challenge" &&
-            nav("challenge", "Friend challenge", <Heart size={20} />)}
-          <Button className="nav-item" onClick={() => setPanel("stats")}>
+          {nav("daily", "Daily", <Sun size={21} />)}
+          <Button
+            variant="nav"
+            className={`nav-item ${screen === "leaderboards" ? "active" : ""}`}
+            aria-current={screen === "leaderboards" ? "page" : undefined}
+            onClick={() => openLeaderboards()}
+          >
             <Trophy size={20} />
-            <span>Your records</span>
+            <span>Leaderboards</span>
           </Button>
-          <Button className="nav-item" onClick={openAccount}>
+          <Button
+            variant="nav"
+            className={`nav-item ${screen === "friends" ? "active" : ""}`}
+            aria-current={screen === "friends" ? "page" : undefined}
+            onClick={() => navigate("friends")}
+          >
+            <Users size={20} />
+            <span>Friends</span>
+          </Button>
+          <Button
+            variant="nav"
+            className={`nav-item ${screen === "records" ? "active" : ""}`}
+            aria-current={screen === "records" ? "page" : undefined}
+            onClick={() => navigate("records")}
+          >
+            <Crown size={20} />
+            <span>Records</span>
+          </Button>
+          <Button variant="nav" className="nav-item" onClick={openAccount}>
             <UserRound size={20} />
-            <span>
-              {account.session?.user?.username ?? "Account & friends"}
-            </span>
+            <span>Account</span>
           </Button>
         </nav>
         <div className="sidebar-bottom">
           {!installed && (
-            <Button className="install-link" onClick={() => void install()}>
+            <Button
+              variant="action"
+              className="install-link"
+              onClick={() => void install()}
+            >
               <ArrowDownToLine size={17} /> Install the app{" "}
               <ChevronRight size={16} />
             </Button>
@@ -656,10 +710,17 @@ export default function App() {
             <Button
               variant="ghost"
               className="social-profile-button"
-              aria-label="Account, friends and leaderboard"
+              aria-label="Account"
               onClick={openAccount}
             >
               <UserRound size={20} />
+              {syncNeedsAttention && (
+                <span
+                  className="account-attention"
+                  role="status"
+                  aria-label="Save needs attention"
+                />
+              )}
             </Button>
             <Button
               variant="ghost"
@@ -677,7 +738,11 @@ export default function App() {
             </Button>
           </div>
         </header>
-        <div className="play-layout">
+        <div
+          className="play-layout"
+          hidden={screen !== "game"}
+          inert={screen !== "game"}
+        >
           <section className="game-card" aria-label="Block puzzle game">
             <div className="game-topline">
               <div className="mode-label">
@@ -688,32 +753,15 @@ export default function App() {
                     ? "DAILY CHALLENGE"
                     : "FRIEND CHALLENGE"}
               </div>
-              {(social.ranked ||
-                social.syncState === "queued" ||
-                social.syncState === "error" ||
-                social.syncError ||
-                (social.rankNotice && !social.ranked)) && (
-                <span className="social-game-status">
-                  {social.syncError || social.syncState === "error"
-                    ? "Sync paused · Account"
-                    : social.syncState === "queued"
-                      ? account.online
-                        ? "Cloud waiting · sign-in refresh"
-                        : "Cloud waiting · offline"
-                      : social.submitted
-                        ? "Score submitted"
-                        : !social.ranked
-                          ? "Unranked · Account"
-                          : "Ranked · submit at finish"}
-                </span>
-              )}
             </div>
             <div className="score-row">
               <div className="best-score">
                 <Crown size={18} />
                 <span>
                   BEST
-                  <strong>{format(Math.max(stats.best, game.score))}</strong>
+                  <strong>
+                    {format(Math.max(records?.best ?? 0, game.score))}
+                  </strong>
                 </span>
               </div>
               <div className="current-score">
@@ -732,22 +780,6 @@ export default function App() {
                 </span>
               </div>
             </div>
-            {mode === "daily" && (
-              <div className="daily-seed" role="status">
-                <time
-                  dateTime={String(game.seed).replace(
-                    /^(\d{4})(\d{2})(\d{2})$/,
-                    "$1-$2-$3",
-                  )}
-                >
-                  {String(game.seed).replace(
-                    /^(\d{4})(\d{2})(\d{2})$/,
-                    "$1-$2-$3",
-                  )}
-                </time>{" "}
-                · Seed {game.seed}
-              </div>
-            )}
             <div className="board-wrap">
               <div
                 className="board"
@@ -774,6 +806,7 @@ export default function App() {
                       );
                       return (
                         <Button
+                          variant="unstyled"
                           key={c}
                           role="gridcell"
                           tabIndex={focusCell === r * 8 + c ? 0 : -1}
@@ -873,6 +906,7 @@ export default function App() {
             <div className="tray" aria-label="Available pieces">
               {game.tray.map((piece, index) => (
                 <Button
+                  variant="unstyled"
                   key={piece?.id ?? `empty-${index}`}
                   className={`tray-slot ${selected === index ? "selected" : ""} ${drag?.index === index && drag.moved ? "dragging" : ""}`}
                   disabled={!piece || game.over}
@@ -914,12 +948,13 @@ export default function App() {
               ))}
             </div>
             <div className="game-toolbar">
-              <Button onClick={() => setPanel("restart")}>
+              <Button variant="unstyled" onClick={() => setPanel("restart")}>
                 <RotateCcw size={16} />
                 <span>New game</span>
               </Button>
               <span className="toolbar-divider" />
               <Button
+                variant="unstyled"
                 onClick={() => {
                   if (!settings.sound) {
                     void unlockAudio();
@@ -932,13 +967,14 @@ export default function App() {
                 {settings.sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
               </Button>
               <Button
+                variant="unstyled"
                 onClick={() => setPanel("settings")}
                 aria-label="Choose a theme"
               >
                 <Palette size={18} />
               </Button>
               <span className="toolbar-spacer" />
-              <Button onClick={() => void share()}>
+              <Button variant="unstyled" onClick={() => void share()}>
                 <Share2 size={16} />
                 <span>Challenge a friend</span>
               </Button>
@@ -960,27 +996,12 @@ export default function App() {
                     <small>FINAL SCORE</small>
                   </strong>
                   <Button
-                    ref={replayRef}
                     variant="default"
+                    ref={replayRef}
                     onClick={() => reset()}
                   >
                     <Play size={17} fill="currentColor" /> Let's go again
                   </Button>
-                  {social.canSubmit && (
-                    <Button
-                      variant="secondary"
-                      className="social-score-submit"
-                      disabled={!account.online || !!account.busy}
-                      onClick={() => {
-                        setSocialTab("leaderboard");
-                        setPanel("social");
-                        void social.submitScore();
-                      }}
-                    >
-                      <ShieldCheck size={16} />
-                      Submit verified score
-                    </Button>
-                  )}
                   <Button variant="link" onClick={() => void share()}>
                     <Share2 size={16} /> Share this challenge
                   </Button>
@@ -996,17 +1017,20 @@ export default function App() {
               </div>
               <h2>Daily challenge</h2>
               <p>One shared seed. How far can you go?</p>
-              <Button onClick={() => setPanel("daily")}>
+              <Button
+                variant="default"
+                className="mt-0"
+                onClick={() => setPanel("daily")}
+              >
                 Play the daily challenge <ArrowRight size={17} />
               </Button>
-              <span className="daily-date">
-                {new Intl.DateTimeFormat("en", {
-                  month: "short",
-                  day: "numeric",
-                  timeZone: "UTC",
-                }).format(new Date())}{" "}
-                · RESETS AT MIDNIGHT UTC
-              </span>
+              <Button
+                variant="action"
+                onClick={() => openLeaderboards("daily")}
+              >
+                <Trophy size={16} /> Daily leaderboard
+              </Button>
+              <DailyCountdown className="daily-date" />
             </div>
             <div className="how-card">
               <div className="rail-title">
@@ -1037,33 +1061,124 @@ export default function App() {
             </div>
           </aside>
         </div>
+        {screen !== "game" && (
+          <section
+            className="social-screen"
+            aria-label={
+              screen === "leaderboards"
+                ? "Leaderboards"
+                : screen === "friends"
+                  ? "Friends"
+                  : "Records"
+            }
+          >
+            <div className="social-screen-inner">
+              {screen === "friends" && (
+                <FriendsScreen account={account} onAccount={openAccount} />
+              )}
+              {screen === "leaderboards" && (
+                <LeaderboardsScreen
+                  account={account}
+                  onAccount={openAccount}
+                  initialMode={leaderboardMode}
+                />
+              )}
+              {screen === "records" && (
+                <>
+                  <h2>Records</h2>
+                  <p className="modal-intro">
+                    {account.session?.user
+                      ? "Your account records."
+                      : "Your records on this device."}
+                  </p>
+                  {!records ? (
+                    <p className="social-copy" role="status">
+                      {!account.online
+                        ? "Account records are unavailable offline."
+                        : social.conflict || social.syncState === "error"
+                          ? "Account records are unavailable. Check Account to continue."
+                          : "Loading records…"}
+                    </p>
+                  ) : (
+                    <div className="stats-grid grid grid-cols-2 gap-2.5">
+                      <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
+                        <Crown />
+                        <strong className="font-display text-[29px] text-foreground">
+                          {format(records.best)}
+                        </strong>
+                        <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
+                          BEST SCORE
+                        </span>
+                      </div>
+                      <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
+                        <Flame />
+                        <strong className="font-display text-[29px] text-foreground">
+                          ×{records.combo}
+                        </strong>
+                        <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
+                          BEST COMBO
+                        </span>
+                      </div>
+                      <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
+                        <Grid2X2 />
+                        <strong className="font-display text-[29px] text-foreground">
+                          {format(records.lines)}
+                        </strong>
+                        <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
+                          LINES CLEARED
+                        </span>
+                      </div>
+                      <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
+                        <Check />
+                        <strong className="font-display text-[29px] text-foreground">
+                          {format(records.games)}
+                        </strong>
+                        <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
+                          GAMES FINISHED
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  <p className="fine-print">
+                    {account.session?.user
+                      ? "Account records include completed, verified Classic and Daily games."
+                      : "Device records include Classic, Daily and friend challenges."}
+                  </p>
+                </>
+              )}
+            </div>
+          </section>
+        )}
         <nav className="mobile-nav" aria-label="Mobile navigation">
+          {nav("classic", "Classic", <Grid2X2 size={19} />)}
+          {nav("daily", "Daily", <Sun size={20} />)}
           <Button
-            className={mode === "classic" ? "active" : ""}
-            onClick={() => {
-              if (mode !== "classic") reset("classic", true);
-            }}
+            variant="nav"
+            className={screen === "leaderboards" ? "active" : ""}
+            aria-current={screen === "leaderboards" ? "page" : undefined}
+            onClick={() => openLeaderboards()}
           >
-            <Grid2X2 size={19} />
-            Classic
-          </Button>
-          <Button
-            className={mode === "daily" ? "active" : ""}
-            onClick={() => setPanel("daily")}
-          >
-            <Sun size={20} />
-            Daily
-          </Button>
-          <Button onClick={() => setPanel("stats")}>
             <Trophy size={19} />
+            Leaderboards
+          </Button>
+          <Button
+            variant="nav"
+            className={screen === "friends" ? "active" : ""}
+            aria-current={screen === "friends" ? "page" : undefined}
+            onClick={() => navigate("friends")}
+          >
+            <Users size={19} />
+            Friends
+          </Button>
+          <Button
+            variant="nav"
+            className={screen === "records" ? "active" : ""}
+            aria-current={screen === "records" ? "page" : undefined}
+            onClick={() => navigate("records")}
+          >
+            <Crown size={19} />
             Records
           </Button>
-          {!installed && (
-            <Button onClick={() => void install()}>
-              <ArrowDownToLine size={19} />
-              Install
-            </Button>
-          )}
         </nav>
       </main>
 
@@ -1091,6 +1206,7 @@ export default function App() {
           <Check size={17} />
           {toast}
           <Button
+            variant="ghost"
             aria-label="Dismiss notification"
             onClick={() => setToast("")}
           >
@@ -1102,6 +1218,7 @@ export default function App() {
         <div className="storage-warning" role="alert">
           Storage is unavailable. This run won't survive closing the app.
           <Button
+            variant="ghost"
             onClick={() => setStorageWarning(false)}
             aria-label="Dismiss storage warning"
           >
@@ -1114,32 +1231,26 @@ export default function App() {
         <Modal
           title={
             panel === "social"
-              ? "Your corner of Slop Blast."
+              ? "Account"
               : panel === "help"
-                ? "A little guide to a good time."
+                ? "How to play"
                 : panel === "settings"
-                  ? "Make it feel like you."
-                  : panel === "stats"
-                    ? "Your personal bests."
-                    : panel === "restart"
-                      ? "A fresh canvas?"
-                      : panel === "daily"
-                        ? "One day. Same possibilities."
-                        : panel === "share"
-                          ? "Your blocks. Their turn."
-                          : panel === "restore"
-                            ? "Restore your saved games?"
-                            : "A little fun, one tap away."
+                  ? "Settings"
+                  : panel === "restart"
+                    ? "New game?"
+                    : panel === "daily"
+                      ? "Daily challenge"
+                      : panel === "share"
+                        ? "Challenge a friend"
+                        : "Install Slop Blast"
           }
           onClose={closePanel}
         >
           {panel === "social" && (
             <SocialPanel
               key={account.session?.user?.id ?? "guest"}
-              initialTab={socialTab}
               account={account}
               social={social}
-              snapshot={{ version: 1, mode, game }}
             />
           )}
           {panel === "help" && (
@@ -1202,6 +1313,7 @@ export default function App() {
               <div className="theme-picker">
                 {themes.map((theme) => (
                   <Button
+                    variant="option"
                     className={`theme-option ${settings.theme === theme.id ? "chosen" : ""}`}
                     key={theme.id}
                     onClick={() =>
@@ -1226,6 +1338,7 @@ export default function App() {
               <div className="skin-picker">
                 {skins.map((skin) => (
                   <Button
+                    variant="option"
                     key={skin.id}
                     className={`skin-option ${appearance.skin === skin.id ? "chosen" : ""}`}
                     aria-pressed={appearance.skin === skin.id}
@@ -1291,7 +1404,7 @@ export default function App() {
                 <span>
                   <Zap size={19} />
                   <span>
-                    <strong>A little feedback</strong>
+                    <strong>Haptics</strong>
                     <small>
                       {isHapticsSupported()
                         ? "Vibration on this device"
@@ -1300,7 +1413,7 @@ export default function App() {
                   </span>
                 </span>
                 <Switch
-                  aria-label="A little feedback"
+                  aria-label="Haptics"
                   checked={isHapticsSupported() && settings.haptics}
                   disabled={!isHapticsSupported()}
                   onCheckedChange={(checked) =>
@@ -1310,161 +1423,16 @@ export default function App() {
               </label>
               <p className="fine-print">
                 Animations follow your device's reduced-motion preference. Games
-                save on this device by default. Accounts, friends, ranked scores
-                and cloud saving are optional.
+                save automatically. Sign in to keep progress across devices.
               </p>
               <div className="version-label">
                 Slop Blast {version} · Rules {game.rulesVersion}
               </div>
-              <Button variant="secondary" onClick={openAccount}>
-                <UserRound size={17} />
-                Account, friends & cloud saves
-              </Button>
-              <h3 className="setting-heading">Keep your progress</h3>
-              <p className="fine-print">
-                Server restarts won't affect saves on this device. Export a
-                backup to move them or protect them from cleared browser data.
-              </p>
-              <div className="backup-controls">
-                <Button variant="secondary" onClick={downloadBackup}>
-                  Export saves
+              {!installed && (
+                <Button variant="secondary" onClick={() => void install()}>
+                  <ArrowDownToLine size={17} /> Install the app
                 </Button>
-                <Button
-                  variant="secondary"
-                  onClick={() => restoreInputRef.current?.click()}
-                >
-                  Import saves
-                </Button>
-              </div>
-              <input
-                ref={restoreInputRef}
-                className="sr-only"
-                type="file"
-                accept="application/json,.json"
-                aria-label="Import save file"
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (!file) return;
-                  try {
-                    if (file.size > 2_000_000)
-                      throw new Error("Backup is too large.");
-                    const text = await file.text();
-                    parseBackup(text);
-                    setPendingBackup(text);
-                    setPanel("restore");
-                  } catch {
-                    setToast("That file isn't a valid Slop Blast backup.");
-                  }
-                }}
-              />
-            </>
-          )}
-          {panel === "stats" && (
-            <>
-              <p className="modal-intro">
-                Little by little adds up. Saved on this device.
-              </p>
-              <div className="stats-grid grid grid-cols-2 gap-2.5">
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
-                  <Crown />
-                  <strong className="font-display text-[29px] text-foreground">
-                    {format(stats.best)}
-                  </strong>
-                  <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
-                    BEST SCORE
-                  </span>
-                </div>
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
-                  <Flame />
-                  <strong className="font-display text-[29px] text-foreground">
-                    ×{stats.combo}
-                  </strong>
-                  <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
-                    BEST COMBO
-                  </span>
-                </div>
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
-                  <Grid2X2 />
-                  <strong className="font-display text-[29px] text-foreground">
-                    {format(stats.lines)}
-                  </strong>
-                  <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
-                    LINES CLEARED
-                  </span>
-                </div>
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
-                  <Check />
-                  <strong className="font-display text-[29px] text-foreground">
-                    {format(stats.games)}
-                  </strong>
-                  <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
-                    GAMES FINISHED
-                  </span>
-                </div>
-              </div>
-              <p className="fine-print">
-                Records include Classic, Daily and friend challenges. Clearing
-                browser data removes your records. These records stay local and
-                self-reported. Optional ranked games have a separate,
-                replay-verified leaderboard.
-              </p>
-            </>
-          )}
-          {panel === "restore" && (
-            <>
-              <p className="modal-intro">
-                Matching saved games, preferences and records will be replaced
-                by this backup. Export your current saves first if you want to
-                keep both.
-              </p>
-              <Button
-                variant="default"
-                onClick={() => {
-                  try {
-                    if (!pendingBackup) return;
-                    const imported = parseBackup(pendingBackup);
-                    restoreBackup(pendingBackup);
-                    social.stopSync();
-                    for (const [key, raw] of Object.entries(imported.entries)) {
-                      const match = key.match(
-                        /game:(classic|daily:\d{1,10}|challenge:\d{1,10})$/,
-                      );
-                      if (match) {
-                        const importedGame = JSON.parse(raw) as GameState;
-                        const importedMode = match[1].split(":")[0] as Mode;
-                        try {
-                          localStorage.removeItem(
-                            `slop:social:v1:proof:${importedMode}:${importedGame.seed}`,
-                          );
-                        } catch {
-                          /* Imported games still need a matching valid proof; never create one. */
-                        }
-                      }
-                    }
-                    const url = new URL(location.href);
-                    url.searchParams.delete("seed");
-                    url.searchParams.delete("puzzle");
-                    url.searchParams.delete("daily");
-                    location.replace(url.href);
-                  } catch {
-                    setToast(
-                      "Restore failed. Check available browser storage.",
-                    );
-                  }
-                }}
-              >
-                Restore and reload
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setPendingBackup(null);
-                  setPanel("settings");
-                }}
-              >
-                Keep current saves
-              </Button>
+              )}
             </>
           )}
           {panel === "restart" && (
@@ -1490,8 +1458,9 @@ export default function App() {
                 <Sun size={50} />
               </div>
               <p className="modal-intro">
-                Classic endless play with a shared seed. A new challenge starts
-                at midnight UTC.
+                A shared puzzle with a new challenge each day.
+                <br />
+                <DailyCountdown />
               </p>
               <div className="scoring-box">
                 <ShieldCheck size={22} />
@@ -1511,6 +1480,12 @@ export default function App() {
               </p>
               <Button variant="default" onClick={() => reset("daily", true)}>
                 <Play size={17} /> Play today's challenge
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => openLeaderboards("daily")}
+              >
+                <Trophy size={17} /> Daily leaderboard
               </Button>
             </>
           )}
@@ -1557,8 +1532,7 @@ export default function App() {
               />
               <p className="fine-print">
                 No account needed for challenge links. Challenge scores stay
-                local; only explicitly submitted ranked runs go to the
-                leaderboard.
+                local. Eligible signed-in games join leaderboards automatically.
               </p>
             </>
           )}
@@ -1572,11 +1546,15 @@ export default function App() {
                     : "Ready for offline play."}
                 </span>
                 {needRefresh && (
-                  <Button onClick={() => void updateServiceWorker(true)}>
+                  <Button
+                    variant="action"
+                    onClick={() => void updateServiceWorker(true)}
+                  >
                     Update
                   </Button>
                 )}
                 <Button
+                  variant="ghost"
                   aria-label="Dismiss update notice"
                   onClick={() => {
                     setNeedRefresh(false);
