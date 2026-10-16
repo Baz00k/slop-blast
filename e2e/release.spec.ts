@@ -21,6 +21,9 @@ for (const installedMode of ["browser", "display-mode", "safari"] as const) {
       });
     }, installedMode);
     await page.goto("/");
+    const onPhone = test.info().project.name.startsWith("phone");
+    if (onPhone)
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
     const install = page.getByRole("button", {
       name: /^Install(?: (?:the )?app)?$/,
     });
@@ -29,15 +32,25 @@ for (const installedMode of ["browser", "display-mode", "safari"] as const) {
     } else {
       await expect(install.first()).toBeVisible();
       await install.first().click();
-      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect(
+        page.getByRole("dialog", { name: "Install Slop Blast", exact: true }),
+      ).toBeVisible();
       await page
         .getByRole("button", { name: "Close dialog", exact: true })
         .click();
       await page.evaluate(() =>
         window.dispatchEvent(new Event("appinstalled")),
       );
+      if (onPhone)
+        await page
+          .getByRole("button", { name: "Settings", exact: true })
+          .click();
       await expect(install).toHaveCount(0);
     }
+    if (onPhone)
+      await page
+        .getByRole("button", { name: "Close dialog", exact: true })
+        .click();
     await expect(page.getByRole("grid")).toBeVisible();
   });
 }
@@ -103,7 +116,8 @@ test("font failure never hides the game and modal text", async ({ page }) => {
   } else await expect(page.locator(".desktop-title")).toBeVisible();
   await page.getByRole("button", { name: "How to play", exact: true }).click();
   const title = page.getByRole("heading", {
-    name: "A little guide to a good time.",
+    name: "How to play",
+    exact: true,
   });
   await expect(title).toBeVisible();
   expect((await title.boundingBox())!.height).toBeGreaterThan(15);
@@ -112,36 +126,32 @@ test("font failure never hides the game and modal text", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("exports a valid portable backup and requires confirmation before restoring", async ({
+test("Settings contains appearance and play preferences, not account or backup management", async ({
   page,
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export saves", exact: true }).click();
-  const download = await downloadPromise;
-  const stream = await download.createReadStream();
-  const buffers = [];
-  for await (const chunk of stream!) buffers.push(chunk);
-  const text = Buffer.concat(buffers).toString();
-  const backup = JSON.parse(text);
-  expect(backup.format).toBe("slop-blast-backup");
-  expect(backup.version).toBe(2);
-  expect(backup.entries["slop:alpha3:game:classic"]).toBeTruthy();
-  await page.getByLabel("Import save file").setInputFiles({
-    name: "backup.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(text),
-  });
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
   await expect(
-    page.getByRole("dialog", { name: "Restore your saved games?" }),
+    dialog.getByRole("switch", { name: "Fresh look on a clean sweep" }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Keep current saves", exact: true })
+  await expect(
+    dialog.getByRole("switch", { name: "Little sounds" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", {
+      name: /export|import|backup|account|passkey/i,
+    }),
+  ).toHaveCount(0);
+  await expect(dialog.locator('input[type="file"]')).toHaveCount(0);
+  await expect(dialog).not.toContainText(
+    /local backups|account management|export saves|import save/i,
+  );
+  await dialog
+    .getByRole("button", { name: "Close dialog", exact: true })
     .click();
-  await expect(
-    page.getByRole("dialog", { name: "Make it feel like you." }),
-  ).toBeVisible();
+  await expect(page.getByRole("grid")).toBeVisible();
 });
 
 test("phone game and touch controls fit without document scrolling, including landscape", async ({

@@ -130,13 +130,20 @@ describe("account dialog content", () => {
     const markup = render(
       createElement(SocialPanel, {
         account: account(),
-        social: sync({ syncState: "conflict", conflict: { local, remote } }),
+        social: sync({
+          syncState: "conflict",
+          conflict: { local, remote },
+          error:
+            "Two copies of this game changed. Choose which one to continue.",
+        }),
       }),
     );
     expect(markup).toContain("Current game: 123 points");
     expect(markup).toContain("Other device: 456 points");
     expect(markup).toContain("Keep this game");
     expect(markup).toContain("Use other game");
+    expect(markup.match(/Choose which one to continue/g)).toHaveLength(1);
+    expect(markup).not.toContain("Choose a game to continue.");
     expect(markup).not.toMatch(/revision|Cloud/);
   });
 });

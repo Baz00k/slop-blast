@@ -233,28 +233,29 @@ export default function SocialPanel({
           </div>
           {user && social && (
             <>
-              {(!account.online || social.syncState !== "off") && (
-                <p className="social-copy" role="status">
-                  {!account.online
-                    ? "Offline"
-                    : {
-                        off: "",
-                        loading: "Loading saved progress…",
-                        saving: "Saving…",
-                        saved: "Saved",
-                        queued: "Waiting to save…",
-                        conflict: "Choose a game to continue.",
-                        error:
-                          "Couldn't save. Your game is still on this device.",
-                      }[social.syncState]}
-                </p>
-              )}
+              {!social.conflict &&
+                (!account.online || social.syncState !== "off") && (
+                  <p className="social-copy" role="status">
+                    {!account.online
+                      ? "Offline"
+                      : {
+                          off: "",
+                          loading: "Loading saved progress…",
+                          saving: "Saving…",
+                          saved: "Saved",
+                          queued: "Waiting to save…",
+                          conflict: "Choose a game to continue.",
+                          error:
+                            "Couldn't save. Your game is still on this device.",
+                        }[social.syncState]}
+                  </p>
+                )}
               {social.notice && (
                 <p className="social-copy" role="status">
                   {social.notice}
                 </p>
               )}
-              {social.error && (
+              {social.error && !social.conflict && (
                 <p className="social-error" role="alert">
                   {social.error}
                 </p>

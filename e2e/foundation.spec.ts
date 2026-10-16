@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { startupThemeScript } from "../src/startup";
 import {
   canPlace,
   newGame,
@@ -69,6 +71,157 @@ function watchClientErrors(page: Page) {
   return errors;
 }
 
+function expectBootstrapPolicy(html: string, policy: string) {
+  const directive = policy
+    .split("; ")
+    .find((part) => part.startsWith("script-src "));
+  expect(directive).toBeTruthy();
+  expect(directive).not.toContain("'unsafe-inline'");
+  const inlineScripts = [
+    ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi),
+  ].filter(([, attrs, body]) => !/\bsrc\s*=/i.test(attrs) && body.trim());
+  const theme = inlineScripts.find(([, attrs]) =>
+    /\bid="slop-theme"/.test(attrs),
+  );
+  expect(theme?.[2]).toBe(startupThemeScript);
+  const hashes = [
+    ...new Set(
+      inlineScripts.map(
+        ([, , body]) =>
+          `'sha256-${createHash("sha256").update(body).digest("base64")}'`,
+      ),
+    ),
+  ];
+  expect(directive?.split(" ").slice(2).sort()).toEqual(hashes.sort());
+}
+
+test.describe("prepaint shell with the browser game delayed", () => {
+  // Routing must really intercept the lazy chunk, not a warmed SW precache hit.
+  test.use({ serviceWorkers: "block" });
+
+  const palettes = [
+    ["classic", "#0e1730", "rgb(14, 23, 48)", "dark"],
+    ["bloom", "#f6eee7", "rgb(246, 238, 231)", "light"],
+    ["mono", "#0a151e", "rgb(10, 21, 30)", "dark"],
+  ] as const;
+
+  for (const [theme, color, background, scheme] of palettes) {
+    test(`${theme} is painted before hydration and stays themed while the game chunk is frozen`, async ({
+      page,
+    }) => {
+      const errors = watchClientErrors(page);
+      await page.addInitScript((theme) => {
+        localStorage.setItem(
+          "slop:alpha3:settings",
+          JSON.stringify({ theme, sound: false, haptics: true }),
+        );
+      }, theme);
+      const delayed = await delayGame(page);
+      try {
+        await page.goto("/", { waitUntil: "commit" });
+        await expectPrepaint(page, theme, color, background, scheme);
+        delayed.releaseBootstrap();
+        await expect.poll(delayed.gameRequested).toBe(true);
+        await expectPrepaint(page, theme, color, background, scheme);
+      } finally {
+        delayed.releaseBootstrap();
+        delayed.releaseGame();
+      }
+      await expect(page.getByRole("grid")).toBeVisible();
+      await expect(page.locator("[data-game-shell]")).toHaveCount(0);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  for (const raw of [
+    "{",
+    "null",
+    '{"theme":"bloom"}',
+    '{"theme":"mono","sound":"yes","haptics":true}',
+    '{"theme":"__proto__","sound":false,"haptics":true}',
+  ]) {
+    test(`malformed settings safely use the classic palette: ${raw}`, async ({
+      page,
+    }) => {
+      const errors = watchClientErrors(page);
+      await page.addInitScript(
+        (raw) => localStorage.setItem("slop:alpha3:settings", raw),
+        raw,
+      );
+      const delayed = await delayGame(page);
+      try {
+        await page.goto("/", { waitUntil: "commit" });
+        await expectPrepaint(page, ...palettes[0]);
+        delayed.releaseBootstrap();
+        await expect.poll(delayed.gameRequested).toBe(true);
+        await expectPrepaint(page, ...palettes[0]);
+      } finally {
+        delayed.releaseBootstrap();
+        delayed.releaseGame();
+      }
+      await expect(page.getByRole("grid")).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+  }
+});
+
+async function delayGame(page: Page) {
+  let releaseBootstrap!: () => void;
+  let releaseGame!: () => void;
+  let gameRequested = false;
+  const bootstrap = new Promise<void>((resolve) => {
+    releaseBootstrap = resolve;
+  });
+  const game = new Promise<void>((resolve) => {
+    releaseGame = resolve;
+  });
+  await page.route(/\/assets\/[^/]+\.js(?:\?.*)?$/, async (route) => {
+    if (/\/game\.client-[^/]+\.js(?:\?.*)?$/.test(route.request().url())) {
+      gameRequested = true;
+      await game;
+    } else {
+      await bootstrap;
+    }
+    await route.continue();
+  });
+  return { releaseBootstrap, releaseGame, gameRequested: () => gameRequested };
+}
+
+async function expectPrepaint(
+  page: Page,
+  theme: string,
+  color: string,
+  background: string,
+  scheme: string,
+) {
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  await expect(page.locator("html")).toHaveCSS("background-color", background);
+  await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+    "content",
+    color,
+  );
+  await expect(page.locator("body")).toHaveCSS("background-color", background);
+  const shell = page.locator("[data-game-shell]");
+  await expect(shell).toBeVisible();
+  await expect(shell).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByRole("grid")).toHaveCount(0);
+  // innerText includes visually clipped statuses; only a small decorative mark
+  // may be visible, with accessible progress kept out of the painted content.
+  expect(
+    await shell.evaluate((element) => {
+      const status = element.querySelector('[role="status"]')!;
+      const style = getComputedStyle(status);
+      return {
+        clip: style.clipPath,
+        width: status.getBoundingClientRect().width,
+      };
+    }),
+  ).toEqual({ clip: "inset(50%)", width: 1 });
+  await expect(page.getByText(/Loading Slop Blast/i)).toHaveCount(0);
+}
+
 test("production health GET is JSON and explicitly non-cacheable", async ({
   request,
 }) => {
@@ -133,7 +286,11 @@ test("the offline shell's meta CSP matches the served policy apart from header-o
 }) => {
   const response = await request.get("/offline.html");
   expect(response.status()).toBe(200);
-  const meta = (await response.text()).match(
+  const html = await response.text();
+  expect(html).toContain('data-game-shell=""');
+  expect(html).not.toMatch(/class="[^"]*\bapp-shell\b|role="grid"/);
+  expectBootstrapPolicy(html, response.headers()["content-security-policy"]);
+  const meta = html.match(
     /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/,
   )?.[1];
   expect(meta).toMatch(/script-src 'self' 'sha256-/);
@@ -154,6 +311,11 @@ test("the production server renders an HTML shell without importing browser-only
     const html = await response.text();
     expect(html).toMatch(/<!doctype html/i);
     expect(html).toMatch(/<script\b/);
+    expect(html).toContain('data-game-shell=""');
+    expect(html).not.toMatch(/class="[^"]*\bapp-shell\b|role="grid"/);
+    expect(html).not.toContain("Loading Slop Blast");
+    expect(response.headers()["cache-control"]).toBe("no-store");
+    expectBootstrapPolicy(html, response.headers()["content-security-policy"]);
     expect(html).not.toMatch(
       /ReferenceError|(?:window|document|navigator|localStorage) is not defined|Internal Server Error/,
     );
@@ -194,7 +356,7 @@ test("client hydration preserves existing classic and seeded saves, URL seed, an
     .getByRole("navigation", {
       name: test.info().project.name.startsWith("phone")
         ? "Mobile navigation"
-        : "Game modes",
+        : "Main navigation",
     })
     .getByRole("button", { name: "Classic", exact: true })
     .click();
@@ -227,8 +389,9 @@ test("guest play and local saves work without the secure-context randomUUID API"
   await page.reload();
   await expectSave(page, challengeKey(711), played);
   await page
+    .locator(".header-actions")
     .getByRole("button", {
-      name: "Account, friends and leaderboard",
+      name: "Account",
       exact: true,
     })
     .click();
@@ -321,7 +484,7 @@ test("portaled settings dialogs retain all three original theme palettes", async
   await page.goto("/");
   await expect(page.getByRole("grid")).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Make it feel like you." });
+  const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
   for (const [name, theme, surface, text] of [
     ["Bloom", "bloom", "rgb(255, 249, 242)", "rgb(73, 60, 59)"],
     ["Midnight", "mono", "rgb(19, 37, 48)", "rgb(233, 243, 245)"],
@@ -362,16 +525,14 @@ test("portaled settings dialogs retain all three original theme palettes", async
   );
 });
 
-test("account dialogs are opaque from the first frame and tabs do not use browser-default backgrounds", async ({
+test("account dialogs are opaque from the first frame and use shared action controls", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(page.getByRole("grid")).toBeVisible();
   await page
-    .getByRole("button", {
-      name: "Account, friends and leaderboard",
-      exact: true,
-    })
+    .locator(".header-actions")
+    .getByRole("button", { name: "Account", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
@@ -400,8 +561,13 @@ test("account dialogs are opaque from the first frame and tabs do not use browse
   ).toBe(true);
   expect(visual.foreground).toBe(true);
   expect(visual.background).toBe("rgb(22, 34, 63)");
-  const tabs = dialog.getByRole("navigation", { name: "Account sections" });
   await expect(
-    tabs.getByRole("button", { name: "Friends", exact: true }),
-  ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    dialog.getByRole("navigation", { name: "Account sections" }),
+  ).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", {
+      name: "Create account with a passkey",
+      exact: true,
+    }),
+  ).toHaveAttribute("data-slot", "button");
 });

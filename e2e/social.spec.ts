@@ -5,8 +5,6 @@ import {
   type BrowserContext,
   type CDPSession,
   type Page,
-  type Request,
-  type Route,
 } from "@playwright/test";
 import {
   BOARD_SIZE,
@@ -15,15 +13,17 @@ import {
   placePiece,
   type GameState,
 } from "../src/game/engine";
+import { MAX_PROGRESS_MOVES } from "../src/game/progress";
 import type {
+  AccountRecords,
   CloudSave,
+  PlayCheckpoint,
   FriendEntry,
   LeaderboardEntry,
   PasskeyEntry,
   Profile,
   RankedRun,
   ReplayMove,
-  RunProof,
   SaveSnapshot,
   SocialSession,
 } from "../src/social-types";
@@ -32,7 +32,7 @@ import type {
 // Chromium generates credentials and signs assertions; the application must
 // verify them and issue its ordinary HttpOnly session cookies. No DB access,
 // fake authentication responses, test-only endpoints, or pre-generated tokens.
-// The response-loss regression delays only a genuine, already-committed save.
+// Automatic save UI and response-loss regressions live in automatic.spec.ts.
 // Parent config must supply SLOP_PUBLIC_ORIGIN, SLOP_RP_ID and a clean DB path.
 // Every actor has a separate cookie jar/authenticator; UUID usernames also make
 // fullyParallel projects, retries and reruns independent of one another.
@@ -313,84 +313,9 @@ function terminalReplay(seed: number) {
   }
   expect(
     game.over,
-    "Legal replay must finish within the server's replay bound",
+    "Legacy proof fixture must finish within its endpoint's replay bound",
   ).toBe(true);
   return { game, moves };
-}
-
-const classicKey = "slop:alpha3:game:classic";
-
-async function localGame(page: Page): Promise<GameState | null> {
-  return page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
-    classicKey,
-  );
-}
-
-async function openGame(actor: Actor, game: GameState) {
-  // Only guest game data is seeded. Authentication still comes exclusively
-  // from genuine verified WebAuthn ceremonies and the server's cookies.
-  await actor.page.evaluate(
-    ({ key, game }) => localStorage.setItem(key, JSON.stringify(game)),
-    {
-      key: classicKey,
-      game,
-    },
-  );
-  await actor.page.goto("/");
-  await expect(actor.page.getByRole("grid")).toBeVisible();
-  await expect.poll(() => localGame(actor.page)).toEqual(game);
-}
-
-async function playGameMove(
-  page: Page,
-  before: GameState,
-  move = nextMove(before),
-) {
-  const piece = page.getByRole("button", {
-    name: new RegExp(`^Piece ${move.index + 1},`),
-  });
-  await piece.click();
-  await expect(piece).toHaveAttribute("aria-pressed", "true");
-  await page
-    .getByRole("gridcell", {
-      // Sparse pieces can legally anchor over an occupied cell when their
-      // top-left shape cell is empty; only filled shape cells must fit.
-      name: `Row ${move.row + 1}, column ${move.col + 1}, ${before.board[move.row][move.col] ? "occupied" : "empty"}`,
-      exact: true,
-    })
-    .click();
-  const next = placePiece(before, move.index, move.row, move.col)!.state;
-  await expect.poll(() => localGame(page)).toEqual(next);
-  await expect(page.locator(".current-score strong")).toHaveAccessibleName(
-    `Score ${next.score}`,
-  );
-  return next;
-}
-
-async function assertNoStoredSecrets(actor: Actor) {
-  const session = success(await read<SocialSession>(actor, "session"));
-  const stored = await actor.page.evaluate(() =>
-    JSON.stringify({ ...localStorage, ...sessionStorage }),
-  );
-  expect(stored).not.toContain(session.csrfToken);
-  const cookies = await actor.context.cookies();
-  const authCookies = cookies.filter((cookie) => cookie.httpOnly);
-  expect(authCookies.length).toBeGreaterThan(0);
-  for (const cookie of authCookies) expect(stored).not.toContain(cookie.value);
-  const cacheEntries = await actor.page.evaluate(async () => {
-    const entries: string[] = [];
-    for (const name of await caches.keys()) {
-      const cache = await caches.open(name);
-      entries.push(...(await cache.keys()).map((request) => request.url));
-    }
-    return entries;
-  });
-  expect(
-    cacheEntries.filter((url) =>
-      new URL(url).pathname.startsWith("/api/social/"),
-    ),
-  ).toEqual([]);
 }
 
 async function friends(actor: Actor) {
@@ -424,6 +349,9 @@ test("anonymous sessions can read public rankings but cannot read or mutate priv
   const guest = await makeActor();
   for (const path of [
     "save",
+    "save?mode=classic",
+    "records",
+    `play/checkpoint?runId=${randomUUID()}`,
     "passkeys",
     "friends",
     "leaderboard?mode=classic&scope=friends",
@@ -442,6 +370,21 @@ test("anonymous sessions can read public rankings but cannot read or mutate priv
           mode: "classic",
           game: newGame(9831),
         },
+      },
+    ],
+    [
+      "POST",
+      "play/start",
+      { clientRunId: randomUUID(), mode: "classic", seed: 9831 },
+    ],
+    [
+      "POST",
+      "play/progress",
+      {
+        runId: randomUUID(),
+        revision: 0,
+        mutationId: randomUUID(),
+        moves: [{ index: 0, row: 0, col: 0 }],
       },
     ],
     ["POST", "runs", { mode: "classic" }],
@@ -1252,727 +1195,324 @@ test("daily runs use the UTC seed and verified terminal scores stay in the daily
   ).toEqual([]);
 });
 
-// Keep UI interactions semantic: the Account entry point and dialog controls
-// must remain keyboard/screen-reader accessible on both configured viewports.
-async function openAccount(actor: Actor) {
-  await actor.page
-    .getByRole("button", {
-      name: "Account, friends and leaderboard",
-      exact: true,
-    })
-    .click();
-  const dialog = actor.page.getByRole("dialog");
-  await expect(dialog).toHaveCount(1);
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
-
-async function accountView(actor: Actor, name: RegExp) {
-  const dialog = actor.page.getByRole("dialog");
-  await dialog
-    .getByRole("navigation", { name: "Account sections" })
-    .getByRole("button", { name })
-    .click();
-  return dialog;
-}
-
-async function closeAccount(actor: Actor) {
-  await actor.page
-    .getByRole("button", { name: "Close dialog", exact: true })
-    .click();
-  await expect(actor.page.getByRole("dialog")).toHaveCount(0);
-}
-
-async function registerThroughUI(actor: Actor, name: string) {
-  const dialog = actor.page.getByRole("dialog");
-  await dialog.getByRole("textbox", { name: /username/i }).fill(name);
-  await dialog
-    .getByRole("button", { name: "Create account with a passkey", exact: true })
-    .click();
-  await expect
-    .poll(
-      async () =>
-        success(await read<SocialSession>(actor, "session")).user?.username,
-    )
-    .toBe(name);
-  await expect(
-    dialog.getByRole("button", {
-      name: "Sign out on this device",
-      exact: true,
-    }),
-  ).toBeVisible();
-  actor.session = success(await read<SocialSession>(actor, "session"));
-  await assertNoStoredSecrets(actor);
-}
-
-function isSaveWrite(request: { method(): string; url(): string }) {
-  return (
-    request.method() === "PUT" &&
-    new URL(request.url()).pathname === "/api/social/save"
-  );
-}
-
-async function noImplicitUpload(page: Page, action: () => Promise<void>) {
-  const writes: string[] = [];
-  const record = (request: { method(): string; url(): string }) => {
-    if (isSaveWrite(request)) writes.push(request.url());
-  };
-  page.on("request", record);
-  try {
-    await action();
-    // A negative network assertion must cover more than the 900ms autosave
-    // debounce, not just inspect the revision immediately after sign-in.
-    await page.waitForRequest(isSaveWrite, { timeout: 1600 }).then(
-      () => undefined,
-      (error: unknown) => {
-        if (!(error instanceof Error) || error.name !== "TimeoutError")
-          throw error;
-      },
-    );
-    expect(
-      writes,
-      "No cloud PUT is allowed before this user's explicit choice",
-    ).toEqual([]);
-  } finally {
-    page.off("request", record);
-  }
-}
-
-async function cloudOwnership(actor: Actor) {
-  return actor.page.evaluate(
-    ({ owner, bindingKey }) => ({
-      binding: JSON.parse(localStorage.getItem(bindingKey) ?? "null") as {
-        owner: string;
-        writer: string;
-        seed: number;
-      } | null,
-      consent: JSON.parse(
-        localStorage.getItem(`slop:social:v1:consent:${owner}`) ?? "null",
-      ) as boolean | null,
-    }),
-    {
-      owner: actor.session.user!.id,
-      bindingKey: "slop:social:v1:binding:classic",
-    },
-  );
-}
-
-async function chooseDeviceCloud(actor: Actor, game: GameState) {
-  const dialog = await accountView(actor, /^cloud\b/i);
-  await dialog
-    .getByRole("button", { name: "Refresh cloud copy", exact: true })
-    .click();
-  await dialog
-    .getByRole("button", { name: "Use this device's game", exact: true })
-    .click();
-  await dialog
-    .getByRole("button", { name: "Confirm upload this game", exact: true })
-    .click();
-  await expect
-    .poll(async () => success(await read<CloudSave>(actor, "save")))
-    .toMatchObject({ revision: 1, snapshot: { game } });
-  await expectCloudSaved(actor);
-  const ownership = await cloudOwnership(actor);
-  expect(ownership).toEqual({
-    binding: {
-      owner: actor.session.user!.id,
-      writer: expect.any(String),
-      seed: game.seed,
-    },
-    consent: true,
-  });
-  return ownership;
-}
-
-async function expectCloudSaved(actor: Actor) {
-  const dialog = actor.page.getByRole("dialog");
-  await expect(
-    dialog.getByRole("status").filter({
-      hasText: "Cloud saving is on. Your game is saved.",
-    }),
-  ).toBeVisible();
-  await expect(dialog.getByRole("alert")).toHaveCount(0);
-}
-
-async function reverifyThroughUI(actor: Actor) {
-  const previous = success(await read<SocialSession>(actor, "session"));
-  await actor.page.bringToFront();
-  const dialog = await accountView(actor, /^(?:profile|account)$/i);
-  const verified = actor.page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname === "/api/social/login/verify",
-  );
-  // The click is the user gesture for the real discoverable-passkey picker.
-  await dialog
-    .getByRole("button", { name: "Verify my passkey again", exact: true })
-    .click();
-  const response = await verified;
-  expect(response.status()).toBe(200);
-  const auth = (await response.json()) as AuthResult;
-  expect(auth.user).toEqual(previous.user);
-  expect(auth.csrfToken).not.toBe(previous.csrfToken);
-  await expect(
-    dialog.getByRole("status").filter({ hasText: /Passkey verified/i }),
-  ).toBeVisible();
-  actor.session = success(await read<SocialSession>(actor, "session"));
-  expect(actor.session).toMatchObject(auth);
-  return { previous, auth };
-}
-
-test("ranked UI records every move, resumes its proof after reload, and explicitly submits a verified score", async ({
+test("ordinary play starts idempotently from its local seed and exposes only the owner's checkpoint", async ({
   makeActor,
 }) => {
-  test.setTimeout(60_000);
   const actor = await makeActor();
-  const { user } = await register(actor);
-  const guest = newGame(219781);
-  const guestMove = nextMove(guest);
-  const initial = placePiece(
-    guest,
-    guestMove.index,
-    guestMove.row,
-    guestMove.col,
-  )!.state;
-  await openGame(actor, initial);
-  await openAccount(actor);
-  const dialog = await accountView(actor, /^(?:ranks|leaderboard)$/i);
-  await dialog
-    .getByRole("button", { name: "Start ranked classic game", exact: true })
-    .click();
-  await expect(
-    dialog.getByText("Replace your current game?", { exact: true }),
-  ).toBeVisible();
-  expect(await localGame(actor.page)).toEqual(initial);
-
-  const runResponse = actor.page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname === "/api/social/runs",
-  );
-  await dialog
-    .getByRole("button", { name: "Confirm start ranked classic", exact: true })
-    .click();
-  const issued = await runResponse;
-  expect(issued.status()).toBe(200);
-  const run = (await issued.json()) as RankedRun;
-  expect(run).toMatchObject({ mode: "classic", rulesVersion: 3 });
-  let game = newGame(run.seed);
-  await expect.poll(() => localGame(actor.page)).toEqual(game);
-  const proofKey = `slop:social:v1:proof:classic:${game.seed}`;
-  const localProof = () =>
-    actor.page.evaluate(
-      (key) =>
-        JSON.parse(localStorage.getItem(key) ?? "null") as {
-          owner: string;
-          mode: "classic";
-          seed: number;
-          expiresAt: number;
-          proof: RunProof;
-        } | null,
-      proofKey,
-    );
-  const moves: ReplayMove[] = [];
-  const expectedProof = () => ({
-    owner: user.id,
-    mode: "classic",
-    seed: run.seed,
-    expiresAt: run.expiresAt,
-    proof: { runId: run.id, moves: [...moves] },
-  });
-  await expect.poll(localProof).toEqual(expectedProof());
-  const archives = await actor.page.evaluate(() =>
-    Object.keys(localStorage)
-      .filter((key) => key.startsWith("slop:social:v1:archive:"))
-      .map((key) => JSON.parse(localStorage.getItem(key)!)),
-  );
-  expect(archives).toContainEqual(
-    expect.objectContaining({
-      snapshot: expect.objectContaining({ mode: "classic", game: initial }),
-    }),
-  );
-  await closeAccount(actor);
-
-  const submissions: unknown[] = [];
-  actor.page.on("request", (request) => {
-    if (
-      request.method() === "POST" &&
-      new URL(request.url()).pathname === "/api/social/scores"
-    )
-      submissions.push(request.postDataJSON());
-  });
-  // Greedy play is bounded and performed entirely through real piece/cell UI
-  // commits. Never inject a ranked board or write its proof into storage.
-  while (!game.over && moves.length < 200) {
-    const move = nextMove(game);
-    game = await playGameMove(actor.page, game, move);
-    moves.push(move);
-    await expect.poll(localProof).toEqual(expectedProof());
-    if (moves.length === 3) {
-      expect(game.over).toBe(false);
-      await actor.page.reload();
-      await expect(actor.page.getByRole("grid")).toBeVisible();
-      await expect.poll(() => localGame(actor.page)).toEqual(game);
-      await expect.poll(localProof).toEqual(expectedProof());
-      await expect(
-        actor.page.getByText("Ranked · submit at finish", { exact: true }),
-      ).toBeVisible();
-    }
-  }
-  expect(
-    game.over,
-    "Greedy UI play must reach game over within 200 moves",
-  ).toBe(true);
-  expect(moves.length).toBeGreaterThan(3);
-  expect(
-    submissions,
-    "Finishing a run never submits its proof automatically",
-  ).toEqual([]);
-  const submit = actor.page.getByRole("button", {
-    name: "Submit verified score",
-    exact: true,
-  });
-  // In particular, the phone game-over overlay must expose this actual button.
-  await expect(submit).toBeVisible();
-  await expect(submit).toBeInViewport();
-  const scoreResponse = actor.page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname === "/api/social/scores",
-  );
-  await submit.click();
-  const verified = await scoreResponse;
-  expect(verified.status()).toBe(200);
-  expect(await verified.json()).toEqual({ ok: true, score: game.score });
-  expect(submissions).toEqual([{ runId: run.id, moves }]);
-  await expect(actor.page.getByRole("dialog")).toBeVisible();
-  await expect(
-    actor.page.getByText(
-      `Score submitted: ${game.score.toLocaleString()}. Your best verified run appears on the Classic leaderboard.`,
-      { exact: true },
-    ),
-  ).toBeVisible();
-  await expect.poll(localProof).toBeNull();
-  const ranks = actor.page.getByRole("dialog");
-  await ranks
-    .getByRole("combobox", { name: "Players", exact: true })
-    .selectOption("friends");
-  const ownEntry = ranks
-    .getByRole("list", { name: "Top 50 scores" })
-    .getByRole("listitem")
-    .filter({ hasText: `${user.username} (you)` });
-  await expect(ownEntry).toHaveCount(1);
-  await expect(ownEntry.locator("b")).toHaveText(game.score.toLocaleString());
-  await expect(ownEntry.locator("small")).toHaveText(
-    `${game.lines.toLocaleString()} lines · ${game.moves.toLocaleString()} moves`,
-  );
-  await expect.poll(localProof).toBeNull();
-});
-
-test("Account UI preserves divergent games on real cloud CAS conflict and never uploads on account switch", async ({
-  makeActor,
-}) => {
-  test.setTimeout(60_000);
-  const first = await makeActor();
-  const second = await makeActor();
-  const initial = newGame(219781);
-  await openGame(first, initial);
-  await openAccount(first);
-  await noImplicitUpload(first.page, async () => {
-    await registerThroughUI(first, username());
-  });
-  const owner = first.session.user!;
-  expect(success(await read<CloudSave>(first, "save"))).toMatchObject({
-    revision: 0,
-    snapshot: null,
-  });
-
-  await accountView(first, /^cloud\b/i);
-  const firstDialog = first.page.getByRole("dialog");
-  await firstDialog
-    .getByRole("button", { name: "Refresh cloud copy", exact: true })
-    .click();
-  await firstDialog
-    .getByRole("button", { name: "Use this device's game", exact: true })
-    .click();
-  await firstDialog
-    .getByRole("button", { name: "Confirm upload this game", exact: true })
-    .click();
-  await expect
-    .poll(async () => success(await read<CloudSave>(first, "save")).revision)
-    .toBe(1);
-  expect(success(await read<CloudSave>(first, "save")).snapshot?.game).toEqual(
-    initial,
-  );
-  await closeAccount(first);
-
-  await copyPasskeys(first, second);
-  expect((await login(second)).auth.user).toEqual(owner);
-  const secondGuest = newGame(99182);
-  await openGame(second, secondGuest);
-  await openAccount(second);
-  await accountView(second, /^cloud\b/i);
-  const secondDialog = second.page.getByRole("dialog");
-  await secondDialog
-    .getByRole("button", { name: "Refresh cloud copy", exact: true })
-    .click();
-  await secondDialog
-    .getByRole("button", { name: "Resume cloud game", exact: true })
-    .click();
-  await secondDialog
-    .getByRole("button", { name: "Confirm resume cloud", exact: true })
-    .click();
-  await expect.poll(() => localGame(second.page)).toEqual(initial);
-  await closeAccount(second);
-
-  const firstMove = nextMove(initial);
-  const remoteProgress = await playGameMove(first.page, initial, firstMove);
-  await expect
-    .poll(async () => success(await read<CloudSave>(first, "save")).revision)
-    .toBe(2);
-  const remote = success(await read<CloudSave>(first, "save"));
-  expect(remote.snapshot?.game).toEqual(remoteProgress);
-
-  const conflictResponse = second.page.waitForResponse(
-    (response) => isSaveWrite(response.request()) && response.status() === 409,
-  );
-  const localProgress = await playGameMove(
-    second.page,
-    initial,
-    nextMove(initial, firstMove),
-  );
-  expect(localProgress).not.toEqual(remoteProgress);
-  const conflict = await conflictResponse;
-  expect(await conflict.json()).toMatchObject({ code: "SAVE_CONFLICT" });
-  await openAccount(second);
-  await accountView(second, /^cloud\b/i);
-  await expect(
-    secondDialog
-      .getByRole("alert")
-      .filter({ hasText: /two copies changed|neither was overwritten/i }),
-  ).toBeVisible();
-  await expect.poll(() => localGame(second.page)).toEqual(localProgress);
-  expect(success(await read<CloudSave>(first, "save"))).toEqual(remote);
-
-  // Explicit conflict resolution must archive the losing local copy BEFORE
-  // replacing the board; it must not overwrite the winning remote revision.
-  await secondDialog
-    .getByRole("button", { name: "Resume cloud game", exact: true })
-    .click();
-  await secondDialog
-    .getByRole("button", { name: "Confirm resume cloud", exact: true })
-    .click();
-  await expect.poll(() => localGame(second.page)).toEqual(remoteProgress);
-  const archived = await second.page.evaluate(() => {
-    const copies: unknown[] = [];
-    for (let index = 0; index < localStorage.length; index++) {
-      const key = localStorage.key(index)!;
-      if (key.startsWith("slop:social:v1:archive:")) {
-        copies.push(JSON.parse(localStorage.getItem(key)!));
-      }
-    }
-    return copies;
-  });
-  expect(archived).toContainEqual(
-    expect.objectContaining({
-      snapshot: expect.objectContaining({ game: localProgress }),
-    }),
-  );
-  expect(success(await read<CloudSave>(first, "save"))).toEqual(remote);
-
-  await accountView(second, /^(?:profile|account)$/i);
-  await secondDialog
-    .getByRole("button", { name: "Sign out on this device", exact: true })
-    .click();
-  await expect(
-    secondDialog.getByRole("textbox", { name: /username/i }),
-  ).toBeVisible();
-  expect(await localGame(second.page)).toEqual(remoteProgress);
-  // Remove only this emulator's key so the next discoverable sign-in cannot
-  // accidentally select the previous account. No server-side key is deleted.
-  await second.cdp.send("WebAuthn.clearCredentials", {
-    authenticatorId: second.authenticatorId,
-  });
-  const nextUsername = username();
-  await noImplicitUpload(second.page, async () => {
-    await registerThroughUI(second, nextUsername);
-  });
-  expect(second.session.user?.id).not.toBe(owner.id);
-  expect(await localGame(second.page)).toEqual(remoteProgress);
-  expect(success(await read<CloudSave>(second, "save"))).toMatchObject({
-    revision: 0,
-    snapshot: null,
-  });
-  expect(success(await read<CloudSave>(first, "save"))).toEqual(remote);
-
-  // Exercise the actual existing-passkey sign-in control too, not just API
-  // authentication. The new user's earlier consent must not be inherited.
-  const nextUser = second.session.user!;
-  await secondDialog
-    .getByRole("button", { name: "Sign out on this device", exact: true })
-    .click();
-  await expect(
-    secondDialog.getByRole("textbox", { name: /username/i }),
-  ).toBeVisible();
-  await noImplicitUpload(second.page, async () => {
-    await secondDialog
-      .getByRole("button", { name: "Sign in with a passkey", exact: true })
-      .click();
-    await expect
-      .poll(
-        async () => success(await read<SocialSession>(second, "session")).user,
-      )
-      .toEqual(nextUser);
-    await expect(
-      secondDialog.getByRole("button", {
-        name: "Sign out on this device",
-        exact: true,
-      }),
-    ).toBeVisible();
-    second.session = success(await read<SocialSession>(second, "session"));
-  });
-  expect(await localGame(second.page)).toEqual(remoteProgress);
-  expect(success(await read<CloudSave>(second, "save"))).toMatchObject({
-    revision: 0,
-    snapshot: null,
-  });
-  expect(success(await read<CloudSave>(first, "save"))).toEqual(remote);
-  await assertNoStoredSecrets(second);
-});
-
-test("same-user passkey re-verification retries an ambiguously committed autosave with its original mutation ID", async ({
-  makeActor,
-}) => {
-  test.setTimeout(60_000);
-  const actor = await makeActor();
-  const { user } = await register(actor);
-  const passkeys = success(
-    await read<{ passkeys: PasskeyEntry[] }>(actor, "passkeys"),
-  );
-  const initial = newGame(219781);
-  await openGame(actor, initial);
-  await openAccount(actor);
-  const ownership = await chooseDeviceCloud(actor, initial);
-  await closeAccount(actor);
-
-  type Attempt = {
-    request: Request;
-    payload: string;
-    body: { revision: number; mutationId: string; snapshot: SaveSnapshot };
-    csrfToken: string | undefined;
-    status?: number;
-    result?: CloudSave;
-  };
-  const attempts: Attempt[] = [];
-  const routeErrors: string[] = [];
-  let releaseResponse!: () => void;
-  const heldResponse = new Promise<void>((resolve) => {
-    releaseResponse = resolve;
-  });
-  const saveRoute = async (route: Route) => {
-    const request = route.request();
-    if (!isSaveWrite(request)) {
-      await route.continue();
-      return;
-    }
-    const attempt: Attempt = {
+  const outsider = await makeActor();
+  await register(actor);
+  await register(outsider);
+  const request = { clientRunId: randomUUID(), mode: "classic", seed: 219781 };
+  rejected(await api(actor.page, "play/start", "POST", request), [403]);
+  rejected(
+    await api(
+      actor.page,
+      "play/start",
+      "POST",
       request,
-      payload: request.postData()!,
-      body: request.postDataJSON(),
-      csrfToken: request.headers()["x-csrf-token"],
-    };
-    attempts.push(attempt);
-    try {
-      // Forward the unmodified cookie/CSRF/body to the real server BEFORE
-      // holding the response. This is committed-but-unacknowledged, not a
-      // mocked success, delayed pre-auth request, or authentication bypass.
-      const response = await route.fetch({ timeout: 10_000 });
-      attempt.status = response.status();
-      attempt.result = (await response.json()) as CloudSave;
-      if (attempts[0] === attempt) await heldResponse;
-      await route.fulfill({ response });
-    } catch (error) {
-      // Rotation should abort the first browser fetch. A late fulfillment
-      // may then fail, but no other routing/HTTP error is expected.
-      if (attempts[0] !== attempt || !request.failure())
-        routeErrors.push(String(error));
-    }
-  };
-  await actor.page.route("**/api/social/save", saveRoute);
-  try {
-    const progress = await playGameMove(actor.page, initial);
-    await expect
-      .poll(() => attempts[0]?.result, { timeout: 10_000 })
-      .toMatchObject({ revision: 2, snapshot: { game: progress } });
-    const first = attempts[0];
-    expect(first.status).toBe(200);
-    expect(first.body).toEqual({
-      revision: 1,
-      mutationId: expect.stringMatching(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      outsider.session.csrfToken,
+    ),
+    [403],
+  );
+  const started = success(
+    await mutate<PlayCheckpoint>(actor, "play/start", request),
+  );
+  expect(started).toEqual({
+    runId: expect.any(String),
+    clientRunId: request.clientRunId,
+    mode: "classic",
+    seed: request.seed,
+    revision: 0,
+    state: newGame(request.seed),
+    completed: false,
+  });
+  expect(
+    success(await mutate<PlayCheckpoint>(actor, "play/start", request)),
+  ).toEqual(started);
+  expect(
+    success(
+      await read<PlayCheckpoint>(
+        actor,
+        `play/checkpoint?runId=${started.runId}`,
       ),
-      snapshot: { version: 1, mode: "classic", game: progress },
-    });
-    expect(first.csrfToken).toBe(actor.session.csrfToken);
-    expect(success(await read<CloudSave>(actor, "save"))).toEqual(first.result);
-
-    await openAccount(actor);
-    const { previous, auth } = await reverifyThroughUI(actor);
-    expect(previous.user).toEqual(user);
-    expect(auth.user).toEqual(user);
-    await expect
-      .poll(() => first.request.failure()?.errorText ?? "")
-      .toMatch(/abort|cancel/i);
-    releaseResponse();
-
-    // An ambiguous commit must replay the ORIGINAL revision, UUID and body
-    // with the rotated CSRF token before attempting any newer save.
-    await expect
-      .poll(() => attempts[1]?.result, { timeout: 10_000 })
-      .toEqual(first.result);
-    expect(attempts[1].status).toBe(200);
-    expect(attempts[1].payload).toBe(first.payload);
-    expect(attempts[1].body.mutationId).toBe(first.body.mutationId);
-    expect(attempts[1].csrfToken).toBe(auth.csrfToken);
-    expect(attempts).toHaveLength(2);
-    await accountView(actor, /^cloud\b/i);
-    await expectCloudSaved(actor);
-    expect(await cloudOwnership(actor)).toEqual(ownership);
-    expect(await localGame(actor.page)).toEqual(progress);
-    await closeAccount(actor);
-
-    const next = await playGameMove(actor.page, progress);
-    await expect
-      .poll(async () => success(await read<CloudSave>(actor, "save")), {
-        timeout: 10_000,
-      })
-      .toMatchObject({ revision: 3, snapshot: { game: next } });
-    await expect.poll(() => attempts[2]?.result?.revision).toBe(3);
-    expect(attempts).toHaveLength(3);
-    expect(attempts[2].status).toBe(200);
-    expect(attempts[2].body).toEqual({
-      revision: 2,
-      mutationId: expect.any(String),
-      snapshot: { version: 1, mode: "classic", game: next },
-    });
-    expect(attempts[2].body.mutationId).not.toBe(first.body.mutationId);
-    expect(attempts[2].csrfToken).toBe(auth.csrfToken);
-    expect(attempts.map((attempt) => attempt.status)).toEqual([200, 200, 200]);
-    expect(routeErrors).toEqual([]);
-    await openAccount(actor);
-    await accountView(actor, /^cloud\b/i);
-    await expectCloudSaved(actor);
-    expect(await cloudOwnership(actor)).toEqual(ownership);
-    expect(success(await read<SocialSession>(actor, "session")).user).toEqual(
-      user,
-    );
-    expect(
-      success(await read<{ passkeys: PasskeyEntry[] }>(actor, "passkeys")),
-    ).toEqual(passkeys);
-    await assertNoStoredSecrets(actor);
-  } finally {
-    releaseResponse();
-    await actor.page.unroute("**/api/social/save", saveRoute);
-  }
+    ),
+  ).toEqual(started);
+  rejected(
+    await read(outsider, `play/checkpoint?runId=${started.runId}`),
+    [404],
+  );
+  rejected(
+    await mutate(actor, "play/start", { ...request, seed: request.seed + 1 }),
+    [409],
+  );
+  rejected(
+    await mutate(actor, "play/start", { ...request, mode: "daily" }),
+    [409],
+  );
+  for (const invalid of [
+    { ...request, clientRunId: randomUUID(), mode: "challenge" },
+    { ...request, clientRunId: randomUUID(), seed: -1 },
+    { ...request, clientRunId: randomUUID(), seed: 0x1_0000_0000 },
+    { ...request, clientRunId: randomUUID(), state: newGame(request.seed) },
+    { ...request, clientRunId: randomUUID(), score: 999999 },
+  ])
+    rejected(await mutate(actor, "play/start", invalid), [400]);
+  // The same local UUID is not a cross-account capability or global lock.
+  const independent = success(
+    await mutate<PlayCheckpoint>(outsider, "play/start", request),
+  );
+  expect(independent.runId).not.toBe(started.runId);
+  expect(independent.state).toEqual(started.state);
 });
 
-test("same-user passkey re-verification in a second tab preserves the first tab's cloud consent and autosave", async ({
+test("incremental progress verifies bounded batches, exact retries and revision CAS without trusting a client board", async ({
   makeActor,
 }) => {
-  test.setTimeout(60_000);
-  const first = await makeActor();
-  const { user } = await register(first);
-  const initial = newGame(219781);
-  await openGame(first, initial);
-
-  // This is a second real page/authenticator in the SAME cookie/storage jar,
-  // not a second device. Copy the actual resident credential to model a
-  // synced passkey; its assertion is still verified by the real server.
-  const second: Actor = {
-    context: first.context,
-    ...(await createPasskeyProvider(first.context)),
-    session: first.session,
+  const actor = await makeActor();
+  const outsider = await makeActor();
+  await register(actor);
+  await register(outsider);
+  const startBody = {
+    clientRunId: randomUUID(),
+    mode: "classic",
+    seed: 219781,
   };
-  await copyPasskeys(first, second);
-  await second.page.goto("/");
-  await expect(second.page.getByRole("grid")).toBeVisible();
-  await expect.poll(() => localGame(second.page)).toEqual(initial);
-  await openAccount(second);
-  await expect(
-    second.page.getByRole("button", {
-      name: "Verify my passkey again",
-      exact: true,
-    }),
-  ).toBeEnabled();
-
-  // Mount the second App BEFORE claiming the first tab's save. Its initial
-  // legacy game-storage effect is unrelated to session rotation and must not
-  // be confused with a failure to retain same-user cloud ownership.
-  await first.page.bringToFront();
-  await openAccount(first);
-  const ownership = await chooseDeviceCloud(first, initial);
-  await first.page.evaluate(() => {
-    const observed = window as typeof window & {
-      socialSessionEvents?: {
-        oldValue: string | null;
-        newValue: string | null;
-      }[];
-    };
-    observed.socialSessionEvents = [];
-    window.addEventListener("storage", (event) => {
-      if (event.key === "slop:social:v1:session-event")
-        observed.socialSessionEvents!.push({
-          oldValue: event.oldValue,
-          newValue: event.newValue,
-        });
-    });
-  });
-  const { auth } = await reverifyThroughUI(second);
-  expect(auth.user).toEqual(user);
-  await expect
-    .poll(() =>
-      first.page.evaluate(
-        () =>
-          (
-            window as typeof window & {
-              socialSessionEvents?: unknown[];
-            }
-          ).socialSessionEvents?.length ?? 0,
+  const started = success(
+    await mutate<PlayCheckpoint>(actor, "play/start", startBody),
+  );
+  const firstMove = nextMove(started.state);
+  const progress = {
+    runId: started.runId,
+    revision: 0,
+    mutationId: randomUUID(),
+    moves: [firstMove],
+  };
+  const expected = placePiece(
+    started.state,
+    firstMove.index,
+    firstMove.row,
+    firstMove.col,
+  )!.state;
+  rejected(await mutate(outsider, "play/progress", progress), [404]);
+  rejected(await api(actor.page, "play/progress", "POST", progress), [403]);
+  for (const invalid of [
+    { ...progress, moves: [] },
+    {
+      ...progress,
+      moves: Array.from({ length: MAX_PROGRESS_MOVES + 1 }, () => firstMove),
+    },
+    { ...progress, moves: [{ index: 0, row: 8, col: 0 }] },
+    { ...progress, revision: -1 },
+    { ...progress, state: expected },
+    { ...progress, score: 999999 },
+  ])
+    rejected(await mutate(actor, "play/progress", invalid), [400]);
+  expect(
+    success(
+      await read<PlayCheckpoint>(
+        actor,
+        `play/checkpoint?runId=${started.runId}`,
       ),
-    )
-    .toBe(1);
-  await expectCloudSaved(first);
-  expect(await cloudOwnership(first)).toEqual(ownership);
-  expect(await localGame(first.page)).toEqual(initial);
-  expect(success(await read<CloudSave>(first, "save"))).toMatchObject({
-    revision: 1,
-    snapshot: { game: initial },
-  });
-
-  // Do not reload or choose a cloud copy again: that would hide the regression
-  // by granting fresh consent instead of retaining the first tab's link.
-  await first.page.bringToFront();
-  await closeAccount(first);
-  const saveResponse = first.page.waitForResponse((response) =>
-    isSaveWrite(response.request()),
+    ),
+  ).toEqual(started);
+  const acknowledged = success(
+    await mutate<PlayCheckpoint>(actor, "play/progress", progress),
   );
-  const progress = await playGameMove(first.page, initial);
-  const saved = await saveResponse;
-  expect(saved.status()).toBe(200);
-  expect(saved.request().headers()["x-csrf-token"]).toBe(auth.csrfToken);
-  expect(await saved.json()).toMatchObject({
+  expect(acknowledged).toEqual({ ...started, revision: 1, state: expected });
+  const secondMove = nextMove(expected);
+  const second = success(
+    await mutate<PlayCheckpoint>(actor, "play/progress", {
+      runId: started.runId,
+      revision: 1,
+      mutationId: randomUUID(),
+      moves: [secondMove],
+    }),
+  );
+  expect(second).toEqual({
+    ...started,
     revision: 2,
-    snapshot: { game: progress },
+    state: placePiece(
+      expected,
+      secondMove.index,
+      secondMove.row,
+      secondMove.col,
+    )!.state,
   });
-  await expect
-    .poll(async () => success(await read<CloudSave>(first, "save")))
-    .toMatchObject({ revision: 2, snapshot: { game: progress } });
-  expect(await cloudOwnership(first)).toEqual(ownership);
-  expect(success(await read<SocialSession>(first, "session")).user).toEqual(
-    user,
+  // A lost response must replay its immutable acknowledgement, even after a
+  // later packet advances the checkpoint. It must not advance it a third time.
+  expect(
+    success(await mutate<PlayCheckpoint>(actor, "play/progress", progress)),
+  ).toEqual(acknowledged);
+  const stale = await mutate<{ code: string }>(actor, "play/progress", {
+    ...progress,
+    mutationId: randomUUID(),
+  });
+  rejected(stale, [409]);
+  expect(stale.body.code).toBe("PLAY_CONFLICT");
+  rejected(
+    await mutate(actor, "play/progress", { ...progress, revision: 1 }),
+    [409],
   );
-  await openAccount(first);
-  await accountView(first, /^cloud\b/i);
-  await expectCloudSaved(first);
-  await assertNoStoredSecrets(first);
+  expect(
+    success(
+      await read<PlayCheckpoint>(
+        actor,
+        `play/checkpoint?runId=${started.runId}`,
+      ),
+    ),
+  ).toEqual(second);
+  expect(
+    success(await mutate<PlayCheckpoint>(actor, "play/start", startBody)),
+  ).toEqual(second);
+  expect(success(await read<AccountRecords>(actor, "records"))).toEqual({
+    best: 0,
+    games: 0,
+    lines: 0,
+    combo: 0,
+  });
+});
+
+test("a terminal progress acknowledgement automatically ranks once and derives account records from verified play", async ({
+  makeActor,
+}) => {
+  const actor = await makeActor();
+  await register(actor);
+  const seed = 219781;
+  const started = success(
+    await mutate<PlayCheckpoint>(actor, "play/start", {
+      clientRunId: randomUUID(),
+      mode: "classic",
+      seed,
+    }),
+  );
+  const replay = terminalReplay(seed);
+  let checkpoint = started;
+  let finalPacket:
+    | {
+        runId: string;
+        revision: number;
+        mutationId: string;
+        moves: ReplayMove[];
+      }
+    | undefined;
+  for (
+    let offset = 0;
+    offset < replay.moves.length;
+    offset += MAX_PROGRESS_MOVES
+  ) {
+    const packet = {
+      runId: started.runId,
+      revision: checkpoint.revision,
+      mutationId: randomUUID(),
+      moves: replay.moves.slice(offset, offset + MAX_PROGRESS_MOVES),
+    };
+    checkpoint = success(
+      await mutate<PlayCheckpoint>(actor, "play/progress", packet),
+    );
+    finalPacket = packet;
+  }
+  expect(checkpoint).toMatchObject({ completed: true, state: replay.game });
+  const records = {
+    best: replay.game.score,
+    games: 1,
+    lines: replay.game.lines,
+    combo: replay.game.bestCombo,
+  };
+  expect(success(await read<AccountRecords>(actor, "records"))).toEqual(
+    records,
+  );
+  expect(
+    success(
+      await read<{ entries: LeaderboardEntry[] }>(
+        actor,
+        "leaderboard?mode=classic&scope=friends",
+      ),
+    ).entries,
+  ).toEqual([
+    expect.objectContaining({
+      user: actor.session.user,
+      score: replay.game.score,
+      lines: replay.game.lines,
+      moves: replay.game.moves,
+    }),
+  ]);
+  expect(
+    success(await mutate<PlayCheckpoint>(actor, "play/progress", finalPacket!)),
+  ).toEqual(checkpoint);
+  rejected(
+    await mutate(actor, "play/progress", {
+      ...finalPacket!,
+      revision: checkpoint.revision,
+      mutationId: randomUUID(),
+    }),
+    [409],
+  );
+  expect(success(await read<AccountRecords>(actor, "records"))).toEqual(
+    records,
+  );
+  expect(
+    success(
+      await read<PlayCheckpoint>(
+        actor,
+        `play/checkpoint?runId=${started.runId}`,
+      ),
+    ),
+  ).toEqual(checkpoint);
+});
+
+test("Classic, Daily and challenge cloud games keep independent revisions while legacy reads return the last active slot", async ({
+  makeActor,
+}) => {
+  const actor = await makeActor();
+  await register(actor);
+  for (const mode of ["classic", "daily", "challenge"] as const) {
+    expect(success(await read<CloudSave>(actor, `save?mode=${mode}`))).toEqual({
+      revision: 0,
+      snapshot: null,
+      updatedAt: null,
+    });
+  }
+  const saved = new Map<string, CloudSave>();
+  for (const [mode, seed] of [
+    ["classic", 301],
+    ["daily", 20261016],
+    ["challenge", 711],
+  ] as const) {
+    const snapshot: SaveSnapshot = { version: 1, mode, game: newGame(seed) };
+    const result = success(
+      await mutate<CloudSave>(
+        actor,
+        `save?mode=${mode}`,
+        { revision: 0, mutationId: randomUUID(), snapshot },
+        "PUT",
+      ),
+    );
+    expect(result).toMatchObject({ revision: 1, snapshot });
+    saved.set(mode, result);
+    expect(success(await read<CloudSave>(actor, "save"))).toEqual(result);
+  }
+  for (const [mode, result] of saved)
+    expect(success(await read<CloudSave>(actor, `save?mode=${mode}`))).toEqual(
+      result,
+    );
+  const snapshot: SaveSnapshot = {
+    version: 1,
+    mode: "classic",
+    game: newGame(302),
+  };
+  const updated = success(
+    await mutate<CloudSave>(
+      actor,
+      "save?mode=classic",
+      { revision: 1, mutationId: randomUUID(), snapshot },
+      "PUT",
+    ),
+  );
+  expect(updated).toMatchObject({ revision: 2, snapshot });
+  expect(success(await read<CloudSave>(actor, "save?mode=daily"))).toEqual(
+    saved.get("daily"),
+  );
+  expect(success(await read<CloudSave>(actor, "save?mode=challenge"))).toEqual(
+    saved.get("challenge"),
+  );
 });
