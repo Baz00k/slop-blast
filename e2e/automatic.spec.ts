@@ -46,7 +46,9 @@ type Actor = {
   authenticatorId: string;
   session: SocialSession;
 };
-type MakeActor = () => Promise<Actor>;
+type MakeActor = (options?: {
+  serviceWorkers?: "allow" | "block";
+}) => Promise<Actor>;
 
 const test = base.extend<{ makeActor: MakeActor }>({
   makeActor: async ({ browser, browserName, baseURL, contextOptions }, use) => {
@@ -54,12 +56,12 @@ const test = base.extend<{ makeActor: MakeActor }>({
       "chromium",
     );
     const contexts: BrowserContext[] = [];
-    await use(async () => {
+    await use(async (options) => {
       const context = await browser.newContext({
         ...contextOptions,
         baseURL,
         // Isolate backend tests from the PWA's offline navigation/cache logic.
-        serviceWorkers: "block",
+        serviceWorkers: options?.serviceWorkers ?? "block",
       });
       contexts.push(context);
       const provider = await createPasskeyProvider(context);
@@ -90,6 +92,14 @@ async function createPasskeyProvider(
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
+  const authenticatorId = await newAuthenticator(cdp, hasUserVerification);
+  // GET is read-only. Initialize preauth explicitly in the actor/auth helpers,
+  // while exercising the real same-origin navigator.credentials browser API.
+  await page.goto("/api/social/session");
+  return { page, cdp, authenticatorId };
+}
+
+async function newAuthenticator(cdp: CDPSession, hasUserVerification = true) {
   const { authenticatorId } = await cdp.send(
     "WebAuthn.addVirtualAuthenticator",
     {
@@ -103,10 +113,7 @@ async function createPasskeyProvider(
       },
     },
   );
-  // GET is read-only. Initialize preauth explicitly in the actor/auth helpers,
-  // while exercising the real same-origin navigator.credentials browser API.
-  await page.goto("/api/social/session");
-  return { page, cdp, authenticatorId };
+  return authenticatorId;
 }
 
 function username() {
@@ -411,17 +418,52 @@ async function expectCloudSaved(actor: Actor) {
   ).toHaveCount(0);
 }
 
-async function reverifyThroughUI(actor: Actor) {
+// Model an aged session's explicit denial, then use real assertions, cookie
+// rotation and the original protected action. Server expiry is covered by API tests.
+async function requireRecentPasskey(
+  actor: Actor,
+  path: string,
+  beforeRetry?: () => Promise<void>,
+) {
+  let denied = false;
+  await actor.page.route(`**/api/social/${path}`, async (route) => {
+    if (!denied && route.request().method() !== "GET") {
+      denied = true;
+      await route.fulfill({
+        status: 403,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "Confirm your passkey again before this action.",
+          code: "RECENT_AUTH_REQUIRED",
+        }),
+      });
+    } else {
+      if (route.request().method() !== "GET") await beforeRetry?.();
+      await route.continue();
+    }
+  });
+}
+
+async function addPasskeyWithReauthentication(actor: Actor) {
   const previous = success(await read<SocialSession>(actor, "session"));
   await actor.page.bringToFront();
   const dialog = actor.page.getByRole("dialog");
+  await requireRecentPasskey(actor, "passkeys/options", async () => {
+    // Reauthentication uses the existing key, then the user chooses a different
+    // provider for the NEW key. A virtual authenticator correctly refuses an
+    // excluded existing resident credential if we leave it selected.
+    await actor.cdp.send("WebAuthn.removeVirtualAuthenticator", {
+      authenticatorId: actor.authenticatorId,
+    });
+    actor.authenticatorId = await newAuthenticator(actor.cdp);
+  });
   const verified = actor.page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === "/api/social/login/verify",
   );
   await dialog
-    .getByRole("button", { name: "Verify my passkey again", exact: true })
+    .getByRole("button", { name: "Add another passkey", exact: true })
     .click();
   const response = await verified;
   expect(response.status()).toBe(200);
@@ -429,8 +471,10 @@ async function reverifyThroughUI(actor: Actor) {
   expect(auth.user).toEqual(previous.user);
   expect(auth.csrfToken).not.toBe(previous.csrfToken);
   await expect(
-    dialog.getByRole("status").filter({ hasText: /Passkey verified/i }),
+    dialog.getByRole("status").filter({ hasText: /Passkey added/i }),
   ).toBeVisible();
+  await expect(dialog).not.toContainText("Passkey verified");
+  await actor.page.unroute(`**/api/social/passkeys/options`);
   actor.session = success(await read<SocialSession>(actor, "session"));
   expect(actor.session).toMatchObject(auth);
   return { previous, auth };
@@ -459,6 +503,37 @@ test("a normal signed-in New game saves, resumes after reload and ranks automati
   test.setTimeout(90_000);
   const actor = await makeActor();
   const { user } = await register(actor);
+  const friend = await makeActor();
+  await register(friend);
+  success(
+    await mutate(actor, "friends", { username: friend.session.user!.username }),
+  );
+  const connection = success(
+    await read<{ friends: { id: string }[] }>(friend, "friends"),
+  ).friends[0];
+  success(await mutate(friend, "friends/accept", { id: connection.id }));
+  let friendGame = newGame(42);
+  const friendMoves: ReplayMove[] = [];
+  while (!friendGame.over) {
+    const move = nextMove(friendGame);
+    friendMoves.push(move);
+    friendGame = placePiece(friendGame, move.index, move.row, move.col)!.state;
+  }
+  const friendRun = success(
+    await mutate<PlayCheckpoint>(friend, "play/start", {
+      clientRunId: randomUUID(),
+      mode: "classic",
+      seed: 42,
+    }),
+  );
+  success(
+    await mutate(friend, "play/progress", {
+      runId: friendRun.runId,
+      revision: 0,
+      mutationId: randomUUID(),
+      moves: friendMoves,
+    }),
+  );
   // Historical device records are not account authority. Authentication still
   // comes only from the genuine passkey ceremony above.
   await actor.page.evaluate(() =>
@@ -594,8 +669,32 @@ test("a normal signed-in New game saves, resumes after reload and ranks automati
     new Set([run.runId]),
   );
   expect(manualRequests).toEqual([]);
-  await navigation(actor.page)
-    .getByRole("button", { name: "Leaderboards", exact: true })
+  const friendBoard = success(
+    await read<{ entries: LeaderboardEntry[] }>(
+      actor,
+      "leaderboard?mode=classic&scope=friends",
+    ),
+  );
+  const friendRank = friendBoard.entries.find(
+    (entry) => entry.user.id === user.id,
+  )!.rank;
+  const finish = actor.page.locator(".ranked-finish");
+  await expect(finish).toContainText(`#${friendRank} among friends`);
+  await expect(finish).toContainText(game.score.toLocaleString());
+  await finish.screenshot({
+    path: test.info().outputPath("ranked-finish.png"),
+  });
+  await actor.page.screenshot({
+    path: test.info().outputPath("ranked-finish-page.png"),
+    fullPage: true,
+  });
+  const noticeBox = (await finish.boundingBox())!;
+  const viewport = actor.page.viewportSize()!;
+  expect(noticeBox.x).toBeGreaterThanOrEqual(0);
+  expect(noticeBox.x + noticeBox.width).toBeLessThanOrEqual(viewport.width);
+  expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(viewport.height);
+  await finish
+    .getByRole("button", { name: "View leaderboard", exact: true })
     .click();
   const board = actor.page.getByRole("region", {
     name: "Leaderboards",
@@ -606,10 +705,11 @@ test("a normal signed-in New game saves, resumes after reload and ranks automati
   await expect(
     board.getByRole("tab", { name: "Classic", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
-  await board
-    .getByRole("group", { name: "Players" })
-    .getByRole("button", { name: "Friends", exact: true })
-    .click();
+  await expect(
+    board
+      .getByRole("group", { name: "Players" })
+      .getByRole("button", { name: "Friends", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   const ownEntry = board
     .getByRole("list", { name: "Top 50 scores" })
     .getByRole("listitem")
@@ -621,6 +721,15 @@ test("a normal signed-in New game saves, resumes after reload and ranks automati
   );
   await actor.page.goBack();
   await expect(actor.page.getByRole("grid")).toBeVisible();
+  await expect(actor.page.locator(".ranked-finish")).toHaveCount(0);
+  await actor.page.reload();
+  await expect(
+    actor.page.getByRole("region", { name: "That's a wrap." }),
+  ).toBeVisible();
+  await openAccount(actor);
+  await expectCloudSaved(actor);
+  await closeAccount(actor);
+  await expect(actor.page.locator(".ranked-finish")).toHaveCount(0);
   expect(await localGame(actor.page)).toEqual(game);
   expect(success(await read<AccountRecords>(actor, "records"))).toEqual(
     records,
@@ -911,15 +1020,30 @@ test("Account uses shared button variants without cloud tabs or manual ranking c
       };
     };
     return {
-      verify: style("Verify my passkey again"),
+      signOutAll: style("Sign out everywhere"),
       add: style("Add another passkey"),
       signOut: style("Sign out on this device"),
       refresh: style("Refresh"),
     };
   });
-  expect(styles.verify).toEqual(styles.add);
-  expect(styles.verify).toEqual(styles.signOut);
-  expect(styles.refresh).not.toEqual(styles.verify);
+  expect(styles.signOutAll).toEqual(styles.add);
+  expect(styles.signOutAll).toEqual(styles.signOut);
+  expect(styles.refresh).not.toEqual(styles.signOutAll);
+  await expect(
+    dialog.getByRole("button", { name: "Verify my passkey again" }),
+  ).toHaveCount(0);
+  const signOutAll = dialog.getByRole("button", {
+    name: "Sign out everywhere",
+    exact: true,
+  });
+  await expect(signOutAll).toHaveCSS("justify-content", "center");
+  expect((await signOutAll.boundingBox())?.width).toBe(
+    (
+      await dialog
+        .getByRole("button", { name: "Sign out on this device", exact: true })
+        .boundingBox()
+    )?.width,
+  );
   await expect(dialog).not.toContainText(
     /revision|mutation|compare.and.swap|confirm upload|cloud saving is off/i,
   );
@@ -1224,7 +1348,7 @@ test("same-user passkey re-verification retries an ambiguously committed autosav
     expect(await savedCloud(actor)).toEqual(first.result);
 
     await openAccount(actor);
-    const { previous, auth } = await reverifyThroughUI(actor);
+    const { previous, auth } = await addPasskeyWithReauthentication(actor);
     expect(previous.user).toEqual(user);
     expect(auth.user).toEqual(user);
     await expect
@@ -1269,9 +1393,13 @@ test("same-user passkey re-verification retries an ambiguously committed autosav
     expect(success(await read<SocialSession>(actor, "session")).user).toEqual(
       user,
     );
-    expect(
-      success(await read<{ passkeys: PasskeyEntry[] }>(actor, "passkeys")),
-    ).toEqual(passkeys);
+    const updatedPasskeys = success(
+      await read<{ passkeys: PasskeyEntry[] }>(actor, "passkeys"),
+    );
+    expect(updatedPasskeys.passkeys).toHaveLength(passkeys.passkeys.length + 1);
+    expect(updatedPasskeys.passkeys).toEqual(
+      expect.arrayContaining(passkeys.passkeys),
+    );
     await assertNoStoredSecrets(actor);
   } finally {
     releaseResponse();
@@ -1307,7 +1435,7 @@ test("same-user passkey re-verification in a second tab preserves the first tab'
   await openAccount(second);
   await expect(
     second.page.getByRole("button", {
-      name: "Verify my passkey again",
+      name: "Add another passkey",
       exact: true,
     }),
   ).toBeEnabled();
@@ -1336,7 +1464,7 @@ test("same-user passkey re-verification in a second tab preserves the first tab'
         });
     });
   });
-  const { auth } = await reverifyThroughUI(second);
+  const { auth } = await addPasskeyWithReauthentication(second);
   expect(auth.user).toEqual(user);
   await expect
     .poll(() =>
@@ -1440,4 +1568,187 @@ test("offline ordinary play remains playable and a finished game's outbox surviv
   } finally {
     await actor.context.setOffline(false);
   }
+});
+
+test("signed-in production PWA reloads and saves offline without caching account data", async ({
+  makeActor,
+}) => {
+  test.setTimeout(90_000);
+  const actor = await makeActor({ serviceWorkers: "allow" });
+  // CDP's WebAuthn session can reset Chromium's online flag on an SW reload.
+  // Keep the page's network state aligned with context-wide network blocking.
+  const setOffline = async (offline: boolean) => {
+    await actor.context.setOffline(offline);
+    await actor.cdp.send("Network.enable");
+    await actor.cdp.send("Network.emulateNetworkConditions", {
+      offline,
+      latency: 0,
+      downloadThroughput: -1,
+      uploadThroughput: -1,
+    });
+  };
+  await register(actor);
+  let game = newGame(219781);
+  await openGame(actor, game);
+  await actor.page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await actor.page.reload();
+  await expect
+    .poll(() => actor.page.evaluate(() => !!navigator.serviceWorker.controller))
+    .toBe(true);
+  await expect
+    .poll(async () => (await savedCloud(actor)).snapshot?.game)
+    .toEqual(game);
+  await setOffline(true);
+  try {
+    game = await playGameMove(actor.page, game);
+    await actor.page.reload({ waitUntil: "domcontentloaded" });
+    await setOffline(true);
+    await expect(actor.page.getByRole("grid")).toBeVisible();
+    await expect.poll(() => localGame(actor.page)).toEqual(game);
+    game = await playGameMove(actor.page, game);
+    await actor.page.reload({ waitUntil: "domcontentloaded" });
+    await setOffline(true);
+    await expect
+      .poll(() => actor.page.evaluate(() => navigator.onLine))
+      .toBe(false);
+    await expect.poll(() => localGame(actor.page)).toEqual(game);
+    game = await playGameMove(actor.page, game);
+    expect(
+      await actor.page.evaluate(async () => {
+        try {
+          await fetch("/api/social/session");
+          return false;
+        } catch {
+          return true;
+        }
+      }),
+    ).toBe(true);
+    await navigation(actor.page)
+      .getByRole("button", { name: "Leaderboards", exact: true })
+      .click();
+    const board = actor.page.getByRole("region", {
+      name: "Leaderboards",
+      exact: true,
+    });
+    await expect(board).toBeVisible();
+    await expect(board).not.toContainText(
+      /Passkey verified|Checking account availability/i,
+    );
+    await expect(board.getByText(/offline/i)).toHaveCount(1);
+    await expect(
+      board.getByRole("list", { name: "Top 50 scores" }),
+    ).toHaveCount(0);
+    await board.screenshot({
+      path: test.info().outputPath("offline-leaderboard.png"),
+    });
+    await navigation(actor.page)
+      .getByRole("button", { name: "Classic", exact: true })
+      .click();
+    await expect.poll(() => localGame(actor.page)).toEqual(game);
+  } finally {
+    await setOffline(false);
+  }
+  await actor.page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect
+    .poll(async () => (await savedCloud(actor)).snapshot?.game, {
+      timeout: 20_000,
+    })
+    .toEqual(game);
+  const checkpoint = (await savedCloud(actor)).snapshot!.checkpoint!;
+  expect(
+    success(
+      await read<PlayCheckpoint>(
+        actor,
+        `play/checkpoint?runId=${checkpoint.runId}`,
+      ),
+    ).state,
+  ).toEqual(game);
+  await assertNoStoredSecrets(actor);
+});
+
+test("protected passkey actions prompt only when needed and resume without a verify button", async ({
+  makeActor,
+}) => {
+  test.setTimeout(60_000);
+  const actor = await makeActor();
+  await actor.page.goto("/");
+  const dialog = await openAccount(actor);
+  await registerThroughUI(actor);
+  await dialog
+    .getByRole("textbox", { name: "New passkey label (optional)", exact: true })
+    .fill("Backup passkey");
+  const originalKeys = success(
+    await read<{ passkeys: PasskeyEntry[] }>(actor, "passkeys"),
+  ).passkeys;
+  await addPasskeyWithReauthentication(actor);
+  await expect
+    .poll(
+      async () =>
+        success(await read<{ passkeys: PasskeyEntry[] }>(actor, "passkeys"))
+          .passkeys.length,
+    )
+    .toBe(2);
+  await requireRecentPasskey(actor, "passkeys");
+  const firstKeyRow = dialog.getByRole("listitem").filter({
+    has: actor.page.getByText(originalKeys[0].label, { exact: true }),
+  });
+  await firstKeyRow
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await firstKeyRow
+    .getByRole("button", { name: "Confirm remove", exact: true })
+    .click();
+  await expect
+    .poll(
+      async () =>
+        success(await read<{ passkeys: PasskeyEntry[] }>(actor, "passkeys"))
+          .passkeys.length,
+    )
+    .toBe(1);
+  await expect(dialog).not.toContainText("Passkey verified");
+  await actor.page.unroute("**/api/social/passkeys");
+  await dialog.screenshot({
+    path: test.info().outputPath("account-actions.png"),
+  });
+  await requireRecentPasskey(actor, "logout-all");
+  await dialog
+    .getByRole("button", { name: "Sign out everywhere", exact: true })
+    .click();
+  await dialog
+    .getByRole("button", { name: "Confirm sign out everywhere", exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("button", { name: "Sign in with a passkey", exact: true }),
+  ).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+});
+
+test("Daily card actions have a visible gap and retain shared button styling", async ({
+  page,
+}) => {
+  test.skip(
+    test.info().project.name.startsWith("phone"),
+    "The Daily card is a desktop rail",
+  );
+  await page.goto("/");
+  const card = page.locator(".daily-card");
+  const play = card.getByRole("button", {
+    name: "Play the daily challenge",
+    exact: true,
+  });
+  const leaderboard = card.getByRole("button", {
+    name: "Daily leaderboard",
+    exact: true,
+  });
+  const playBox = (await play.boundingBox())!;
+  const boardBox = (await leaderboard.boundingBox())!;
+  expect(boardBox.y - (playBox.y + playBox.height)).toBeGreaterThanOrEqual(9);
+  await expect(play).toHaveAttribute("data-variant", "default");
+  await expect(leaderboard).toHaveAttribute("data-variant", "secondary");
+  await expect(leaderboard).toHaveCSS("justify-content", "center");
+  await card.screenshot({
+    path: test.info().outputPath("daily-card-spacing.png"),
+  });
 });

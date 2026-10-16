@@ -22,6 +22,7 @@ import {
   type LocalArchive,
 } from "./proof";
 import { loadGame, save } from "../storage";
+import type { RankedFinish } from "./rank-feedback";
 
 type Mode = SaveSnapshot["mode"];
 type PendingSave = {
@@ -44,6 +45,7 @@ type LocalLink = {
   leaseUntil?: number;
 };
 export type AutomationState = {
+  rankedFinish: RankedFinish | null;
   records: AccountRecords | null;
   syncState:
     "off" | "loading" | "saving" | "saved" | "queued" | "conflict" | "error";
@@ -90,6 +92,7 @@ const inFlightJournals = new Set<MoveJournal>();
  * All mutable logs live in request-sized disk segments, never in render state. */
 export class GameAutomation {
   state: AutomationState = {
+    rankedFinish: null,
     records: null,
     syncState: "off",
     conflict: null,
@@ -422,6 +425,7 @@ export class GameAutomation {
     this.retryAt = 0;
     this.failures = 0;
     this.state.records = null;
+    this.state.rankedFinish = null;
     this.state.conflict = null;
     this.state.error = "";
     // Sign-out/account-switch never carries an owned board into a new identity.
@@ -863,9 +867,31 @@ export class GameAutomation {
       "Your saved game can continue, but its score can no longer be verified.";
     if (journal === this.journal) this.persistLocal();
   }
+  /** Only called after the journal proved the server checkpoint is our branch.
+   * This is an in-memory, single-event handoff; ranking reads never join sync. */
+  private completed(journal: MoveJournal, checkpoint: PlayCheckpoint) {
+    if (
+      !checkpoint.completed ||
+      !this.owner ||
+      journal.meta.owner !== this.owner ||
+      this.state.rankedFinish?.runId === checkpoint.runId
+    )
+      return;
+    this.set({
+      rankedFinish: {
+        runId: checkpoint.runId,
+        owner: this.owner,
+        mode: checkpoint.mode,
+        seed: checkpoint.seed,
+        score: checkpoint.state.score,
+      },
+    });
+  }
   private acknowledge(journal: MoveJournal, checkpoint: PlayCheckpoint) {
+    const wasCompleted = journal.meta.checkpoint?.completed;
     try {
       journal.acknowledge(checkpoint);
+      if (!wasCompleted) this.completed(journal, checkpoint);
       return true;
     } catch {
       // A new server ID or regressed checkpoint cannot reconstruct compacted
@@ -998,8 +1024,10 @@ export class GameAutomation {
         );
         if (!journal.matchesDisk() || this.hasOtherWriter(journal))
           throw new SupersededError();
+        const wasCompleted = journal.meta.checkpoint?.completed;
         try {
           journal.acknowledge(remote);
+          if (!wasCompleted) this.completed(journal, remote);
         } catch {
           this.disableJournal(journal);
           // A rejected old branch is not a conflict in the selected board.
@@ -1195,8 +1223,10 @@ export class GameAutomation {
       });
       if (remote.completed) await this.refreshRecords(owner, epoch);
     } else {
+      const wasCompleted = journal.meta.checkpoint?.completed;
       try {
         journal.acknowledge(remote);
+        if (!wasCompleted) this.completed(journal, remote);
         this.set({ syncState: "queued" });
       } catch {
         journal.meta.eligible = false;

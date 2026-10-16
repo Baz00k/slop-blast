@@ -73,6 +73,7 @@ import { useGameSocial } from "./social/useGameSocial";
 import SocialPanel from "./social/SocialPanel";
 import { FriendsScreen, LeaderboardsScreen } from "./social/SocialScreens";
 import DailyCountdown from "./social/DailyCountdown";
+import RankedFinish from "./social/RankedFinish";
 import { initialDailySeed } from "./social/proof";
 import type { SaveSnapshot } from "./social-types";
 
@@ -223,6 +224,9 @@ export default function App() {
   const [leaderboardMode, setLeaderboardMode] = useState<"classic" | "daily">(
     "classic",
   );
+  const [leaderboardScope, setLeaderboardScope] = useState<
+    "global" | "friends"
+  >("global");
   const [selected, setSelected] = useState<number | null>(null);
   const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -294,8 +298,12 @@ export default function App() {
     setDrag(null);
     dragRef.current = null;
   };
-  const openLeaderboards = (nextMode: "classic" | "daily" = "classic") => {
+  const openLeaderboards = (
+    nextMode: "classic" | "daily" = "classic",
+    nextScope: "global" | "friends" = "global",
+  ) => {
     setLeaderboardMode(nextMode);
+    setLeaderboardScope(nextScope);
     navigate("leaderboards");
   };
   const activePiece = selected === null ? null : game.tray[selected];
@@ -1025,7 +1033,7 @@ export default function App() {
                 Play the daily challenge <ArrowRight size={17} />
               </Button>
               <Button
-                variant="action"
+                variant="secondary"
                 onClick={() => openLeaderboards("daily")}
               >
                 <Trophy size={16} /> Daily leaderboard
@@ -1081,6 +1089,7 @@ export default function App() {
                   account={account}
                   onAccount={openAccount}
                   initialMode={leaderboardMode}
+                  initialScope={leaderboardScope}
                 />
               )}
               {screen === "records" && (
@@ -1214,6 +1223,11 @@ export default function App() {
           </Button>
         </div>
       )}
+      <RankedFinish
+        finish={social.rankedFinish}
+        account={account}
+        onView={openLeaderboards}
+      />
       {storageWarning && (
         <div className="storage-warning" role="alert">
           Storage is unavailable. This run won't survive closing the app.

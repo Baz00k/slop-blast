@@ -116,6 +116,9 @@ export function useGameSocial(
     recordMove,
     transition,
     canPersistLocal: () => coordinator.canPersistLocal(),
+    // Identity gating hides the previous owner before the owner effect runs.
+    rankedFinish:
+      state.rankedFinish?.owner === owner ? state.rankedFinish : null,
     records: state.records,
     syncState: state.syncState,
     conflict: state.conflict,

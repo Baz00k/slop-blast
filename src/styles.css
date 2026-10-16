@@ -859,18 +859,7 @@
     margin: 0 0 20px;
   }
   .daily-card > button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 7px;
-    width: 100%;
-    min-height: 44px;
     font-size: 12px;
-    font-weight: 600;
-    color: var(--button-text);
-    background: var(--button);
-    border-radius: 8px;
-    padding: 12px;
   }
   .daily-date {
     display: block;
@@ -1301,6 +1290,39 @@
   .pwa-notice {
     bottom: 88px;
     z-index: 70;
+  }
+  .ranked-finish {
+    position: fixed;
+    bottom: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 75;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px;
+    width: min(440px, calc(100vw - 24px));
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 6px 30px #0003;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .ranked-finish > svg {
+    color: var(--gold);
+    margin-top: 3px;
+  }
+  .ranked-finish p {
+    color: var(--muted);
+    margin: 4px 0;
+    overflow-wrap: anywhere;
+  }
+  .ranked-finish strong {
+    display: block;
+    font-size: 13px;
   }
   .storage-warning {
     bottom: auto;
