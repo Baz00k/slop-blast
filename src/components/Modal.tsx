@@ -1,14 +1,5 @@
-import { useRef, type ReactNode } from "react";
-import { X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogOverlay,
-  DialogPortal,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import type { ReactNode } from "react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 export default function Modal({
   title,
@@ -19,12 +10,6 @@ export default function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
-  // Panels are opened by several game controls, rather than one DialogTrigger.
-  const returnFocus = useRef(
-    document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null,
-  );
   return (
     <Dialog
       open
@@ -34,38 +19,14 @@ export default function Modal({
     >
       {/* Theme and skin tokens live on documentElement, so a body portal inherits
           the same live theme without lifting a portal above its token scope. */}
-      <DialogPortal>
-        <DialogOverlay>
-          <DialogContent
-            aria-describedby={undefined}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              // Radix dispatches this after unmount in a timer. Only restore an
-              // otherwise-lost focus; a board/control interaction in the meantime
-              // owns focus and must not be overridden by the closing panel.
-              const opener = returnFocus.current;
-              if (
-                opener?.isConnected &&
-                opener.ownerDocument.activeElement === opener.ownerDocument.body
-              ) {
-                opener.focus({ preventScroll: true });
-              }
-            }}
-          >
-            <DialogClose asChild>
-              <Button
-                variant="ghost"
-                className="modal-close"
-                aria-label="Close dialog"
-              >
-                <X size={20} />
-              </Button>
-            </DialogClose>
-            <DialogTitle>{title}</DialogTitle>
-            {children}
-          </DialogContent>
-        </DialogOverlay>
-      </DialogPortal>
+      <DialogContent className="flex max-h-[calc(var(--app-height,100dvh)-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-5 shadow-[0_20px_80px_#0005] [overflow-wrap:anywhere] sm:max-w-125 sm:rounded-[20px] sm:p-7">
+        <DialogTitle className="mt-2 mr-10 mb-3 font-display text-[23px] leading-snug font-bold tracking-[-0.8px] sm:text-2xl">
+          {title}
+        </DialogTitle>
+        <div className="-mr-1 min-h-0 touch-pan-y overflow-y-auto overscroll-contain pr-1">
+          {children}
+        </div>
+      </DialogContent>
     </Dialog>
   );
 }

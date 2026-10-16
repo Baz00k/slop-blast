@@ -14,7 +14,7 @@ export default function RecordsScreen({
 }: RecordsScreenProps) {
   return (
     <>
-      <h2>Records</h2>
+      <h2 className="my-5 text-2xl font-bold">Records</h2>
       <p className="modal-intro">
         {accountRecords
           ? "Your account records."

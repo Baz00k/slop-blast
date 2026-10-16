@@ -296,11 +296,11 @@ test("help traps focus, closes with Escape, and restores the opener", async ({
   await expect(dialog).not.toContainText(
     "Each placed square earns one point, even without a clear.",
   );
-  await expect(close).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
   await expect(play).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
   await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(play).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();

@@ -69,7 +69,7 @@ export default function SettingsPanel({
           </Button>
         ))}
       </div>
-      <h3 className="setting-heading">Block skins</h3>
+      <h3 className="setting-heading font-bold">Block skins</h3>
       <p className="fine-print">
         Change your blocks any time, without changing your game.
       </p>

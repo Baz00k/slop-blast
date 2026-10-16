@@ -1,7 +1,9 @@
 /* Board geometry keeps its own baseline; normalize native controls explicitly. */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "shadcn/tailwind.css";
 
 /* Inline aliases resolve at the control, including inside live-themed portals. */
 @theme inline {
@@ -983,60 +985,6 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: #071024b8;
-    backdrop-filter: blur(7px);
-    z-index: 60;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: max(16px, env(safe-area-inset-top))
-      max(16px, env(safe-area-inset-right))
-      max(16px, env(safe-area-inset-bottom))
-      max(16px, env(safe-area-inset-left));
-    /* Keep the dialog opaque from its first frame. Fading this ancestor also
-       fades its content and briefly exposes the board through account forms. */
-    overflow: hidden;
-    overscroll-behavior: none;
-  }
-  .modal {
-    position: relative;
-    background: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--line);
-    border-radius: 20px;
-    padding: 28px;
-    max-width: 500px;
-    min-width: 0;
-    width: 100%;
-    max-height: calc(
-      100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
-    );
-    overflow: auto;
-    overscroll-behavior: contain;
-    touch-action: pan-y;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line) transparent;
-    box-shadow: 0 20px 80px #0005;
-    overflow-wrap: anywhere;
-  }
-  .modal h2 {
-    font-family: Manrope, sans-serif;
-    letter-spacing: -0.8px;
-    font-size: 24px;
-    line-height: 1.4;
-    margin: 8px 24px 13px 0;
-  }
-  .modal-close {
-    position: sticky;
-    float: right;
-    top: -12px;
-    margin: -12px -12px 0 0;
-    z-index: 2;
-    background: var(--surface);
-  }
   .modal-intro {
     font-size: 13px;
     line-height: 1.8;
@@ -1646,22 +1594,6 @@
     }
     .mobile-nav button.active {
       color: var(--accent);
-    }
-    .modal-backdrop {
-      height: var(--app-height, 100dvh);
-      bottom: auto;
-      padding: max(12px, env(safe-area-inset-top))
-        max(12px, env(safe-area-inset-right))
-        max(12px, env(safe-area-inset-bottom))
-        max(12px, env(safe-area-inset-left));
-    }
-    .modal {
-      padding: 20px;
-      max-height: 100%;
-      border-radius: 16px;
-    }
-    .modal h2 {
-      font-size: 23px;
     }
     .theme-picker {
       gap: 6px;

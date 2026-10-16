@@ -17,7 +17,7 @@ export default function GameRail({
         <div className="daily-art">
           <Sun size={39} strokeWidth={1.4} />
         </div>
-        <h2>Daily challenge</h2>
+        <h2 className="font-bold">Daily challenge</h2>
         <p>One shared seed. How far can you go?</p>
         <Button variant="default" className="mt-0" onClick={onDaily}>
           Play the daily challenge <ArrowRight size={17} />
@@ -29,7 +29,7 @@ export default function GameRail({
       </div>
       <div className="how-card">
         <div className="rail-title">
-          <h3>Small moves. Big clears.</h3>
+          <h3 className="font-bold">Small moves. Big clears.</h3>
           <Sparkles size={18} />
         </div>
         <div className="how-step">

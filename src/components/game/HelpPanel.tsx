@@ -7,7 +7,7 @@ export default function HelpPanel({ onPlay }: { onPlay: () => void }) {
       <p className="modal-intro">
         No clock. No rush. Just an 8 × 8 grid and a little possibility.
       </p>
-      <ol className="rules">
+      <ol className="rules my-[13px] list-decimal">
         <li>
           <strong>Make room.</strong> Drag a piece from the tray, or select it
           and tap its top-left destination. Pieces don't rotate.

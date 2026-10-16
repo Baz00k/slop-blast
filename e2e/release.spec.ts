@@ -284,7 +284,7 @@ test("phone game and touch controls fit without document scrolling, including la
       ).toBeGreaterThan(8);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const sizes = await page
-      .locator(".modal")
+      .locator('[data-slot="dialog-content"]')
       .evaluate((el) => ({ client: el.clientWidth, scroll: el.scrollWidth }));
     expect(
       sizes.scroll,

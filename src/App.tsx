@@ -682,8 +682,8 @@ export default function App() {
       <main className="main-content">
         <header className="page-header">
           <div>
-            <h1 className="desktop-title">{headline}</h1>
-            <h1 className="mobile-title">Slop Blast</h1>
+            <h1 className="desktop-title font-bold">{headline}</h1>
+            <h1 className="mobile-title font-bold">Slop Blast</h1>
           </div>
           <div className="header-actions">
             <Button
@@ -962,7 +962,9 @@ export default function App() {
                   <div className="over-icon">
                     <Sparkles size={30} />
                   </div>
-                  <h2 id="game-over-title">That's a wrap.</h2>
+                  <h2 id="game-over-title" className="font-bold">
+                    That's a wrap.
+                  </h2>
                   <p>No pieces fit.</p>
                   <strong>
                     {format(game.score)}
@@ -1208,7 +1210,7 @@ export default function App() {
                 Put Slop Blast on your home screen. Full-screen play, even
                 without a connection after the first load.
               </p>
-              <ol className="rules">
+              <ol className="rules my-[13px] list-decimal">
                 <li>
                   <strong>iPhone or iPad</strong>Open in Safari, tap Share, then
                   “Add to Home Screen” and turn on “Open as Web App” if shown.

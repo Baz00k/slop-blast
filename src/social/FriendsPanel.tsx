@@ -65,7 +65,7 @@ export default function FriendsPanel({
       <div className="social-heading">
         <Users size={21} aria-hidden="true" />
         <div>
-          <h2>Friends</h2>
+          <h2 className="font-bold">Friends</h2>
           <p>Add a friend by username.</p>
         </div>
       </div>
@@ -149,7 +149,7 @@ export default function FriendsPanel({
             )}
           </form>
           <div className="social-section-heading">
-            <h4>Connections & requests</h4>
+            <h4 className="font-bold">Connections & requests</h4>
             <Button
               variant="action"
               className="social-inline"
@@ -277,7 +277,7 @@ export default function FriendsPanel({
           ) : (
             query.data &&
             !query.error && (
-              <p className="social-empty">No friends or requests yet.</p>
+              <p className="social-empty my-3">No friends or requests yet.</p>
             )
           )}
         </>

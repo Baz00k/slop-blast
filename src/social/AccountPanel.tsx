@@ -33,7 +33,9 @@ export default function AccountPanel({
       <div className="social-heading">
         <UserRound size={21} aria-hidden="true" />
         <div>
-          <h3>{user ? user.username : "Sign in or create an account"}</h3>
+          <h3 className="font-bold">
+            {user ? user.username : "Sign in or create an account"}
+          </h3>
           <p>
             {user
               ? "Manage your passkeys."
@@ -132,6 +134,7 @@ export default function AccountPanel({
             <label className="social-field">
               Public username
               <Input
+                className="h-11 px-3"
                 name="username"
                 required
                 minLength={3}
@@ -153,6 +156,7 @@ export default function AccountPanel({
             <label className="social-field">
               Passkey label <span>(optional)</span>
               <Input
+                className="h-11 px-3"
                 maxLength={60}
                 placeholder="For example, my phone"
                 value={label}
@@ -160,7 +164,7 @@ export default function AccountPanel({
                 disabled={disabled || !available}
               />
             </label>
-            <p className="social-caution">
+            <p className="social-caution mb-3">
               Losing every passkey means losing access to your account. Add a
               second passkey as a backup.
             </p>
@@ -179,12 +183,12 @@ export default function AccountPanel({
         </>
       ) : (
         <>
-          <p className="social-caution">
+          <p className="social-caution mb-3">
             Losing every passkey means losing access to your account. Add a
             second passkey as a backup.
           </p>
           <div className="social-section-heading">
-            <h4>Your passkeys</h4>
+            <h4 className="font-bold">Your passkeys</h4>
             <Button
               variant="action"
               className="social-inline"
@@ -268,6 +272,7 @@ export default function AccountPanel({
           <label className="social-field">
             New passkey label <span>(optional)</span>
             <Input
+              className="h-11 px-3"
               maxLength={60}
               value={label}
               placeholder="For example, backup security key"
@@ -288,7 +293,7 @@ export default function AccountPanel({
             <KeyRound size={17} aria-hidden="true" /> Add another passkey
           </Button>
           <div className="social-section-heading">
-            <h4>Sign out</h4>
+            <h4 className="font-bold">Sign out</h4>
           </div>
           <p className="social-copy">
             Your account progress stays saved. You can keep playing on this
