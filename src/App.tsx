@@ -57,7 +57,9 @@ import {
   isHapticsSupported,
   vibratePlacement,
 } from "./audio";
-import Modal from "./Modal";
+import Modal from "@/components/Modal";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import Score from "./Score";
 import { dragPosition, visitHeadline } from "./interaction";
 import { isStandalone } from "./install";
@@ -92,36 +94,12 @@ type InstallEvent = Event & {
   userChoice: Promise<{ outcome: string }>;
 };
 const format = (n: number) => n.toLocaleString();
-const headline = visitHeadline();
 const themes: { id: Theme; name: string; caption: string }[] = [
   { id: "classic", name: "Arcade", caption: "The original glow" },
   { id: "bloom", name: "Bloom", caption: "A softer kind of focus" },
   { id: "mono", name: "Midnight", caption: "Cool, calm, collected" },
 ];
-const initialChallenge = challengeSeed();
-const linkedDaily =
-  initialChallenge !== null &&
-  ["daily", "puzzle"].some(
-    (key) => new URLSearchParams(location.search).get(key) === "1",
-  );
 type Session = { mode: Mode; seed: number };
-const session = read<Session | null>("session", null, (v): v is Session => {
-  const s = v as Session | null;
-  return (
-    !!s &&
-    ["classic", "daily", "challenge"].includes(s.mode) &&
-    Number.isInteger(s.seed) &&
-    s.seed >= 0 &&
-    s.seed <= 0xffffffff
-  );
-});
-const initialMode: Mode = initialChallenge
-  ? linkedDaily
-    ? "daily"
-    : "challenge"
-  : (session?.mode ?? "classic");
-const initialSeed =
-  initialChallenge ?? (initialMode === "daily" ? dailySeed() : session?.seed);
 const keyFor = (mode: Mode, seed?: number) =>
   mode === "classic" ? "classic" : `${mode}:${seed}`;
 function PieceView({
@@ -155,6 +133,45 @@ function PieceView({
 }
 
 export default function App() {
+  const [{ initialChallenge, initialMode, initialSeed, headline }] = useState(
+    () => {
+      const initialChallenge = challengeSeed();
+      const linkedDaily =
+        initialChallenge !== null &&
+        ["daily", "puzzle"].some(
+          (key) => new URLSearchParams(location.search).get(key) === "1",
+        );
+      const session = read<Session | null>(
+        "session",
+        null,
+        (v): v is Session => {
+          const s = v as Session | null;
+          return (
+            !!s &&
+            ["classic", "daily", "challenge"].includes(s.mode) &&
+            Number.isInteger(s.seed) &&
+            s.seed >= 0 &&
+            s.seed <= 0xffffffff
+          );
+        },
+      );
+      const initialMode: Mode = initialChallenge
+        ? linkedDaily
+          ? "daily"
+          : "challenge"
+        : (session?.mode ?? "classic");
+      const initialSeed =
+        initialChallenge ??
+        (initialMode === "daily" ? dailySeed() : session?.seed);
+
+      return {
+        initialChallenge,
+        initialMode,
+        initialSeed,
+        headline: visitHeadline(),
+      };
+    },
+  );
   const [mode, setMode] = useState<Mode>(initialMode);
   const [game, setGame] = useState<GameState>(
     () =>
@@ -537,7 +554,7 @@ export default function App() {
     }
   }
   const nav = (id: Mode, label: string, icon: React.ReactNode) => (
-    <button
+    <Button
       className={`nav-item ${mode === id ? "active" : ""}`}
       onClick={() => {
         if (id !== mode) id === "daily" ? setPanel("daily") : reset(id, true);
@@ -546,7 +563,7 @@ export default function App() {
       {icon}
       <span>{label}</span>
       {mode === id && <span className="nav-dot" />}
-    </button>
+    </Button>
   );
 
   return (
@@ -564,17 +581,17 @@ export default function App() {
           {nav("daily", "Daily challenge", <Sun size={21} />)}
           {mode === "challenge" &&
             nav("challenge", "Friend challenge", <Heart size={20} />)}
-          <button className="nav-item" onClick={() => setPanel("stats")}>
+          <Button className="nav-item" onClick={() => setPanel("stats")}>
             <Trophy size={20} />
             <span>Your records</span>
-          </button>
+          </Button>
         </nav>
         <div className="sidebar-bottom">
           {!installed && (
-            <button className="install-link" onClick={() => void install()}>
+            <Button className="install-link" onClick={() => void install()}>
               <ArrowDownToLine size={17} /> Install the app{" "}
               <ChevronRight size={16} />
-            </button>
+            </Button>
           )}
           <div className="sidebar-footer">
             <span>Slop Blast {version}</span>
@@ -589,20 +606,20 @@ export default function App() {
             <h1 className="mobile-title">Slop Blast</h1>
           </div>
           <div className="header-actions">
-            <button
-              className="icon-button"
+            <Button
+              variant="ghost"
               aria-label="How to play"
               onClick={() => setPanel("help")}
             >
               <CircleHelp size={20} />
-            </button>
-            <button
-              className="icon-button"
+            </Button>
+            <Button
+              variant="ghost"
               aria-label="Settings"
               onClick={() => setPanel("settings")}
             >
               <Settings2 size={20} />
-            </button>
+            </Button>
           </div>
         </header>
         <div className="play-layout">
@@ -682,7 +699,7 @@ export default function App() {
                         ([rr, cc]) => rr === r && cc === c,
                       );
                       return (
-                        <button
+                        <Button
                           key={c}
                           role="gridcell"
                           tabIndex={focusCell === r * 8 + c ? 0 : -1}
@@ -781,7 +798,7 @@ export default function App() {
             </div>
             <div className="tray" aria-label="Available pieces">
               {game.tray.map((piece, index) => (
-                <button
+                <Button
                   key={piece?.id ?? `empty-${index}`}
                   className={`tray-slot ${selected === index ? "selected" : ""} ${drag?.index === index && drag.moved ? "dragging" : ""}`}
                   disabled={!piece || game.over}
@@ -819,16 +836,16 @@ export default function App() {
                       <Check size={18} />
                     </span>
                   )}
-                </button>
+                </Button>
               ))}
             </div>
             <div className="game-toolbar">
-              <button onClick={() => setPanel("restart")}>
+              <Button onClick={() => setPanel("restart")}>
                 <RotateCcw size={16} />
                 <span>New game</span>
-              </button>
+              </Button>
               <span className="toolbar-divider" />
-              <button
+              <Button
                 onClick={() => {
                   if (!settings.sound) {
                     void unlockAudio();
@@ -839,18 +856,18 @@ export default function App() {
                 aria-label={settings.sound ? "Mute sound" : "Enable sound"}
               >
                 {settings.sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={() => setPanel("settings")}
                 aria-label="Choose a theme"
               >
                 <Palette size={18} />
-              </button>
+              </Button>
               <span className="toolbar-spacer" />
-              <button onClick={() => void share()}>
+              <Button onClick={() => void share()}>
                 <Share2 size={16} />
                 <span>Challenge a friend</span>
-              </button>
+              </Button>
             </div>
             {game.over && (
               <div
@@ -868,16 +885,16 @@ export default function App() {
                     {format(game.score)}
                     <small>FINAL SCORE</small>
                   </strong>
-                  <button
+                  <Button
                     ref={replayRef}
-                    className="primary-button"
+                    variant="default"
                     onClick={() => reset()}
                   >
                     <Play size={17} fill="currentColor" /> Let's go again
-                  </button>
-                  <button className="text-button" onClick={() => void share()}>
+                  </Button>
+                  <Button variant="link" onClick={() => void share()}>
                     <Share2 size={16} /> Share this challenge
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -890,9 +907,9 @@ export default function App() {
               </div>
               <h2>Daily challenge</h2>
               <p>One shared seed. How far can you go?</p>
-              <button onClick={() => setPanel("daily")}>
+              <Button onClick={() => setPanel("daily")}>
                 Play the daily challenge <ArrowRight size={17} />
-              </button>
+              </Button>
               <span className="daily-date">
                 {new Intl.DateTimeFormat("en", {
                   month: "short",
@@ -932,7 +949,7 @@ export default function App() {
           </aside>
         </div>
         <nav className="mobile-nav" aria-label="Mobile navigation">
-          <button
+          <Button
             className={mode === "classic" ? "active" : ""}
             onClick={() => {
               if (mode !== "classic") reset("classic", true);
@@ -940,23 +957,23 @@ export default function App() {
           >
             <Grid2X2 size={19} />
             Classic
-          </button>
-          <button
+          </Button>
+          <Button
             className={mode === "daily" ? "active" : ""}
             onClick={() => setPanel("daily")}
           >
             <Sun size={20} />
             Daily
-          </button>
-          <button onClick={() => setPanel("stats")}>
+          </Button>
+          <Button onClick={() => setPanel("stats")}>
             <Trophy size={19} />
             Records
-          </button>
+          </Button>
           {!installed && (
-            <button onClick={() => void install()}>
+            <Button onClick={() => void install()}>
               <ArrowDownToLine size={19} />
               Install
-            </button>
+            </Button>
           )}
         </nav>
       </main>
@@ -984,23 +1001,23 @@ export default function App() {
         <div className="toast" role="status">
           <Check size={17} />
           {toast}
-          <button
+          <Button
             aria-label="Dismiss notification"
             onClick={() => setToast("")}
           >
             <X size={15} />
-          </button>
+          </Button>
         </div>
       )}
       {storageWarning && (
         <div className="storage-warning" role="alert">
           Storage is unavailable. This run won't survive closing the app.
-          <button
+          <Button
             onClick={() => setStorageWarning(false)}
             aria-label="Dismiss storage warning"
           >
             <X size={16} />
-          </button>
+          </Button>
         </div>
       )}
 
@@ -1069,22 +1086,22 @@ export default function App() {
                 Keyboard: Tab to a piece and press Enter. Tab to the grid, use
                 arrow keys to find a spot, and Enter to place. Escape deselects.
               </p>
-              <button className="primary-button" onClick={closePanel}>
+              <Button variant="default" onClick={closePanel}>
                 Got it. Let's play <ArrowRight size={17} />
-              </button>
+              </Button>
             </>
           )}
           {panel === "settings" && (
             <>
-              <button className="text-button" onClick={() => setPanel("help")}>
+              <Button variant="link" onClick={() => setPanel("help")}>
                 <CircleHelp size={17} /> How to play
-              </button>
+              </Button>
               <p className="modal-intro">
                 Same satisfying puzzle. Your kind of atmosphere.
               </p>
               <div className="theme-picker">
                 {themes.map((theme) => (
-                  <button
+                  <Button
                     className={`theme-option ${settings.theme === theme.id ? "chosen" : ""}`}
                     key={theme.id}
                     onClick={() =>
@@ -1099,7 +1116,7 @@ export default function App() {
                     <strong>{theme.name}</strong>
                     <small>{theme.caption}</small>
                     {settings.theme === theme.id && <Check size={16} />}
-                  </button>
+                  </Button>
                 ))}
               </div>
               <h3 className="setting-heading">Block skins</h3>
@@ -1108,7 +1125,7 @@ export default function App() {
               </p>
               <div className="skin-picker">
                 {skins.map((skin) => (
-                  <button
+                  <Button
                     key={skin.id}
                     className={`skin-option ${appearance.skin === skin.id ? "chosen" : ""}`}
                     aria-pressed={appearance.skin === skin.id}
@@ -1126,7 +1143,7 @@ export default function App() {
                     </span>
                     <strong>{skin.name}</strong>
                     {appearance.skin === skin.id && <Check size={12} />}
-                  </button>
+                  </Button>
                 ))}
               </div>
               <label className="setting-row">
@@ -1139,17 +1156,16 @@ export default function App() {
                     </small>
                   </span>
                 </span>
-                <input
-                  type="checkbox"
+                <Switch
+                  aria-label="Fresh look on a clean sweep"
                   checked={appearance.autoSkins}
-                  onChange={(event) =>
+                  onCheckedChange={(checked) =>
                     setAppearance((current) => ({
                       ...current,
-                      autoSkins: event.target.checked,
+                      autoSkins: checked,
                     }))
                   }
                 />
-                <span className="toggle" />
               </label>
               <label className="setting-row">
                 <span>
@@ -1159,18 +1175,17 @@ export default function App() {
                     <small>Soft notes for satisfying moves</small>
                   </span>
                 </span>
-                <input
-                  type="checkbox"
+                <Switch
+                  aria-label="Little sounds"
                   checked={settings.sound}
-                  onChange={(e) => {
-                    if (e.target.checked) {
+                  onCheckedChange={(checked) => {
+                    if (checked) {
                       void unlockAudio();
                       void playSound(false, 1);
                     }
-                    setSettings((s) => ({ ...s, sound: e.target.checked }));
+                    setSettings((s) => ({ ...s, sound: checked }));
                   }}
                 />
-                <span className="toggle" />
               </label>
               <label className="setting-row">
                 <span>
@@ -1184,15 +1199,14 @@ export default function App() {
                     </small>
                   </span>
                 </span>
-                <input
-                  type="checkbox"
+                <Switch
+                  aria-label="A little feedback"
                   checked={isHapticsSupported() && settings.haptics}
                   disabled={!isHapticsSupported()}
-                  onChange={(e) =>
-                    setSettings((s) => ({ ...s, haptics: e.target.checked }))
+                  onCheckedChange={(checked) =>
+                    setSettings((s) => ({ ...s, haptics: checked }))
                   }
                 />
-                <span className="toggle" />
               </label>
               <p className="fine-print">
                 Animations follow your device's reduced-motion preference.
@@ -1207,15 +1221,15 @@ export default function App() {
                 backup to move them or protect them from cleared browser data.
               </p>
               <div className="backup-controls">
-                <button className="secondary-button" onClick={downloadBackup}>
+                <Button variant="secondary" onClick={downloadBackup}>
                   Export saves
-                </button>
-                <button
-                  className="secondary-button"
+                </Button>
+                <Button
+                  variant="secondary"
                   onClick={() => restoreInputRef.current?.click()}
                 >
                   Import saves
-                </button>
+                </Button>
               </div>
               <input
                 ref={restoreInputRef}
@@ -1246,26 +1260,42 @@ export default function App() {
               <p className="modal-intro">
                 Little by little adds up. Saved on this device.
               </p>
-              <div className="stats-grid">
-                <div>
+              <div className="stats-grid grid grid-cols-2 gap-2.5">
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
                   <Crown />
-                  <strong>{format(stats.best)}</strong>
-                  <span>BEST SCORE</span>
+                  <strong className="font-display text-[29px] text-foreground">
+                    {format(stats.best)}
+                  </strong>
+                  <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
+                    BEST SCORE
+                  </span>
                 </div>
-                <div>
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
                   <Flame />
-                  <strong>×{stats.combo}</strong>
-                  <span>BEST COMBO</span>
+                  <strong className="font-display text-[29px] text-foreground">
+                    ×{stats.combo}
+                  </strong>
+                  <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
+                    BEST COMBO
+                  </span>
                 </div>
-                <div>
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
                   <Grid2X2 />
-                  <strong>{format(stats.lines)}</strong>
-                  <span>LINES CLEARED</span>
+                  <strong className="font-display text-[29px] text-foreground">
+                    {format(stats.lines)}
+                  </strong>
+                  <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
+                    LINES CLEARED
+                  </span>
                 </div>
-                <div>
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
                   <Check />
-                  <strong>{format(stats.games)}</strong>
-                  <span>GAMES FINISHED</span>
+                  <strong className="font-display text-[29px] text-foreground">
+                    {format(stats.games)}
+                  </strong>
+                  <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
+                    GAMES FINISHED
+                  </span>
                 </div>
               </div>
               <p className="fine-print">
@@ -1282,8 +1312,8 @@ export default function App() {
                 by this backup. Export your current saves first if you want to
                 keep both.
               </p>
-              <button
-                className="primary-button"
+              <Button
+                variant="default"
                 onClick={() => {
                   try {
                     if (!pendingBackup) return;
@@ -1301,16 +1331,16 @@ export default function App() {
                 }}
               >
                 Restore and reload
-              </button>
-              <button
-                className="secondary-button"
+              </Button>
+              <Button
+                variant="secondary"
                 onClick={() => {
                   setPendingBackup(null);
                   setPanel("settings");
                 }}
               >
                 Keep current saves
-              </button>
+              </Button>
             </>
           )}
           {panel === "restart" && (
@@ -1319,15 +1349,15 @@ export default function App() {
                 Your current {format(game.score)}-point run will be replaced.
                 Your records stay right here.
               </p>
-              <button className="primary-button" onClick={() => reset()}>
+              <Button variant="default" onClick={() => reset()}>
                 <RotateCcw size={17} />
                 {mode === "classic"
                   ? "Start a new game"
                   : "Replay the same seed"}
-              </button>
-              <button className="secondary-button" onClick={closePanel}>
+              </Button>
+              <Button variant="secondary" onClick={closePanel}>
                 Keep this one going
-              </button>
+              </Button>
             </>
           )}
           {panel === "daily" && (
@@ -1355,12 +1385,9 @@ export default function App() {
                 Your Classic run stays saved while you play. Daily progress
                 resumes on this device.
               </p>
-              <button
-                className="primary-button"
-                onClick={() => reset("daily", true)}
-              >
+              <Button variant="default" onClick={() => reset("daily", true)}>
                 <Play size={17} /> Play today's challenge
-              </button>
+              </Button>
             </>
           )}
           {panel === "install" && (
@@ -1420,11 +1447,11 @@ export default function App() {
                     : "Ready for offline play."}
                 </span>
                 {needRefresh && (
-                  <button onClick={() => void updateServiceWorker(true)}>
+                  <Button onClick={() => void updateServiceWorker(true)}>
                     Update
-                  </button>
+                  </Button>
                 )}
-                <button
+                <Button
                   aria-label="Dismiss update notice"
                   onClick={() => {
                     setNeedRefresh(false);
@@ -1432,7 +1459,7 @@ export default function App() {
                   }}
                 >
                   <X size={15} />
-                </button>
+                </Button>
               </div>
             )}
         </Modal>
