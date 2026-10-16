@@ -9,6 +9,7 @@ export function useSocialQuery<T>(
   enabled = true,
 ) {
   const [revision, setRevision] = useState(0);
+  const call = account.call;
   const owner = account.session?.user?.id ?? "guest";
   const key = JSON.stringify([owner, account.epoch, path, revision]);
   const available = enabled && account.online && !!account.session?.enabled;
@@ -27,7 +28,7 @@ export function useSocialQuery<T>(
     if (!connected) return;
     const controller = new AbortController();
     setResult({ key, loading: true, error: "" });
-    void account.call<T>(path, "GET", undefined, controller.signal).then(
+    void call<T>(path, "GET", undefined, controller.signal).then(
       (data) => {
         if (!controller.signal.aborted)
           setResult({ key, data, loading: false, error: "" });
@@ -38,7 +39,7 @@ export function useSocialQuery<T>(
       },
     );
     return () => controller.abort();
-  }, [account.call, connected, key, path]);
+  }, [call, connected, key, path]);
 
   const current = connected && result?.key === key ? result : null;
   return {

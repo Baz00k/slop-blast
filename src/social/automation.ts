@@ -48,7 +48,13 @@ export type AutomationState = {
   rankedFinish: RankedFinish | null;
   records: AccountRecords | null;
   syncState:
-    "off" | "loading" | "saving" | "saved" | "queued" | "conflict" | "error";
+    | "off"
+    | "loading"
+    | "saving"
+    | "saved"
+    | "queued"
+    | "conflict"
+    | "error";
   conflict: { local: SaveSnapshot; remote: SaveSnapshot } | null;
   notice: string;
   error: string;

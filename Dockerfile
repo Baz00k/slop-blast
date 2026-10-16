@@ -1,14 +1,21 @@
 # syntax=docker/dockerfile:1
-FROM node:24-alpine AS build
+FROM node:24-alpine AS tooling
+RUN apk add --no-cache libgcc libstdc++ && npm install -g @nubjs/nub@0.9.6
+WORKDIR /app
+
+FROM tooling AS build
 ARG VERSION=1.3.0
 ARG REVISION=unknown
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
+COPY package.json nub.lock nub.jsonc ./
+RUN nub ci
 COPY . .
 RUN node -e 'if (process.env.VERSION !== JSON.parse(require("fs").readFileSync("package.json")).version) throw new Error("VERSION must match package.json")'
 ENV VITE_APP_VERSION=${VERSION} VITE_APP_REVISION=${REVISION}
-RUN npm run build
+RUN nub run build
+
+FROM tooling AS production-dependencies
+COPY package.json nub.lock nub.jsonc ./
+RUN nub ci --prod
 
 FROM node:24-alpine AS runtime
 ARG VERSION=1.3.0
@@ -19,8 +26,8 @@ LABEL org.opencontainers.image.title="Slop Blast" \
       org.opencontainers.image.revision="${REVISION}"
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 DB_PATH=/data/slop.sqlite
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+COPY package.json ./
+COPY --from=production-dependencies /app/node_modules ./node_modules
 RUN mkdir /data && chown node:node /data && chmod 700 /data
 COPY --from=build /app/dist ./dist
 COPY server/http.mjs server/index.mjs server/options.mjs ./server/

@@ -30,23 +30,25 @@ Accounts use passkeys rather than email or passwords. Fresh signed-in Classic an
 
 ## Run locally
 
-Use Node.js 24 and npm; `.nvmrc` selects 24. From the repository root:
+Use Node.js 24 and [Nub](https://nubjs.com) 0.9.6; `.nvmrc` selects 24 and
+`packageManager` pins Nub. Install Nub with `mise use -g nub@0.9.6` or
+`npm install -g @nubjs/nub@0.9.6`. From the repository root:
 
 ```sh
-npm ci
-npm run build
-PUBLIC_ORIGIN=http://localhost:8080 RP_ID=localhost npm start
+nub ci
+nub run build
+PUBLIC_ORIGIN=http://localhost:8080 RP_ID=localhost nub run start
 ```
 
-Open <http://localhost:8080>. This enables local passkey accounts. Use `localhost`, not `127.0.0.1`, so the browser can use the RP ID. To run guest-only, omit `PUBLIC_ORIGIN` and `RP_ID`. `npm start` requires the preceding build: a missing `dist/server/server.js` error means you need to run `npm run build`. Rebuild after source changes. The Node server reads process environment variables; it does not load `.env` automatically.
+Open <http://localhost:8080>. This enables local passkey accounts. Use `localhost`, not `127.0.0.1`, so the browser can use the RP ID. To run guest-only, omit `PUBLIC_ORIGIN` and `RP_ID`. `nub run start` requires the preceding build: a missing `dist/server/server.js` error means you need to run `nub run build`. Rebuild after source changes. The Node server reads process environment variables; it does not load `.env` automatically. `nub.jsonc` keeps plain-Node runtime behavior, avoiding augmentation differences between development, tests and production.
 
 For the development server instead:
 
 ```sh
-PUBLIC_ORIGIN=http://localhost:5173 RP_ID=localhost npm run dev
+PUBLIC_ORIGIN=http://localhost:5173 RP_ID=localhost nub run dev
 ```
 
-Keep the configured origin's port identical to the URL Vite prints. Production defaults to port 8080; `HOST` and `PORT` change its bind address. `npm run preview` is an alias for `npm start`, not a static Vite preview. Local npm accounts use `data/slop.sqlite` unless `DB_PATH` is set.
+Keep the configured origin's port identical to the URL Vite prints. Production defaults to port 8080; `HOST` and `PORT` change its bind address. `nub run preview` is an alias for `nub run start`, not a static Vite preview. Local accounts use `data/slop.sqlite` unless `DB_PATH` is set.
 
 ## Run with Docker
 
@@ -62,12 +64,37 @@ Open <http://localhost:8080>. Omit the two environment variables for guest-only 
 
 ## Development
 
+[Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) formats the repository;
+[Oxlint](https://oxc.rs/docs/guide/usage/linter.html) checks correctness, React
+hooks, accessibility and TypeScript types using its native Go type-aware engine.
+Generated routes and build outputs are excluded. CI rejects formatting drift,
+lint errors and warnings, then runs tests and the production build.
+
+- `nub run format` / `nub run format:check`: write / verify formatting.
+- `nub run lint` / `nub run lint:fix`: check / apply safe lint fixes.
+- `nub run check`: formatting, lint, unit/server/script tests and build.
+
+`nub.lock` is the only dependency lockfile. Update dependencies with `nub update`
+and commit the lockfile; clean CI/container installs use `nub ci`. Dependabot does
+not yet support Nub lockfiles, so it only updates Actions and Docker images here.
+CI runs `nub audit --prod` to check runtime dependencies for known advisories.
+Nub's production install currently also retains optional peer build tools from
+TanStack Start; removing those unused packages is a separate image-size follow-up.
+React Compiler rules are deferred in `.oxlintrc.jsonc`; existing effects that
+intentionally depend on identity transitions have documented inline exceptions.
+
 ```sh
-npm run check
-npx playwright install --with-deps chromium firefox webkit
-npm run test:e2e
-npm run test:cross-browser
+nub run check
+nub exec playwright install --with-deps chromium firefox webkit
+nub run test:e2e
+nub run test:cross-browser
 ```
+
+If another checkout uses the default test port 4173, run
+`PLAYWRIGHT_PORT=4273 nub run test:e2e`. Playwright starts its own production
+server and refuses to reuse an existing one. Playwright stops Nub with bounded
+SIGTERM shutdown so it can forward the signal to its child
+process group and let the test command exit.
 
 The app uses React, TypeScript, TanStack Start, Tailwind and owned shadcn/ui primitives. `src/game/engine.ts` is platform-independent and shared with replay verification. Routes own the server-safe shell; browser storage, audio, installation and the game UI stay behind the client-only lazy boundary. Wrapping an eager browser-only import in `ClientOnly` does not make its module initialization server-safe. Shared UI primitives live in `src/components/ui`; the board and drag geometry keep their specialized CSS.
 
@@ -77,12 +104,12 @@ Source layout and focused checks:
 - `src/components/ui/`: shadcn/ui Button, Dialog, Input, Switch and Tabs components, styled with Tailwind and shared theme tokens.
 - `src/social/`: account, friends and leaderboard UI, cancellable reads, session lifecycle and bounded game-sync journals.
 - `src/startup*.tsx`: the anonymous loading shell and recoverable startup errors, independent of browser-only game imports.
-- `npm run typecheck` checks application code, unit/browser tests and TypeScript configuration files with strict typing and unused-code checks.
-- `src/server/`: runtime configuration, passkey authentication, SQLite migrations, saves, friendships and replay verification; run `npm test -- src/server`.
-- `server/`: production HTTP adapter and online database backup/restore tools; run `npm run test:server`.
-- `runtime/`: anonymous offline-shell build and service-worker policy. `npm run build` builds both client/server output, generates the offline shell and type-checks TypeScript.
+- `nub run typecheck` checks application code, unit/browser tests and TypeScript configuration files with strict typing and unused-code checks.
+- `src/server/`: runtime configuration, passkey authentication, SQLite migrations, saves, friendships and replay verification; run `nub run test src/server`.
+- `server/`: production HTTP adapter and online database backup/restore tools; run `nub run test:server`.
+- `runtime/`: anonymous offline-shell build and service-worker policy. `nub run build` builds both client/server output, generates the offline shell and type-checks TypeScript.
 - `e2e/`: browser gameplay, account and release checks. Playwright builds and starts its own server on port 4173 with `PUBLIC_ORIGIN`, `RP_ID` and a per-run temporary `DB_PATH`; it does not use your normal local database.
-- `scripts/`: release validation, registry channel promotion and container smoke checks. CI also runs `node --test scripts/latest-release.test.mjs` and `npm run format:check`; these are separate from `npm run check` and browser tests.
+- `scripts/`: release validation, registry channel promotion and container smoke checks. `nub run check` includes script tests, formatting and lint; browser tests run separately.
 
 The full browser suite uses desktop and phone Chromium, including its virtual WebAuthn authenticator. The cross-browser smoke suite checks board layout, rolling scores, themed dialogs and switches in Chromium, Firefox, desktop WebKit and phone WebKit. Check real passkey providers, audio, haptics and installation on physical devices separately. Service-worker updates prompt before activation; do not clear site data to refresh the app.
 

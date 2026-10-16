@@ -317,9 +317,13 @@ export default function App() {
     if (!social.canPersistLocal()) return;
     save("session", { mode, seed: game.seed });
     if (!save(`game:${keyFor(mode, game.seed)}`, game)) setStorageWarning(true);
+    // Persist only game transitions, not coordinator feedback renders.
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [game, mode]);
   useEffect(() => {
     if (game.over && !panel && screen === "game") replayRef.current?.focus();
+    // Focus once at game over, not whenever another panel closes.
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [game.over]);
   useEffect(() => {
     save("stats", stats);

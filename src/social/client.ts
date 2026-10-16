@@ -41,6 +41,8 @@ export async function socialRequest<T>(
               "Content-Type": "application/json",
               "x-csrf-token": csrfToken,
             },
+      // The dynamic method and explicit undefined are valid fetch options.
+      // oxlint-disable-next-line unicorn/no-invalid-fetch-options
       body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
       signal: controller.signal,
     });

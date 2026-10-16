@@ -108,7 +108,9 @@ describe("cloud CAS and bounded idempotency", () => {
       actor.request("PUT", "save", put(snapshot())),
       actor.request("PUT", "save", put(snapshot())),
     ]);
-    expect(outcomes.map((x) => x.status).sort()).toEqual([200, 409]);
+    expect(outcomes.map((x) => x.status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
     expect((await (await actor.request("GET", "save")).json()).revision).toBe(
       1,
     );

@@ -83,7 +83,10 @@ describe("replay protocol structure", () => {
     [{ index: 0, row: 0, col: 0, score: 999999 }],
     [{ index: 0, row: 0, col: 0, state: newGame(42) }],
     [Object.create({ index: 0, row: 0, col: 0 })],
+    // Sparse arrays are deliberately malformed replay inputs.
+    // oxlint-disable-next-line unicorn/no-new-array
     new Array(1),
+    // oxlint-disable-next-line eslint/no-sparse-arrays
     [{ index: 0, row: 0, col: 0 }, ,],
   ])("rejects malformed input %# before replaying", (value) => {
     expect(validateReplayMoves(value)).toBe(false);
@@ -134,6 +137,8 @@ describe("replay protocol structure", () => {
     });
     expect(validateReplayMoves(oversized)).toBe(false);
     expect(() => verifyReplay(42, oversized)).toThrow(/exceeds the limit/);
+    // Keep this sparse: allocating four billion elements would exhaust memory.
+    // oxlint-disable-next-line unicorn/no-new-array
     expect(validateReplayMoves(new Array(0xffffffff))).toBe(false);
   });
 });

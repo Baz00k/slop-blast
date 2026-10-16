@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y"],
+  "categories": {
+    "correctness": "error",
+  },
+  "options": {
+    "typeAware": true,
+  },
+  "ignorePatterns": ["src/routeTree.gen.ts"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    // React Compiler adoption is separate from this tooling migration.
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    // Composite game widgets and live regions legitimately use ARIA roles.
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/label-has-associated-control": [
+      "error",
+      { "controlComponents": ["Switch", "Input"] },
+    ],
+  },
+  "overrides": [
+    {
+      "files": ["e2e/**/*.ts"],
+      // Playwright's fixture callback is named `use`, not React.use.
+      "rules": { "react/rules-of-hooks": "off" },
+    },
+    {
+      "files": ["server/*.test.mjs", "scripts/*.test.mjs"],
+      // node:test owns and awaits these top-level test promises.
+      "rules": { "typescript/no-floating-promises": "off" },
+    },
+  ],
+}

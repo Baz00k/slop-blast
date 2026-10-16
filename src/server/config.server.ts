@@ -42,7 +42,7 @@ export function readSocialConfig(
     throw new Error(
       "WebAuthn RP IDs cannot be IP addresses; use localhost for development.",
     );
-  if (!rpID || /[\s\/@:#?]/.test(rpID.replace(/^\[::1\]$/, "localhost")))
+  if (!rpID || /[\s/@:#?]/.test(rpID.replace(/^\[::1\]$/, "localhost")))
     throw new Error("Invalid RP_ID.");
   if (env.DB_PATH === "") throw new Error("DB_PATH cannot be empty.");
   const secure = url.protocol === "https:";

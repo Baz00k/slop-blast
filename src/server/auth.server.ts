@@ -131,6 +131,8 @@ function label(value: unknown): string {
     typeof value !== "string" ||
     value.trim().length < 1 ||
     value.trim().length > 64 ||
+    // Reject control characters in user-visible passkey labels.
+    // oxlint-disable-next-line eslint/no-control-regex
     /[\x00-\x1f\x7f]/.test(value)
   )
     return fail(400, "Passkey label must be 1–64 characters.", "INVALID_BODY");

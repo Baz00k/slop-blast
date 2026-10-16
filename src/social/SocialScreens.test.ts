@@ -82,7 +82,7 @@ describe("account dialog content", () => {
       expect(button.attributes).toMatch(
         /data-variant="(?:action|default|secondary)"/,
       );
-      expect(button.attributes).toMatch(/class="[^\"]+"/);
+      expect(button.attributes).toMatch(/class="[^"]+"/);
     }
     expect(
       buttons.find((button) => button.text.trim() === "Refresh")?.attributes,

@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -22,27 +22,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node 24
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0, Node 24
+      - uses: nubjs/setup-nub@c7b970ec04655a2f0a111cd436cc182a3b660e7a # v0
         with:
-          node-version: '24'
-          cache: npm
+          nub-version: "0.9.6"
+          node-version-file: .nvmrc
+          cache-dependency-path: nub.lock
       - name: Enforce release version
         if: startsWith(github.ref, 'refs/tags/')
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/check-release.mjs "$RELEASE_TAG"
-      - run: npm ci
-      - run: npm run format:check
-      - run: npm test
-      - run: node --test scripts/latest-release.test.mjs
-      - run: npm run test:server
-      - run: npm run build
+      - run: nub ci
+      - name: Audit production dependencies
+        run: nub audit --prod
+      - run: nub run check
       - name: Install browser engines
-        run: npx --no-install playwright install --with-deps chromium firefox webkit
+        run: nub exec playwright install --with-deps chromium firefox webkit
       - name: All Playwright projects
-        run: npm run test:e2e
+        run: nub run test:e2e
       - name: Cross-browser UI smoke tests
-        run: npm run test:cross-browser
+        run: nub run test:cross-browser
       - name: Browser test report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
@@ -80,7 +79,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24'
+          node-version: "24"
       - name: Validate version and image name
         id: release
         env:

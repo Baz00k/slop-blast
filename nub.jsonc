@@ -1,0 +1,6 @@
+{
+  "$schema": "https://nubjs.com/schema/v0.9.json",
+  // Use Nub for package management and scripts, not runtime augmentation.
+  // Keeps Vitest fake timers and local execution aligned with production Node.
+  "nodeCompat": true,
+}
