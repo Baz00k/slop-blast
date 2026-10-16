@@ -12,11 +12,6 @@ permissions:
   contents: read
   packages: write
 
-concurrency:
-  # Same lock as versioned publication: never race two channel promotions.
-  group: ghcr-release-${{ github.repository }}
-  cancel-in-progress: false
-
 jobs:
   promote:
     if: >-
@@ -25,8 +20,15 @@ jobs:
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        startsWith(github.event.workflow_run.head_branch, 'v'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Acquire only after the event filter passes. Irrelevant workflow_run
+    # completions must not displace a pending release in the concurrency queue.
+    concurrency:
+      group: ghcr-release-${{ github.repository }}
+      cancel-in-progress: false
+      # Preserve pending version publication when another promotion arrives.
+      queue: max
     steps:
       # Always use trusted default-branch code, never workflow_run head code/artifacts.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,6 +38,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
+      # Release events and manual retries can run independently of tag CI.
       - run: node --test scripts/latest-release.test.mjs
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0

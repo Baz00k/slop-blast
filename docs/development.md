@@ -2,6 +2,16 @@
 
 Commands live in [`package.json`](../package.json); CI coverage lives in [the check workflow](../.github/workflows/ci.yaml).
 
+## Changing CI
+
+For change-selection rules, edit [`scripts/ci-plan.mjs`](../scripts/ci-plan.mjs) and add a regression test for each exemption. Unknown inputs and unavailable history select full coverage. Main compares against the last successful push run: comparing only adjacent commits would let a docs push cancel an unfinished application check and then skip its work. Preserve `check` as the aggregate gate, including when optional jobs are skipped.
+
+Use `PLAYWRIGHT_SKIP_BUILD=1` only with the build from the same checkout/run. The shared artifact avoids repeated builds; it is not a reusable build cache. The main suite already covers the shared browser specs in Chromium, so the cross-browser config adds the other engines.
+
+Browser downloads follow [Playwright's uncached-install recommendation](https://playwright.dev/docs/ci#caching-browsers): restoration can cost about as much as downloading and cannot restore Linux system dependencies. Measure cache transfer time before adding a browser cache or more shards; extra runners repeat setup and trade runner-minutes for elapsed time.
+
+For publication changes or partial-publication retries, read [Releases](releases.md).
+
 ## Server-only configuration
 
 Keep account configuration server-side; reserve `VITE_*` variables for intentionally public build metadata. Keep private account identifiers and credential/session material out of frontend environment variables, URLs and logs.

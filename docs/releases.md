@@ -8,6 +8,8 @@ Update `package.json`, both `ARG VERSION` defaults in `Dockerfile`, the `APP_VER
 
 Pushing the stable version tag initiates publication; branch pushes and manual check-workflow runs do not. Publication automation lives in the [workflow](../.github/workflows/ci.yaml).
 
+Keep version/SHA publication and `latest` promotion under the same lock, with pending work queued rather than replaced. Acquire the lock after event filtering so irrelevant completions stay out of the publication queue. Release builds may push untagged digests in parallel; public tags are assembled only after both native images pass smoke tests.
+
 If publication partially succeeds, inspect registry state before retrying. Preserve published version/SHA tags rather than deleting or reusing them. Restrict registry writers: workflow checks do not enforce immutability against an administrator.
 
 ## Promote the stable channel
