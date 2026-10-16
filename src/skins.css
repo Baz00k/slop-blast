@@ -1,5 +1,6 @@
 /* Cosmetics are independent of board values and never consume gameplay RNG. */
-[data-skin="gem"] .block {
+html[data-skin="gem"] :is(.game-card, .floating-piece) .block,
+.skin-picker [data-skin="gem"] .block {
   border-radius: 2px;
   background: var(--block-color);
   box-shadow:
@@ -9,13 +10,15 @@
     inset -3px 0 0 #0002,
     0 2px 3px #0002;
 }
-[data-skin="gem"] .block::after {
+html[data-skin="gem"] :is(.game-card, .floating-piece) .block::after,
+.skin-picker [data-skin="gem"] .block::after {
   inset: 5px;
   height: auto;
   border-radius: 1px;
   background: linear-gradient(135deg, #fff2, #0000000a);
 }
-[data-skin="jelly"] .block {
+html[data-skin="jelly"] :is(.game-card, .floating-piece) .block,
+.skin-picker [data-skin="jelly"] .block {
   border-radius: 24%;
   background:
     radial-gradient(ellipse at 28% 15%, #ffffff6b, transparent 62%),
@@ -25,13 +28,15 @@
     inset 0 -4px 2px #0002,
     0 2px 4px #0003;
 }
-[data-skin="jelly"] .block::after {
+html[data-skin="jelly"] :is(.game-card, .floating-piece) .block::after,
+.skin-picker [data-skin="jelly"] .block::after {
   inset: 13% 22% auto;
   height: 20%;
   border-radius: 50%;
   background: #ffffff38;
 }
-[data-skin="candy"] .block {
+html[data-skin="candy"] :is(.game-card, .floating-piece) .block,
+.skin-picker [data-skin="candy"] .block {
   border-radius: 16%;
   background:
     repeating-linear-gradient(135deg, #fff2 0 5px, transparent 5px 11px),
@@ -41,14 +46,16 @@
     inset 0 -3px 0 #0003,
     0 2px 3px #0002;
 }
-[data-skin="pixel"] .block {
+html[data-skin="pixel"] :is(.game-card, .floating-piece) .block,
+.skin-picker [data-skin="pixel"] .block {
   border-radius: 0;
   background: var(--block-color);
   box-shadow:
     inset 3px 3px 0 #ffffff66,
     inset -3px -3px 0 #0004;
 }
-[data-skin="pixel"] .block::after {
+html[data-skin="pixel"] :is(.game-card, .floating-piece) .block::after,
+.skin-picker [data-skin="pixel"] .block::after {
   inset: 30%;
   height: auto;
   background: #ffffff21;

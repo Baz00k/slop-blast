@@ -1990,7 +1990,7 @@ nav .nav-item {
       100%,
       calc(
         var(--mobile-height) - env(safe-area-inset-top) -
-          env(safe-area-inset-bottom) - 310px
+          env(safe-area-inset-bottom) - 330px
       )
     );
   }
@@ -2032,6 +2032,36 @@ nav .nav-item {
     margin-top: 44px;
     height: calc(100% - 44px);
     gap: 6px;
+  }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .game-card,
+  .game-card:has(.puzzle-goal) {
+    width: min(100%, 450px);
+  }
+  .board-wrap {
+    width: min(
+      100%,
+      calc(
+        var(--mobile-height) - env(safe-area-inset-top) -
+          env(safe-area-inset-bottom) - 330px
+      )
+    );
+    margin-inline: auto;
+  }
+  .game-card:has(.puzzle-goal) .board-wrap {
+    width: min(
+      100%,
+      calc(
+        var(--mobile-height) - env(safe-area-inset-top) -
+          env(safe-area-inset-bottom) - 366px
+      )
+    );
+  }
+  .puzzle-goal {
+    display: block;
+    line-height: 18px;
+    font-size: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

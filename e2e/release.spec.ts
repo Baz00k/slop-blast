@@ -110,6 +110,7 @@ test("phone game and touch controls fit without document scrolling, including la
   test.skip(!test.info().project.name.startsWith("phone"));
   await page.goto("/");
   for (const [width, height] of [
+    [320, 480],
     [320, 568],
     [390, 844],
     [431, 725],
@@ -216,4 +217,47 @@ test("phone game and touch controls fit without document scrolling, including la
       .getByRole("button", { name: "Close dialog", exact: true })
       .click();
   }
+});
+
+test("skin previews retain their own materials regardless of selected global skin", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const materials = () =>
+    page
+      .locator(".skin-option")
+      .evaluateAll((items) =>
+        items.map(
+          (item) =>
+            getComputedStyle(item.querySelector(".block")!).backgroundImage,
+        ),
+      );
+  const original = await materials();
+  await page.getByRole("button", { name: "Rainbow", exact: true }).click();
+  expect(await materials()).toEqual(original);
+  await page.getByRole("button", { name: "Leather", exact: true }).click();
+  expect(await materials()).toEqual(original);
+});
+
+test("short phone daily keeps every toolbar button reachable without scrolling", async ({
+  page,
+}) => {
+  test.skip(!test.info().project.name.startsWith("phone"));
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.goto("/?seed=20261016&puzzle=1");
+  const card = await page.locator(".game-card").boundingBox();
+  for (const button of await page.locator(".game-toolbar button").all()) {
+    const box = await button.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(card!.x);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(card!.x + card!.width + 1);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(480);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(
+    480,
+  );
+  await page
+    .getByRole("button", { name: "Choose a theme", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
