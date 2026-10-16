@@ -43,7 +43,7 @@ export default function SettingsPanel({
 
   return (
     <>
-      <Button variant="link" onClick={onHelp}>
+      <Button variant="link" size="lg" onClick={onHelp}>
         <CircleHelp size={17} /> How to play
       </Button>
       <p className="modal-intro">
@@ -51,8 +51,8 @@ export default function SettingsPanel({
       </p>
       <div className="theme-picker">
         {themes.map((theme) => (
-          <Button
-            variant="option"
+          <button
+            type="button"
             className={`theme-option ${settings.theme === theme.id ? "chosen" : ""}`}
             key={theme.id}
             aria-pressed={settings.theme === theme.id}
@@ -66,17 +66,17 @@ export default function SettingsPanel({
             <strong>{theme.name}</strong>
             <small>{theme.caption}</small>
             {settings.theme === theme.id && <Check size={16} />}
-          </Button>
+          </button>
         ))}
       </div>
-      <h3 className="setting-heading">Block skins</h3>
+      <h3 className="setting-heading font-bold">Block skins</h3>
       <p className="fine-print">
         Change your blocks any time, without changing your game.
       </p>
       <div className="skin-picker">
         {skins.map((skin) => (
-          <Button
-            variant="option"
+          <button
+            type="button"
             key={skin.id}
             className={`skin-option ${appearance.skin === skin.id ? "chosen" : ""}`}
             aria-pressed={appearance.skin === skin.id}
@@ -89,7 +89,7 @@ export default function SettingsPanel({
             </span>
             <strong>{skin.name}</strong>
             {appearance.skin === skin.id && <Check size={12} />}
-          </Button>
+          </button>
         ))}
       </div>
       <SettingRow
@@ -136,7 +136,12 @@ export default function SettingsPanel({
         Slop Blast {version} · Rules {rulesVersion}
       </div>
       {onInstall && (
-        <Button variant="secondary" onClick={onInstall}>
+        <Button
+          variant="secondary"
+          size="lg"
+          className="mt-2.5 w-full"
+          onClick={onInstall}
+        >
           <ArrowDownToLine size={17} /> Install the app
         </Button>
       )}

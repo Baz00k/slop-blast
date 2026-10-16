@@ -7,7 +7,7 @@ export default function HelpPanel({ onPlay }: { onPlay: () => void }) {
       <p className="modal-intro">
         No clock. No rush. Just an 8 × 8 grid and a little possibility.
       </p>
-      <ol className="rules">
+      <ol className="rules my-[13px] list-decimal">
         <li>
           <strong>Make room.</strong> Drag a piece from the tray, or select it
           and tap its top-left destination. Pieces don't rotate.
@@ -43,7 +43,7 @@ export default function HelpPanel({ onPlay }: { onPlay: () => void }) {
         Keyboard: Tab to a piece and press Enter. Tab to the grid, use arrow
         keys to find a spot, and Enter to place. Escape deselects.
       </p>
-      <Button variant="default" onClick={onPlay}>
+      <Button size="lg" className="mt-5 w-full" onClick={onPlay}>
         Got it. Let's play <ArrowRight size={17} />
       </Button>
     </>

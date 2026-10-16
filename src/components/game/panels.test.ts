@@ -80,9 +80,10 @@ describe("game panels", () => {
     const markup = renderSettings(true);
     expect(markup.match(/role="switch"/g)).toHaveLength(3);
     expect(markup.match(/aria-pressed="true"/g)).toHaveLength(2);
-    const haptics = markup.match(/<button[^>]*aria-label="Haptics"[^>]*>/)?.[0];
+    const haptics = markup.match(/<span[^>]*aria-label="Haptics"[^>]*>/)?.[0];
     expect(haptics).toContain('aria-checked="false"');
-    expect(haptics).toMatch(/\sdisabled=""/);
+    expect(haptics).toContain('aria-disabled="true"');
+    expect(haptics).toContain('data-disabled=""');
     expect(haptics).toContain("aria-describedby=");
     expect(markup).toContain("Unavailable in this browser");
     expect(markup).toContain("Install the app");
@@ -91,9 +92,10 @@ describe("game panels", () => {
   it("enables supported haptics and hides installation when already installed", () => {
     vi.mocked(isHapticsSupported).mockReturnValue(true);
     const markup = renderSettings(false);
-    const haptics = markup.match(/<button[^>]*aria-label="Haptics"[^>]*>/)?.[0];
+    const haptics = markup.match(/<span[^>]*aria-label="Haptics"[^>]*>/)?.[0];
     expect(haptics).toContain('aria-checked="true"');
-    expect(haptics).not.toMatch(/\sdisabled=""/);
+    expect(haptics).not.toContain('aria-disabled="true"');
+    expect(haptics).not.toContain('data-disabled=""');
     expect(markup).toContain("Vibration on this device");
     expect(markup).not.toContain("Install the app");
   });

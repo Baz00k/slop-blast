@@ -1,7 +1,12 @@
 /* Board geometry keeps its own baseline; normalize native controls explicitly. */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:not(:where([data-theme="bloom"], [data-theme="bloom"] *)));
+@custom-variant short-landscape (@media (max-width: 1000px) and (max-height: 600px) and (orientation: landscape));
 
 /* Inline aliases resolve at the control, including inside live-themed portals. */
 @theme inline {
@@ -19,8 +24,10 @@
   --color-muted-foreground: var(--muted);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--button-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-destructive: var(--danger);
   --color-border: var(--line);
-  --color-input: var(--line);
+  --color-input: var(--control);
   --color-ring: var(--accent);
   --font-sans: "DM Sans", sans-serif;
   --font-display: Manrope, sans-serif;
@@ -39,8 +46,12 @@
     --text: #edf2ff;
     --muted: #b3c1dc;
     --line: #344361;
+    --control: var(--line);
     --accent: #8ae0c2;
     --accent-soft: #243f46;
+    --danger: #ffd6db;
+    --foreground: var(--text);
+    --secondary: var(--surface-raised);
     --button: #a0e8ce;
     --button-text: #112e27;
     --gold: #f4cd78;
@@ -68,8 +79,10 @@
     --text: #493c3b;
     --muted: #705c56;
     --line: #d3beb1;
+    --control: #8f7a6e;
     --accent: #315f4c;
     --accent-soft: #e0e9dc;
+    --danger: #8f1c30;
     --button: #416a53;
     --button-text: #fffdf7;
     --gold: #80591e;
@@ -94,6 +107,7 @@
     --line: #3a535f;
     --accent: #a7d7df;
     --accent-soft: #24414a;
+    --danger: #ffe2de;
     --button: #b5dce2;
     --button-text: #132c34;
     --navy: #101e29;
@@ -225,34 +239,6 @@
   .sidebar nav:has(.nav-caption) {
     margin-top: 0;
   }
-  nav .nav-item {
-    display: flex;
-    align-items: center;
-    gap: 13px;
-    width: 100%;
-    min-height: 48px;
-    padding: 12px 14px;
-    border-radius: 9px;
-    font-size: 13px;
-    background: transparent;
-    color: var(--muted);
-    margin-bottom: 7px;
-    text-align: left;
-  }
-  .nav-item.active {
-    color: var(--accent);
-    background: var(--accent-soft);
-  }
-  .nav-item:hover {
-    background: var(--surface-raised);
-  }
-  .nav-dot {
-    margin-left: auto;
-    height: 6px;
-    width: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
   .sidebar-bottom {
     margin-top: auto;
   }
@@ -271,21 +257,6 @@
     font-size: 10px;
     margin: 7px 0 0;
     color: var(--muted);
-  }
-  .install-link {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    border: 1px solid var(--line);
-    background: var(--surface-raised);
-    border-radius: 8px;
-    width: 100%;
-    min-height: 44px;
-    padding: 12px;
-    font-size: 11px;
-  }
-  .install-link svg:last-child {
-    margin-left: auto;
   }
   .sidebar-footer {
     display: flex;
@@ -354,24 +325,6 @@
     font-size: 11px;
     color: var(--muted);
     white-space: nowrap;
-  }
-  .option-button {
-    background: var(--surface);
-    color: var(--text);
-  }
-  .icon-button {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: transparent;
-    color: var(--muted);
-  }
-  .icon-button:hover {
-    background: var(--surface-raised);
-    color: var(--text);
   }
   .play-layout {
     display: grid;
@@ -688,21 +641,6 @@
     padding: 3px 12px;
     min-height: 50px;
   }
-  .game-toolbar button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-width: 44px;
-    min-height: 44px;
-    color: var(--game-muted);
-    background: transparent;
-    font-size: 11px;
-    padding: 0 5px;
-  }
-  .game-toolbar button:hover {
-    color: var(--text);
-  }
   .toolbar-divider {
     height: 13px;
     width: 1px;
@@ -904,21 +842,6 @@
     color: var(--text);
     margin-bottom: 4px;
   }
-  .text-button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    color: var(--accent);
-    background: transparent;
-    font-size: 12px;
-    padding: 10px 0;
-    min-height: 44px;
-  }
-  .how-card .text-button {
-    margin-top: 8px;
-    justify-content: flex-start;
-  }
   .quote-card {
     border-top: 1px solid var(--line);
     padding: 20px 5px 0;
@@ -982,60 +905,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: #071024b8;
-    backdrop-filter: blur(7px);
-    z-index: 60;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: max(16px, env(safe-area-inset-top))
-      max(16px, env(safe-area-inset-right))
-      max(16px, env(safe-area-inset-bottom))
-      max(16px, env(safe-area-inset-left));
-    /* Keep the dialog opaque from its first frame. Fading this ancestor also
-       fades its content and briefly exposes the board through account forms. */
-    overflow: hidden;
-    overscroll-behavior: none;
-  }
-  .modal {
-    position: relative;
-    background: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--line);
-    border-radius: 20px;
-    padding: 28px;
-    max-width: 500px;
-    min-width: 0;
-    width: 100%;
-    max-height: calc(
-      100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
-    );
-    overflow: auto;
-    overscroll-behavior: contain;
-    touch-action: pan-y;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line) transparent;
-    box-shadow: 0 20px 80px #0005;
-    overflow-wrap: anywhere;
-  }
-  .modal h2 {
-    font-family: Manrope, sans-serif;
-    letter-spacing: -0.8px;
-    font-size: 24px;
-    line-height: 1.4;
-    margin: 8px 24px 13px 0;
-  }
-  .modal-close {
-    position: sticky;
-    float: right;
-    top: -12px;
-    margin: -12px -12px 0 0;
-    z-index: 2;
-    background: var(--surface);
   }
   .modal-intro {
     font-size: 13px;
@@ -1196,18 +1065,6 @@
     max-width: calc(100vw - 24px);
     width: max-content;
   }
-  .toast button,
-  .pwa-notice button,
-  .storage-warning button {
-    min-width: 44px;
-    min-height: 44px;
-    background: transparent;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 4px;
-    color: var(--accent);
-  }
   .pwa-notice {
     bottom: 88px;
     z-index: 70;
@@ -1302,9 +1159,6 @@
     color: var(--muted);
     margin-top: 8px;
   }
-  .game-over .text-button {
-    width: 100%;
-  }
   .update-box {
     display: flex;
     align-items: center;
@@ -1320,16 +1174,6 @@
   .update-box > span {
     flex: 1;
     min-width: 0;
-  }
-  .update-box button {
-    background: transparent;
-    color: var(--accent);
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 4px;
-    font-weight: 600;
-    font-size: 11px;
   }
   @keyframes block-in {
     from {
@@ -1597,22 +1441,6 @@
       padding: 2px 4px;
       gap: 0;
     }
-    .game-toolbar button {
-      min-width: 44px;
-      min-height: 44px;
-      padding-inline: 4px;
-      font-size: 11px;
-      gap: 4px;
-    }
-    .game-toolbar button > svg {
-      width: 17px;
-    }
-    .game-toolbar button:last-child span {
-      max-width: 64px;
-      white-space: normal;
-      text-align: left;
-      line-height: 13px;
-    }
     .toolbar-divider {
       display: none;
     }
@@ -1625,43 +1453,6 @@
       max-width: 470px;
       margin: 0 auto;
       padding: 2px 6px;
-    }
-    .mobile-nav button {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 2px;
-      min-height: 44px;
-      min-width: 64px;
-      padding: 3px 6px;
-      font-size: 11px;
-      line-height: 14px;
-      background: transparent;
-      color: var(--muted);
-    }
-    .mobile-nav button svg {
-      width: 18px;
-      height: 18px;
-    }
-    .mobile-nav button.active {
-      color: var(--accent);
-    }
-    .modal-backdrop {
-      height: var(--app-height, 100dvh);
-      bottom: auto;
-      padding: max(12px, env(safe-area-inset-top))
-        max(12px, env(safe-area-inset-right))
-        max(12px, env(safe-area-inset-bottom))
-        max(12px, env(safe-area-inset-left));
-    }
-    .modal {
-      padding: 20px;
-      max-height: 100%;
-      border-radius: 16px;
-    }
-    .modal h2 {
-      font-size: 23px;
     }
     .theme-picker {
       gap: 6px;
@@ -1685,10 +1476,6 @@
     }
     .tray-slot .piece {
       transform: scale(0.74);
-    }
-    .game-toolbar button {
-      font-size: 10px;
-      padding-inline: 3px;
     }
   }
   /* Short landscape uses horizontal space, never a collapsed tray. */
@@ -1758,16 +1545,6 @@
       padding: 2px 0;
       flex-wrap: nowrap;
     }
-    .game-toolbar button {
-      font-size: 10px;
-      gap: 3px;
-      min-width: 44px;
-      padding-inline: 2px;
-    }
-    .game-toolbar button > span,
-    .game-toolbar button:last-child span {
-      max-width: 46px;
-    }
     .mobile-nav {
       width: 70px;
       flex: 0 0 70px;
@@ -1776,10 +1553,6 @@
       justify-content: center;
       gap: 12px;
       padding: 6px 2px;
-    }
-    .mobile-nav button {
-      min-width: 60px;
-      min-height: 48px;
     }
     .game-over {
       inset: 0;
@@ -1821,10 +1594,6 @@
       padding: 0;
       gap: 0;
     }
-    .header-actions .icon-button {
-      width: 44px;
-      height: 44px;
-    }
     .game-card {
       width: min(
         100%,
@@ -1854,10 +1623,6 @@
       display: flex;
       gap: 0;
       padding: 0;
-    }
-    .header-actions .icon-button {
-      width: 44px;
-      height: 44px;
     }
     .mobile-nav {
       margin-top: 44px;
@@ -1901,19 +1666,6 @@
     .showing-screen .main-content {
       height: auto;
     }
-    .mobile-nav button {
-      min-width: 0;
-      flex: 1;
-      padding-inline: 2px;
-      font-size: 10px;
-    }
-    .mobile-nav .nav-item {
-      width: auto;
-      margin: 0;
-    }
-    .mobile-nav .nav-dot {
-      display: none;
-    }
     .social-screen {
       margin-top: 8px;
     }
@@ -1935,10 +1687,6 @@
       margin-top: 88px;
       height: calc(100% - 88px);
       gap: 0;
-    }
-    .mobile-nav button {
-      flex: 0 1 44px;
-      min-height: 36px;
     }
     .social-screen {
       height: 100%;

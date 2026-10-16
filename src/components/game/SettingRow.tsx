@@ -27,11 +27,11 @@ export default function SettingRow({
     >
       <span className="flex min-w-0 items-center gap-3 text-accent">
         {icon}
-        <span>
-          <strong className="block text-[13px] text-foreground">{label}</strong>
+        <span className="flex flex-col gap-1.5">
+          <strong className="text-[13px] text-foreground">{label}</strong>
           <small
             id={`${id}-description`}
-            className="mt-[5px] block text-[11px] leading-normal text-muted-foreground"
+            className="text-[11px] leading-normal text-muted-foreground"
           >
             {description}
           </small>

@@ -45,7 +45,7 @@ export default function LeaderboardPanel({
       <div className="social-heading">
         <Trophy size={21} aria-hidden="true" />
         <div>
-          <h2>Leaderboards</h2>
+          <h2 className="font-bold">Leaderboards</h2>
           <p>Top 50. One best verified run per player.</p>
         </div>
       </div>
@@ -55,16 +55,24 @@ export default function LeaderboardPanel({
           if (value === "classic" || value === "daily") setMode(value);
         }}
       >
-        <TabsList aria-label="Leaderboard mode">
-          <TabsTrigger value="classic">Classic</TabsTrigger>
-          <TabsTrigger value="daily">Daily</TabsTrigger>
+        <TabsList
+          aria-label="Leaderboard mode"
+          activateOnFocus
+          className="grid w-full grid-cols-2 group-data-horizontal/tabs:h-auto"
+        >
+          <TabsTrigger value="classic" className="min-h-11">
+            Classic
+          </TabsTrigger>
+          <TabsTrigger value="daily" className="min-h-11">
+            Daily
+          </TabsTrigger>
         </TabsList>
         <div className="social-filters">
           <div className="social-scope" role="group" aria-label="Players">
             {(["global", "friends"] as const).map((value) => (
               <Button
                 key={value}
-                variant="action"
+                variant={scope === value ? "secondary" : "ghost"}
                 aria-pressed={scope === value}
                 disabled={value === "friends" && !user}
                 onClick={() => setScope(value)}
@@ -74,7 +82,7 @@ export default function LeaderboardPanel({
             ))}
           </div>
           <Button
-            variant="action"
+            variant="ghost"
             disabled={disabled || query.loading || !account.session?.enabled}
             onClick={query.refresh}
             aria-label="Refresh leaderboard"
@@ -83,13 +91,15 @@ export default function LeaderboardPanel({
           </Button>
         </div>
         {mode === "daily" && <DailyCountdown className="social-copy" />}
-        {(["classic", "daily"] as const).map((value) => (
+        {/* Both modes share one query; Base UI keeps an outgoing panel mounted
+            through its exit, which would show the new mode's state twice. */}
+        {[mode].map((value) => (
           <TabsContent key={value} value={value} aria-busy={query.loading}>
             {query.error && (
               <p className="social-error" role="alert">
                 {query.error}{" "}
                 <Button
-                  variant="action"
+                  variant="ghost"
                   disabled={disabled}
                   onClick={query.refresh}
                 >
@@ -98,7 +108,7 @@ export default function LeaderboardPanel({
               </p>
             )}
             {!account.online ? null : query.loading ? (
-              <p className="social-empty" role="status">
+              <p className="social-empty my-3" role="status">
                 Loading leaderboard…
               </p>
             ) : query.data?.entries.length ? (
@@ -125,7 +135,9 @@ export default function LeaderboardPanel({
               </ol>
             ) : (
               query.data &&
-              !query.error && <p className="social-empty">No scores yet.</p>
+              !query.error && (
+                <p className="social-empty my-3">No scores yet.</p>
+              )
             )}
           </TabsContent>
         ))}

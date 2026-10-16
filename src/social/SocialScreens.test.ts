@@ -303,7 +303,7 @@ describe("dedicated social screens", () => {
     const markup = render(
       createElement(FriendsScreen, { account: account(), onAccount: vi.fn() }),
     );
-    expect(markup).toContain("<h2>Friends</h2>");
+    expect(markup).toMatch(/<h2[^>]*>Friends<\/h2>/);
     expect(markup).toContain("Exact username");
     expect(markup).toContain("Send friend request");
     expect(markup).not.toMatch(/role="dialog"|Your passkeys|social-tabs/);
