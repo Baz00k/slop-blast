@@ -7,7 +7,8 @@ import {
   type GameState,
   type Piece,
 } from "../src/game/engine";
-import { createDailyPuzzle } from "../src/game/puzzle";
+import { DRAG_GAIN } from "../src/interaction";
+import { skins } from "../src/skins";
 
 const classicKey = "slop:alpha3:game:classic";
 const pieceButton = (page: Page, index = 0) =>
@@ -62,7 +63,12 @@ async function saved(page: Page, key = classicKey): Promise<GameState> {
 
 async function expectSaved(page: Page, state: GameState, key = classicKey) {
   await expect.poll(() => saved(page, key)).toEqual(state);
-  await expect(score(page)).toHaveText(state.score.toLocaleString("en-US"));
+  await expect(score(page)).toHaveAttribute("data-score", String(state.score));
+  await expect(score(page)).toHaveAttribute(
+    "aria-label",
+    `Score ${state.score}`,
+  );
+  await expect(score(page)).toHaveAccessibleName(`Score ${state.score}`);
 }
 
 async function selectAndPlace(
@@ -124,8 +130,8 @@ async function dragDestination(
   if (!touch) return virtual;
   if (!source) throw new Error("Touch destination requires the finger origin");
   return {
-    x: source.x + (virtual.x - source.x) / 1.22,
-    y: source.y + (virtual.y - source.y) / 1.22,
+    x: source.x + (virtual.x - source.x) / DRAG_GAIN,
+    y: source.y + (virtual.y - source.y) / DRAG_GAIN,
   };
 }
 
@@ -354,11 +360,11 @@ test("daily mode preserves Classic and resumes its own progress", async ({
         .getByRole("button", { name: "Daily", exact: true })
     : page
         .getByRole("navigation", { name: "Game modes" })
-        .getByRole("button", { name: "Daily puzzle", exact: true });
+        .getByRole("button", { name: "Daily challenge", exact: true });
   await dailyButton.click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Play today's puzzle" })
+    .getByRole("button", { name: "Play today's challenge" })
     .click();
   const dailyKey = await page.evaluate(() =>
     Object.keys(localStorage).find((key) =>
@@ -387,7 +393,7 @@ test("daily mode preserves Classic and resumes its own progress", async ({
   await dailyButton.click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Play today's puzzle" })
+    .getByRole("button", { name: "Play today's challenge" })
     .click();
   await expectSaved(page, expectedDaily, dailyKey);
   expect(await saved(page)).toEqual(classic);
@@ -410,7 +416,7 @@ test("restart requires confirmation; cancelling keeps the current run", async ({
     .getByRole("button", { name: "Start a new game", exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
-  await expect(score(page)).toHaveText("0");
+  await expect(score(page)).toHaveAttribute("data-score", "0");
   const restarted = await saved(page);
   expect(validateGameState(restarted)).toBe(true);
   expect(restarted.moves).toBe(0);
@@ -508,7 +514,7 @@ test("last legal move produces game over, final score and a working replay", asy
   await expect(
     page.getByRole("heading", { name: "That's a wrap." }),
   ).toHaveCount(0);
-  await expect(score(page)).toHaveText("0");
+  await expect(score(page)).toHaveAttribute("data-score", "0");
   await expect(pieceButton(page)).toBeEnabled();
 });
 
@@ -546,7 +552,7 @@ test("seeded challenge reproduces pieces across two deals and fresh sessions", a
     await page.getByRole("button", { name: "New game", exact: true }).click();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "Replay the same puzzle" })
+      .getByRole("button", { name: "Replay the same seed" })
       .click();
     await expectSaved(page, initial, key);
   } finally {
@@ -625,7 +631,7 @@ test("phone widths keep the board, tray and dialogs inside the viewport", async 
   }
 });
 
-test("Daily survives reload and replays its original seed after UTC midnight", async ({
+test("Daily replays its original seed overnight and selects today on reload", async ({
   page,
 }) => {
   await page.clock.install({ time: new Date("2026-10-15T23:59:50Z") });
@@ -639,26 +645,27 @@ test("Daily survives reload and replays its original seed after UTC midnight", a
     .getByRole("button", {
       name: test.info().project.name.startsWith("phone")
         ? "Daily"
-        : "Daily puzzle",
+        : "Daily challenge",
       exact: true,
     });
   await dailyButton.click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Play today's puzzle" })
+    .getByRole("button", { name: "Play today's challenge" })
     .click();
   const key = "slop:alpha3:game:daily:20261015";
-  await expectSaved(page, createDailyPuzzle(20261015).game, key);
+  await expectSaved(page, newGame(20261015), key);
   await page.clock.setSystemTime(new Date("2026-10-16T00:00:10Z"));
   await page.getByRole("button", { name: "New game", exact: true }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Replay the same puzzle" })
+    .getByRole("button", { name: "Replay the same seed" })
     .click();
-  await expectSaved(page, createDailyPuzzle(20261015).game, key);
+  await expectSaved(page, newGame(20261015), key);
   await page.reload();
-  await expect(page.locator(".mode-label")).toHaveText("DAILY PUZZLE");
-  await expectSaved(page, createDailyPuzzle(20261015).game, key);
+  await expect(page.locator(".mode-label")).toHaveText("DAILY CHALLENGE");
+  await expectSaved(page, newGame(20261016), "slop:alpha3:game:daily:20261016");
+  expect(await saved(page, key)).toEqual(newGame(20261015));
 });
 
 test("leaving a challenge clears its URL and restores Classic after reload", async ({
@@ -718,67 +725,54 @@ test("other pointers cannot commit a drag and Escape cancels it", async ({
   await expectSaved(page, initial);
 });
 
-for (const win of [true, false])
-  test(`finite Daily ${win ? "wins with its solution" : "loses after misplaced pieces"} without refilling`, async ({
-    page,
-  }) => {
-    const seed = 20261015;
-    const puzzle = createDailyPuzzle(seed);
-    const key = `slop:alpha3:game:daily:${seed}`;
-    await page.addInitScript(
-      ({ seed, key, state }) => {
-        localStorage.setItem(
-          "slop:alpha3:session",
-          JSON.stringify({ mode: "daily", seed }),
-        );
-        if (!localStorage.getItem(key))
-          localStorage.setItem(key, JSON.stringify(state));
-      },
-      { seed, key, state: puzzle.game },
-    );
-    await page.goto("/");
-    let expected = puzzle.game;
+test("Daily starts empty, refills after three uses and reproduces moves after replay", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-10-15T12:00:00Z") });
+  const seed = 20261015;
+  const key = `slop:alpha3:game:daily:${seed}`;
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "slop:alpha3:session",
+      JSON.stringify({ mode: "daily", seed: 20261015 }),
+    ),
+  );
+  await page.goto("/");
+  const initial = newGame(seed);
+  await expectSaved(page, initial, key);
+  await expect(page.getByRole("gridcell", { name: /occupied$/ })).toHaveCount(
+    0,
+  );
+  const moves: { index: number; row: number; col: number }[] = [];
+  let expected = initial;
+  for (let turn = 0; turn < 6; turn++) {
+    const move = nextMove(expected);
+    moves.push(move);
+    await selectAndPlace(page, move.index, move.row, move.col);
+    expected = placePiece(expected, move.index, move.row, move.col)!.state;
     await expectSaved(page, expected, key);
-    expect(expected.board.flat().filter(Boolean).length).toBeGreaterThan(0);
-    await expect(page.getByRole("gridcell", { name: /occupied$/ })).toHaveCount(
-      expected.board.flat().filter(Boolean).length,
-    );
-    expect(expected.goal).toEqual({
-      lines: puzzle.targetLines,
-      moves: puzzle.maxMoves,
-    });
-    for (const solution of puzzle.solution) {
-      const move = win ? solution : nextMove(expected);
-      await selectAndPlace(page, move.index, move.row, move.col);
-      expected = placePiece(expected, move.index, move.row, move.col)!.state;
-      await expectSaved(page, expected, key);
+    if (turn === 2) {
+      expect(expected.round).toBe(initial.round + 1);
+      expect(expected.tray.every(Boolean)).toBe(true);
+      expect(expected.over).toBe(false);
     }
-    expect(expected.over).toBe(true);
-    expect(expected.tray).toEqual([null, null, null]);
-    expect(expected.round).toBe(puzzle.game.round);
-    expect(expected.lines >= expected.goal!.lines).toBe(win);
-    await expect(
-      page.getByRole("heading", {
-        name: win ? "Puzzle solved!" : "Try another approach.",
-        exact: true,
-      }),
-    ).toBeVisible();
-    for (let index = 0; index < 3; index++)
-      await expect(
-        page.getByRole("button", {
-          name: `Piece ${index + 1} used`,
-          exact: true,
-        }),
-      ).toBeDisabled();
-    await page.reload();
+  }
+  const played = expected;
+  await page.reload();
+  await expectSaved(page, played, key);
+  await page.getByRole("button", { name: "New game", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Replay the same seed", exact: true })
+    .click();
+  await expectSaved(page, initial, key);
+  expected = initial;
+  for (const move of moves) {
+    await selectAndPlace(page, move.index, move.row, move.col);
+    expected = placePiece(expected, move.index, move.row, move.col)!.state;
     await expectSaved(page, expected, key);
-    await expect(
-      page.getByRole("heading", {
-        name: win ? "Puzzle solved!" : "Try another approach.",
-        exact: true,
-      }),
-    ).toBeVisible();
-  });
+  }
+  expect(expected).toEqual(played);
+});
 
 test("enabled haptic preference calls the Vibration API and disabled preference does not", async ({
   page,
@@ -938,17 +932,18 @@ test("enabled sound schedules Web Audio notes for preview, placement and clears;
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("checkbox", { name: /Little sounds/ }).check();
   await expect.poll(async () => (await notes()).length).toBe(1);
-  await page.getByRole("button", { name: "Test sound", exact: true }).click();
-  await expect.poll(async () => (await notes()).length).toBe(5);
+  await expect(
+    page.getByRole("button", { name: "Test sound", exact: true }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await selectAndPlace(page, 1, 2, 2);
-  await expect.poll(async () => (await notes()).length).toBe(6);
+  await expect.poll(async () => (await notes()).length).toBe(2);
   await selectAndPlace(page, 0, 0, 0);
-  await expect.poll(async () => (await notes()).length).toBe(10);
+  await expect.poll(async () => (await notes()).length).toBe(6);
   const scheduled = await notes();
   expect(scheduled[0].frequency).toBe(240);
-  expect(scheduled[5].frequency).toBe(240);
-  expect(scheduled.slice(6).map((note) => note.frequency)).toEqual([
+  expect(scheduled[1].frequency).toBe(240);
+  expect(scheduled.slice(2).map((note) => note.frequency)).toEqual([
     523.25, 659.25, 783.99, 1046.5,
   ]);
   for (const note of scheduled) {
@@ -970,5 +965,207 @@ test("enabled sound schedules Web Audio notes for preview, placement and clears;
       4,
     )!.state,
   );
-  expect(await notes()).toHaveLength(10);
+  expect(await notes()).toHaveLength(6);
+});
+
+for (const direction of ["row", "column", "intersection"] as const) {
+  test(`all eleven skins show ${direction} clear previews before placement and clear invalid previews`, async ({
+    page,
+    context,
+  }) => {
+    const initial = basicFixture();
+    if (direction !== "column") initial.board[0] = [0, 2, 2, 2, 2, 2, 2, 2];
+    if (direction !== "row")
+      for (let row = 1; row < 8; row++) initial.board[row][0] = 3;
+    await loadFixture(page, initial);
+    const touch = test.info().project.name.startsWith("phone");
+    const cdp = touch ? await context.newCDPSession(page) : null;
+    const expectedCells = Array.from(
+      { length: 64 },
+      (_, index) => index,
+    ).filter(
+      (index) =>
+        (direction !== "column" && Math.floor(index / 8) === 0) ||
+        (direction !== "row" && index % 8 === 0),
+    );
+    for (const skin of skins) {
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("button", { name: skin.name, exact: true }).click();
+      await page
+        .getByRole("button", { name: "Close dialog", exact: true })
+        .click();
+      await pieceButton(page).focus();
+      await page.keyboard.press("Enter");
+      await cell(page, 0, 0).focus();
+      const assertPreview = async () => {
+        await expect(page.locator(".line-preview")).toHaveCount(
+          direction === "intersection" ? 15 : 8,
+        );
+        expect(
+          await page
+            .getByRole("gridcell")
+            .evaluateAll((cells) =>
+              cells.flatMap((el, index) =>
+                el.classList.contains("line-preview") ? [index] : [],
+              ),
+            ),
+        ).toEqual(expectedCells);
+        const overlays = await page
+          .locator(".line-preview")
+          .evaluateAll((cells) =>
+            cells.map((el) => {
+              const style = getComputedStyle(el, "::before");
+              return {
+                content: style.content,
+                background: style.backgroundColor,
+                shadow: style.boxShadow,
+                z: Number(style.zIndex),
+                pointer: style.pointerEvents,
+                opacity: style.opacity,
+              };
+            }),
+          );
+        for (const overlay of overlays) {
+          expect(overlay.content).not.toBe("none");
+          expect(overlay.background).not.toBe("rgba(0, 0, 0, 0)");
+          expect(overlay.shadow).not.toBe("none");
+          expect(overlay.z).toBeGreaterThanOrEqual(2);
+          expect(overlay.pointer).toBe("none");
+          expect(Number(overlay.opacity)).toBeGreaterThan(0);
+        }
+      };
+      await assertPreview();
+      // Keyboard navigation to an occupied square must not leave the previous line lit.
+      await page.keyboard.press(
+        direction === "column" ? "ArrowDown" : "ArrowRight",
+      );
+      await expect(page.locator(".line-preview")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      const source = await pieceButton(page).boundingBox();
+      const start = {
+        x: source!.x + source!.width / 2,
+        y: source!.y + source!.height / 2,
+      };
+      const destination = await dragDestination(
+        page,
+        initial.tray[0]!,
+        0,
+        0,
+        touch,
+        start,
+      );
+      if (cdp) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ ...start, id: 1 }],
+        });
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ ...destination, id: 1 }],
+        });
+      } else {
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(destination.x, destination.y, { steps: 8 });
+      }
+      await assertPreview();
+      await expectSaved(page, initial);
+      if (cdp)
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchCancel",
+          touchPoints: [],
+        });
+      else {
+        await page.keyboard.press("Escape");
+        await page.mouse.up();
+      }
+      await expect(page.locator(".line-preview")).toHaveCount(0);
+      await expectSaved(page, initial);
+    }
+    await cdp?.detach();
+  });
+}
+
+test("score reels carry across digits, handle consecutive moves, and reset without exposing digit sheets", async ({
+  page,
+}) => {
+  const initial = basicFixture();
+  initial.score = 99;
+  await loadFixture(page, initial);
+  const assertReels = async (value: number) => {
+    await expect(score(page)).toHaveAttribute("data-score", String(value));
+    await expect(score(page)).toHaveAttribute("aria-label", `Score ${value}`);
+    await expect(score(page)).toHaveAccessibleName(`Score ${value}`);
+    await expect(score(page).locator(".score-reel")).toHaveCount(
+      String(value).length,
+    );
+    expect(
+      await score(page)
+        .locator(".score-reel")
+        .evaluateAll((reels) =>
+          reels.map((el) => el.getAttribute("data-digit")).join(""),
+        ),
+    ).toBe(String(value));
+    await expect(
+      score(page).locator('.score-reel:not([aria-hidden="true"])'),
+    ).toHaveCount(0);
+    await expect
+      .poll(() =>
+        score(page)
+          .locator(".score-reel")
+          .evaluateAll((reels) =>
+            reels
+              .map((el) => {
+                const strip = el.querySelector(".score-reel-strip")!;
+                const height = el.getBoundingClientRect().height;
+                const position =
+                  -new DOMMatrixReadOnly(getComputedStyle(strip).transform)
+                    .m42 / height;
+                return (
+                  Math.abs(position - Math.round(position)) < 0.01 &&
+                  Math.round(position) % 10 ===
+                    Number(el.getAttribute("data-digit"))
+                );
+              })
+              .every(Boolean),
+          ),
+      )
+      .toBe(true);
+  };
+  await assertReels(99);
+  await selectAndPlace(page, 0, 0, 0);
+  await expect(score(page)).toHaveAttribute("data-score", "100");
+  await selectAndPlace(page, 1, 2, 2);
+  await assertReels(102);
+  await page.getByRole("button", { name: "New game", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start a new game", exact: true })
+    .click();
+  await assertReels(0);
+});
+
+test("reduced motion snaps score reels to the new digits without a transition", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const initial = basicFixture();
+  initial.score = 99;
+  await loadFixture(page, initial);
+  await selectAndPlace(page, 0, 0, 0);
+  await expect(score(page)).toHaveAccessibleName("Score 100");
+  const reels = await score(page)
+    .locator(".score-reel")
+    .evaluateAll((elements) =>
+      elements.map((el) => {
+        const style = getComputedStyle(el.querySelector(".score-reel-strip")!);
+        return {
+          duration: style.transitionDuration,
+          position:
+            -new DOMMatrixReadOnly(style.transform).m42 /
+            el.getBoundingClientRect().height,
+        };
+      }),
+    );
+  expect(reels.map(({ duration }) => duration)).toEqual(["0s", "0s", "0s"]);
+  expect(reels.map(({ position }) => Math.round(position) || 0)).toEqual([1, 0, 0]);
 });

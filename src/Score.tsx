@@ -90,6 +90,7 @@ export default function Score({ value }: { value: number }) {
   return (
     <strong
       className="odometer-score"
+      role="img"
       aria-label={`Score ${value}`}
       data-score={value}
     >

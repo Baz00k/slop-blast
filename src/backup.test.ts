@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exportBackup, parseBackup, restoreBackup } from "./backup";
 import { newGame } from "./game/engine";
-import { createDailyPuzzle } from "./game/puzzle";
+import { skins } from "./skins";
 
 describe("portable save backups", () => {
   let values: Map<string, string>;
@@ -58,10 +58,10 @@ describe("portable save backups", () => {
       ).toThrow();
     }
   });
-  it("round-trips all three themes and four skins without changing preferences", () => {
+  it("round-trips all three themes and eleven skins without changing preferences", () => {
     values.set("slop:alpha3:game:classic", JSON.stringify(newGame(123)));
     for (const theme of ["classic", "bloom", "mono"])
-      for (const skin of ["candy", "jelly", "pixel", "gem"]) {
+      for (const { id: skin } of skins) {
         const settings = { theme, sound: true, haptics: false };
         const appearance = { skin, autoSkins: false };
         values.set("slop:alpha3:settings", JSON.stringify(settings));
@@ -100,8 +100,9 @@ describe("portable save backups", () => {
   });
   it("rejects oversized files", () =>
     expect(() => parseBackup(" ".repeat(2_000_001))).toThrow("too large"));
-  it("round-trips the prefilled finite Daily objective", () => {
-    const game = createDailyPuzzle(20261015).game;
+  it("round-trips an empty-board seeded Daily run", () => {
+    const game = newGame(20261015);
+    expect(game.board.flat().every((cell) => cell === 0)).toBe(true);
     values.set("slop:alpha3:game:daily:20261015", JSON.stringify(game));
     const text = exportBackup();
     values.clear();

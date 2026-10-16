@@ -1,6 +1,47 @@
 import { expect, test } from "@playwright/test";
 import { newGame, placePiece } from "../src/game/engine";
 
+for (const installedMode of ["browser", "display-mode", "safari"] as const) {
+  test(`install controls respect ${installedMode} launch and appinstalled events`, async ({
+    page,
+  }) => {
+    await page.addInitScript((mode) => {
+      const original = window.matchMedia.bind(window);
+      window.matchMedia = (query) => {
+        const result = original(query);
+        if (query === "(display-mode: standalone)")
+          Object.defineProperty(result, "matches", {
+            value: mode === "display-mode",
+          });
+        return result;
+      };
+      Object.defineProperty(navigator, "standalone", {
+        configurable: true,
+        value: mode === "safari",
+      });
+    }, installedMode);
+    await page.goto("/");
+    const install = page.getByRole("button", {
+      name: /^Install(?: (?:the )?app)?$/,
+    });
+    if (installedMode !== "browser") {
+      await expect(install).toHaveCount(0);
+    } else {
+      await expect(install.first()).toBeVisible();
+      await install.first().click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page
+        .getByRole("button", { name: "Close dialog", exact: true })
+        .click();
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event("appinstalled")),
+      );
+      await expect(install).toHaveCount(0);
+    }
+    await expect(page.getByRole("grid")).toBeVisible();
+  });
+}
+
 test("all-clear cycles block skin and manual skins preserve the entire run", async ({
   page,
 }) => {
@@ -245,7 +286,7 @@ test("short phone daily keeps every toolbar button reachable without scrolling",
 }) => {
   test.skip(!test.info().project.name.startsWith("phone"));
   await page.setViewportSize({ width: 320, height: 480 });
-  await page.goto("/?seed=20261016&puzzle=1");
+  await page.goto("/?seed=20261016&daily=1");
   const card = await page.locator(".game-card").boundingBox();
   for (const button of await page.locator(".game-toolbar button").all()) {
     const box = await button.boundingBox();
