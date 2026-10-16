@@ -34,7 +34,7 @@ import type {
 // verify them and issue its ordinary HttpOnly session cookies. No DB access,
 // fake authentication responses, test-only endpoints, or pre-generated tokens.
 // The response-loss regression delays only a genuine, already-committed save.
-// Parent config must supply SLOP_PUBLIC_ORIGIN, SLOP_RP_ID and a clean DB path.
+// Parent config must supply PUBLIC_ORIGIN, RP_ID and a clean DB path.
 // Every actor has a separate cookie jar/authenticator; UUID usernames also make
 // fullyParallel projects, retries and reruns independent of one another.
 type ApiResult<T> = { status: number; body: T; cacheControl: string | null };
@@ -408,7 +408,9 @@ async function savedCloud(actor: Actor) {
 async function expectCloudSaved(actor: Actor) {
   const dialog = actor.page.getByRole("dialog");
   await expect(
-    dialog.getByRole("status").filter({ hasText: /^Saved$/ }),
+    dialog.getByRole("status").filter({
+      hasText: "Your current game is saved to your account.",
+    }),
   ).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await expect(
@@ -795,9 +797,13 @@ test("Friends and Leaderboards are navigable full screens, keep independent Dail
   await expect(
     board.getByRole("tab", { name: "Daily", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
+  const dailyTabId = await board
+    .getByRole("tab", { name: "Daily", exact: true })
+    .getAttribute("id");
+  expect(dailyTabId).toBeTruthy();
   await expect(board.getByRole("tabpanel")).toHaveAttribute(
     "aria-labelledby",
-    "leaderboard-tab-daily",
+    dailyTabId!,
   );
   await expect(actor.page.getByRole("dialog")).toHaveCount(0);
   expect(await localGame(actor.page)).toEqual(game);
@@ -1026,9 +1032,9 @@ test("Account uses shared button variants without cloud tabs or manual ranking c
       refresh: style("Refresh"),
     };
   });
-  expect(styles.signOutAll).toEqual(styles.add);
-  expect(styles.signOutAll).toEqual(styles.signOut);
-  expect(styles.refresh).not.toEqual(styles.signOutAll);
+  expect(styles.add).toEqual(styles.signOut);
+  expect(styles.signOutAll).not.toEqual(styles.signOut);
+  expect(styles.signOutAll.background).toBe("rgba(0, 0, 0, 0)");
   await expect(
     dialog.getByRole("button", { name: "Verify my passkey again" }),
   ).toHaveCount(0);
@@ -1037,12 +1043,12 @@ test("Account uses shared button variants without cloud tabs or manual ranking c
     exact: true,
   });
   await expect(signOutAll).toHaveCSS("justify-content", "center");
-  expect((await signOutAll.boundingBox())?.width).toBe(
+  expect((await signOutAll.boundingBox())!.width).toBeLessThan(
     (
       await dialog
         .getByRole("button", { name: "Sign out on this device", exact: true })
         .boundingBox()
-    )?.width,
+    )!.width,
   );
   await expect(dialog).not.toContainText(
     /revision|mutation|compare.and.swap|confirm upload|cloud saving is off/i,

@@ -9,8 +9,12 @@ export type AppSearch = {
 /** Normalize numeric share links without accepting arbitrary route state. */
 export function validateAppSearch(search: Record<string, unknown>): AppSearch {
   const result: AppSearch = {};
-  if (["friends", "leaderboards", "records"].includes(String(search.view)))
-    result.view = search.view as AppView;
+  if (
+    search.view === "friends" ||
+    search.view === "leaderboards" ||
+    search.view === "records"
+  )
+    result.view = search.view;
   if (typeof search.seed === "string" || typeof search.seed === "number") {
     const seed = String(search.seed);
     if (

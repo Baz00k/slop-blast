@@ -21,7 +21,7 @@ export default defineConfig({
     { name: 'phone-chromium', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: `npm run build && PORT=4173 HOST=127.0.0.1 SLOP_PUBLIC_ORIGIN=http://localhost:4173 SLOP_RP_ID=localhost SLOP_DB_PATH=/tmp/slop-social-e2e-${process.pid}.sqlite npm run start`,
+    command: `npm run build && PORT=4173 HOST=127.0.0.1 PUBLIC_ORIGIN=http://localhost:4173 RP_ID=localhost DB_PATH=/tmp/slop-social-e2e-${process.pid}.sqlite npm run start`,
     url: 'http://localhost:4173',
     reuseExistingServer: false,
     timeout: 120_000,

@@ -85,14 +85,19 @@ export class SessionAccess {
     const next = await this.call<SocialSession>("session", "POST", {});
     this.adopt(next);
   }
-  async call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  async call<T>(
+    path: string,
+    method = "GET",
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
     if (!navigator.onLine)
       throw new SocialError(
         "You're offline. Your game still saves on this device; reconnect for account actions.",
       );
     const owner = this.session?.user?.id;
     while (this.refreshWork) await this.refreshWork;
-    if (!this.alive || owner !== this.session?.user?.id)
+    if (!this.alive || signal?.aborted || owner !== this.session?.user?.id)
       throw new SupersededError();
     if (!this.ready)
       throw new SocialError(
@@ -100,6 +105,8 @@ export class SessionAccess {
       );
     const generation = this.epoch;
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
     this.controllers.add(controller);
     try {
       const result = await socialRequest<T>(
@@ -109,10 +116,12 @@ export class SessionAccess {
         body,
         controller.signal,
       );
-      if (!this.alive || generation !== this.epoch) throw new SupersededError();
+      if (!this.alive || signal?.aborted || generation !== this.epoch)
+        throw new SupersededError();
       return result;
     } catch (error) {
-      if (!this.alive || generation !== this.epoch) throw new SupersededError();
+      if (!this.alive || signal?.aborted || generation !== this.epoch)
+        throw new SupersededError();
       if (
         error instanceof SocialError &&
         (error.status === 401 ||
@@ -131,6 +140,7 @@ export class SessionAccess {
       }
       throw error;
     } finally {
+      signal?.removeEventListener("abort", abort);
       this.controllers.delete(controller);
     }
   }

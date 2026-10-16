@@ -33,7 +33,7 @@ import type {
 // verify them and issue its ordinary HttpOnly session cookies. No DB access,
 // fake authentication responses, test-only endpoints, or pre-generated tokens.
 // Automatic save UI and response-loss regressions live in automatic.spec.ts.
-// Parent config must supply SLOP_PUBLIC_ORIGIN, SLOP_RP_ID and a clean DB path.
+// Parent config must supply PUBLIC_ORIGIN, RP_ID and a clean DB path.
 // Every actor has a separate cookie jar/authenticator; UUID usernames also make
 // fullyParallel projects, retries and reruns independent of one another.
 type ApiResult<T> = { status: number; body: T; cacheControl: string | null };

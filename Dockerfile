@@ -17,7 +17,7 @@ LABEL org.opencontainers.image.title="Slop Blast" \
       org.opencontainers.image.source="https://github.com/baz00k/slop-blast" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 SLOP_DB_PATH=/data/slop.sqlite
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 DB_PATH=/data/slop.sqlite
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force

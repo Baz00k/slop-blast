@@ -18,4 +18,9 @@ body{margin:0;background:inherit}
 .game-shell-mark i{width:12px;height:12px;border-radius:3px;background:currentColor}
 .game-shell-mark i:first-child{grid-column:2}
 .game-shell-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.startup-message{box-sizing:border-box;max-width:32rem;margin:0 auto;padding:clamp(36px,12vh,120px) 24px 24px;font-family:system-ui,sans-serif;line-height:1.5}
+.startup-message h1{font-size:1.5rem;line-height:1.25}
+.startup-message a{color:inherit}
+.startup-message button{font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:10px 18px;cursor:pointer}
+.startup-message button:focus-visible,.startup-message a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
 `;

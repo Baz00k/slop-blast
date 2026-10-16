@@ -13,7 +13,7 @@ let db: SocialDatabase,
 beforeEach(async () => {
   db = new SocialDatabase(":memory:");
   api = new SocialApi(
-    readSocialConfig({ SLOP_PUBLIC_ORIGIN: "https://game.example" })!,
+    readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
     db,
   );
   alice = new TestActor(api);

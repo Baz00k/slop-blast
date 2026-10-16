@@ -14,11 +14,13 @@ export const skins = [
 export type Skin = (typeof skins)[number]["id"];
 export type Appearance = { skin: Skin; autoSkins: boolean };
 export function validAppearance(value: unknown): value is Appearance {
-  const v = value as Appearance | null;
   return (
-    !!v &&
-    skins.some((skin) => skin.id === v.skin) &&
-    typeof v.autoSkins === "boolean"
+    typeof value === "object" &&
+    value !== null &&
+    "skin" in value &&
+    skins.some((skin) => skin.id === value.skin) &&
+    "autoSkins" in value &&
+    typeof value.autoSkins === "boolean"
   );
 }
 export function nextSkin(current: Skin): Skin {

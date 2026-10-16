@@ -5,10 +5,10 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import {
   ArrowDownToLine,
-  ArrowRight,
   Check,
   ChevronRight,
   CircleHelp,
@@ -30,7 +30,6 @@ import {
   Users,
   WifiOff,
   X,
-  Zap,
 } from "lucide-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { AppView } from "./navigation";
@@ -41,7 +40,6 @@ import {
   placePiece,
   previewLines,
   type GameState,
-  type Piece,
 } from "./game/engine";
 import {
   challengeSeed,
@@ -52,21 +50,20 @@ import {
   randomSeed,
   read,
   save,
-  type Theme,
 } from "./storage";
-import {
-  playSound,
-  unlockAudio,
-  isHapticsSupported,
-  vibratePlacement,
-} from "./audio";
+import { playSound, unlockAudio, vibratePlacement } from "./audio";
 import Modal from "@/components/Modal";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import Score from "./Score";
+import { Input } from "@/components/ui/input";
+import GameRail from "@/components/game/GameRail";
+import HelpPanel from "@/components/game/HelpPanel";
+import PieceView from "@/components/game/PieceView";
+import RecordsScreen from "@/components/game/RecordsScreen";
+import SettingsPanel from "@/components/game/SettingsPanel";
+import Score from "@/components/game/Score";
 import { dragPosition, visitHeadline } from "./interaction";
 import { isStandalone } from "./install";
-import { nextSkin, skins, validAppearance, type Appearance } from "./skins";
+import { nextSkin, validAppearance, type Appearance } from "./skins";
 import { version } from "../package.json";
 import { useAccount } from "./social/useAccount";
 import { useGameSocial } from "./social/useGameSocial";
@@ -104,43 +101,9 @@ type InstallEvent = Event & {
   userChoice: Promise<{ outcome: string }>;
 };
 const format = (n: number) => n.toLocaleString();
-const themes: { id: Theme; name: string; caption: string }[] = [
-  { id: "classic", name: "Arcade", caption: "The original glow" },
-  { id: "bloom", name: "Bloom", caption: "A softer kind of focus" },
-  { id: "mono", name: "Midnight", caption: "Cool, calm, collected" },
-];
 type Session = { mode: Mode; seed: number };
 const keyFor = (mode: Mode, seed?: number) =>
   mode === "classic" ? "classic" : `${mode}:${seed}`;
-function PieceView({
-  piece,
-  cell = 23,
-  className = "",
-}: {
-  piece: Piece;
-  cell?: number;
-  className?: string;
-}) {
-  return (
-    <span
-      className={`piece ${className}`}
-      style={{
-        gridTemplateColumns: `repeat(${piece.shape[0].length}, ${cell}px)`,
-        gridAutoRows: `${cell}px`,
-      }}
-      aria-hidden="true"
-    >
-      {piece.shape.flatMap((row, r) =>
-        row.map((v, c) => (
-          <span
-            key={`${r}-${c}`}
-            className={v ? `block color-${piece.color}` : "piece-space"}
-          />
-        )),
-      )}
-    </span>
-  );
-}
 
 export default function App() {
   const routerNavigate = useNavigate({ from: "/" });
@@ -176,13 +139,17 @@ export default function App() {
         "session",
         null,
         (v): v is Session => {
-          const s = v as Session | null;
+          if (!v || typeof v !== "object") return false;
           return (
-            !!s &&
-            ["classic", "daily", "challenge"].includes(s.mode) &&
-            Number.isInteger(s.seed) &&
-            s.seed >= 0 &&
-            s.seed <= 0xffffffff
+            "mode" in v &&
+            (v.mode === "classic" ||
+              v.mode === "daily" ||
+              v.mode === "challenge") &&
+            "seed" in v &&
+            typeof v.seed === "number" &&
+            Number.isInteger(v.seed) &&
+            v.seed >= 0 &&
+            v.seed <= 0xffffffff
           );
         },
       );
@@ -239,10 +206,6 @@ export default function App() {
     id: number;
     fragments: { row: number; col: number; color: number }[];
   } | null>(null);
-  const [placement, setPlacement] = useState<{
-    points: number;
-    id: number;
-  } | null>(null);
   const [toast, setToast] = useState("");
   const [storageWarning, setStorageWarning] = useState(false);
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
@@ -271,7 +234,6 @@ export default function App() {
       setSelected(null);
       setHover(null);
       setEffect(null);
-      setPlacement(null);
       setDrag(null);
       dragRef.current = null;
       replaceGameSearch(snapshot.mode, snapshot.game.seed);
@@ -307,6 +269,7 @@ export default function App() {
     navigate("leaderboards");
   };
   const activePiece = selected === null ? null : game.tray[selected];
+  const draggedPiece = drag?.moved ? game.tray[drag.index] : null;
   const validHover = !!(
     activePiece &&
     hover &&
@@ -372,11 +335,6 @@ export default function App() {
     return () => clearTimeout(id);
   }, [effect]);
   useEffect(() => {
-    if (!placement) return;
-    const id = setTimeout(() => setPlacement(null), 650);
-    return () => clearTimeout(id);
-  }, [placement]);
-  useEffect(() => {
     const unlock = () => {
       if (settingsRef.current.sound) void unlockAudio();
     };
@@ -433,14 +391,14 @@ export default function App() {
     setSelected(null);
     setHover(null);
     setEffect(null);
-    setPlacement(null);
     setDrag(null);
     dragRef.current = null;
   }
   function commit(index: number, row: number, col: number) {
     const current = gameRef.current;
+    const piece = current.tray[index];
     const result = placePiece(current, index, row, col);
-    if (!result) {
+    if (!piece || !result) {
       setToast("That piece needs more room. Try another spot.");
       return;
     }
@@ -459,7 +417,6 @@ export default function App() {
     if (settings.sound)
       void playSound(result.lineCount > 0, result.state.combo);
     if (settings.haptics) vibratePlacement(result.lineCount > 0);
-    setPlacement({ points: result.points, id: current.moves });
     if (result.allClear && appearance.autoSkins) {
       setAppearance((current) => ({
         ...current,
@@ -477,7 +434,7 @@ export default function App() {
         fragments: result.cleared.map(([row, col]) => ({
           row,
           col,
-          color: current.board[row][col] || current.tray[index]!.color,
+          color: current.board[row][col] || piece.color,
         })),
       });
   }
@@ -486,7 +443,7 @@ export default function App() {
   function boardGeometry() {
     const first =
       boardRef.current?.querySelector<HTMLElement>('[role="gridcell"]');
-    const second = first?.nextElementSibling as HTMLElement | null;
+    const second = first?.nextElementSibling;
     if (!first || !second) return null;
     const cell = first.getBoundingClientRect();
     const pitch = second.getBoundingClientRect().left - cell.left;
@@ -607,7 +564,7 @@ export default function App() {
         });
         return;
       } catch (error) {
-        if ((error as Error).name === "AbortError") return;
+        if (error instanceof Error && error.name === "AbortError") return;
       }
     }
     try {
@@ -623,11 +580,17 @@ export default function App() {
       setPanel("install");
       return;
     }
-    await installEvent.prompt();
-    await installEvent.userChoice;
-    setInstallEvent(null);
+    try {
+      await installEvent.prompt();
+      await installEvent.userChoice;
+    } catch {
+      setPanel("install");
+    } finally {
+      // Browser install prompts are single-use, even if they fail to open.
+      setInstallEvent(null);
+    }
   }
-  const nav = (id: Mode, label: string, icon: React.ReactNode) => (
+  const nav = (id: Mode, label: string, icon: ReactNode) => (
     <Button
       variant="nav"
       className={`nav-item ${screen === "game" && mode === id ? "active" : ""}`}
@@ -775,11 +738,6 @@ export default function App() {
               <div className="current-score">
                 <span>SCORE</span>
                 <Score value={game.score} />
-                {placement && (
-                  <span key={placement.id} className="placement-points">
-                    +{placement.points}
-                  </span>
-                )}
               </div>
               <div className={`combo-score ${game.combo ? "lit" : ""}`}>
                 <Flame size={19} />
@@ -820,7 +778,7 @@ export default function App() {
                           tabIndex={focusCell === r * 8 + c ? 0 : -1}
                           aria-label={`Row ${r + 1}, column ${c + 1}, ${value ? "occupied" : "empty"}`}
                           aria-selected={!!ghost}
-                          className={`cell ${value ? `filled block color-${value}` : ""} ${ghost ? `ghost color-${activePiece!.color}` : ""} ${line ? "line-preview" : ""} ${cleared ? "just-cleared" : ""}`}
+                          className={`cell ${value ? `filled block color-${value}` : ""} ${ghost && activePiece ? `ghost color-${activePiece.color}` : ""} ${line ? "line-preview" : ""} ${cleared ? "just-cleared" : ""}`}
                           onFocus={() => {
                             setFocusCell(r * 8 + c);
                             if (selected !== null) setHover({ row: r, col: c });
@@ -904,7 +862,6 @@ export default function App() {
                           ? `Combo ×${effect.combo}!`
                           : "Nice & clear!"}
                   </span>
-                  <strong>+{effect.points}</strong>
                   {Array.from({ length: 12 }, (_, i) => (
                     <i key={i} style={{ "--i": i } as CSSProperties} />
                   ))}
@@ -1018,56 +975,10 @@ export default function App() {
             )}
           </section>
 
-          <aside className="right-rail">
-            <div className="daily-card">
-              <div className="daily-art">
-                <Sun size={39} strokeWidth={1.4} />
-              </div>
-              <h2>Daily challenge</h2>
-              <p>One shared seed. How far can you go?</p>
-              <Button
-                variant="default"
-                className="mt-0"
-                onClick={() => setPanel("daily")}
-              >
-                Play the daily challenge <ArrowRight size={17} />
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => openLeaderboards("daily")}
-              >
-                <Trophy size={16} /> Daily leaderboard
-              </Button>
-              <DailyCountdown className="daily-date" />
-            </div>
-            <div className="how-card">
-              <div className="rail-title">
-                <h3>Small moves. Big clears.</h3>
-                <Sparkles size={18} />
-              </div>
-              <div className="how-step">
-                <span>01</span>
-                <p>
-                  <strong>Find a home</strong>Drag any of the three blocks onto
-                  the grid.
-                </p>
-              </div>
-              <div className="how-step">
-                <span>02</span>
-                <p>
-                  <strong>Make a line</strong>Fill a row or column to clear it.
-                  More at once, more points.
-                </p>
-              </div>
-              <div className="how-step">
-                <span>03</span>
-                <p>
-                  <strong>Keep the rhythm</strong>Clear again within three moves
-                  to build your combo.
-                </p>
-              </div>
-            </div>
-          </aside>
+          <GameRail
+            onDaily={() => setPanel("daily")}
+            onDailyLeaderboard={() => openLeaderboards("daily")}
+          />
         </div>
         {screen !== "game" && (
           <section
@@ -1093,67 +1004,17 @@ export default function App() {
                 />
               )}
               {screen === "records" && (
-                <>
-                  <h2>Records</h2>
-                  <p className="modal-intro">
-                    {account.session?.user
-                      ? "Your account records."
-                      : "Your records on this device."}
-                  </p>
-                  {!records ? (
-                    <p className="social-copy" role="status">
-                      {!account.online
-                        ? "Account records are unavailable offline."
-                        : social.conflict || social.syncState === "error"
-                          ? "Account records are unavailable. Check Account to continue."
-                          : "Loading records…"}
-                    </p>
-                  ) : (
-                    <div className="stats-grid grid grid-cols-2 gap-2.5">
-                      <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
-                        <Crown />
-                        <strong className="font-display text-[29px] text-foreground">
-                          {format(records.best)}
-                        </strong>
-                        <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
-                          BEST SCORE
-                        </span>
-                      </div>
-                      <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
-                        <Flame />
-                        <strong className="font-display text-[29px] text-foreground">
-                          ×{records.combo}
-                        </strong>
-                        <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
-                          BEST COMBO
-                        </span>
-                      </div>
-                      <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
-                        <Grid2X2 />
-                        <strong className="font-display text-[29px] text-foreground">
-                          {format(records.lines)}
-                        </strong>
-                        <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
-                          LINES CLEARED
-                        </span>
-                      </div>
-                      <div className="flex flex-col items-center gap-3 rounded-xl border border-solid border-border bg-secondary px-2 py-[22px] text-accent">
-                        <Check />
-                        <strong className="font-display text-[29px] text-foreground">
-                          {format(records.games)}
-                        </strong>
-                        <span className="text-center text-[11px] tracking-[0.5px] text-muted-foreground">
-                          GAMES FINISHED
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                  <p className="fine-print">
-                    {account.session?.user
-                      ? "Account records include completed, verified Classic and Daily games."
-                      : "Device records include Classic, Daily and friend challenges."}
-                  </p>
-                </>
+                <RecordsScreen
+                  records={records}
+                  accountRecords={!!account.session?.user}
+                  unavailableReason={
+                    !account.online
+                      ? "offline"
+                      : syncNeedsAttention
+                        ? "sync"
+                        : null
+                  }
+                />
               )}
             </div>
           </section>
@@ -1191,7 +1052,7 @@ export default function App() {
         </nav>
       </main>
 
-      {drag?.moved && game.tray[drag.index] && (
+      {drag && draggedPiece && (
         <div
           className="floating-piece"
           style={{
@@ -1200,7 +1061,7 @@ export default function App() {
             transform: "translate(-50%, -50%)",
           }}
         >
-          <PieceView piece={game.tray[drag.index]!} cell={drag.cell - 3} />
+          <PieceView piece={draggedPiece} cell={drag.cell - 3} />
         </div>
       )}
       <div className="sr-only" role="status" aria-live="polite">
@@ -1267,187 +1128,17 @@ export default function App() {
               social={social}
             />
           )}
-          {panel === "help" && (
-            <>
-              <p className="modal-intro">
-                No clock. No rush. Just an 8 × 8 grid and a little possibility.
-              </p>
-              <ol className="rules">
-                <li>
-                  <strong>Make room.</strong> Drag a piece from the tray, or
-                  select it and tap its top-left destination. Pieces don't
-                  rotate.
-                </li>
-                <li>
-                  <strong>Clear the way.</strong> Fill any row or column. All
-                  completed lines clear together. Use all three pieces to get a
-                  fresh set.
-                </li>
-                <li>
-                  <strong>Find your rhythm.</strong> Clear within three
-                  placements of your last clear to grow your combo. Three moves
-                  without clearing resets it.
-                </li>
-              </ol>
-              <div className="scoring-box">
-                <Zap size={20} />
-                <div>
-                  <strong>Every point, explained.</strong>
-                  <p>
-                    1 per block placed + 10 × lines² × combo.
-                    <br />
-                    Clear the entire board for a 100-point bonus.
-                  </p>
-                </div>
-              </div>
-              <p className="fine-print">
-                Your run ends when none of the remaining pieces fits. No
-                revives, paid boosts, timers, or forced breaks. Every new
-                Classic set has a solution. Plan the order and use clears to
-                make room. Your moves can block the remaining pieces. Each
-                placed square earns one point, even without a clear.
-              </p>
-              <p className="fine-print">
-                Keyboard: Tab to a piece and press Enter. Tab to the grid, use
-                arrow keys to find a spot, and Enter to place. Escape deselects.
-              </p>
-              <Button variant="default" onClick={closePanel}>
-                Got it. Let's play <ArrowRight size={17} />
-              </Button>
-            </>
-          )}
+          {panel === "help" && <HelpPanel onPlay={closePanel} />}
           {panel === "settings" && (
-            <>
-              <Button variant="link" onClick={() => setPanel("help")}>
-                <CircleHelp size={17} /> How to play
-              </Button>
-              <p className="modal-intro">
-                Same satisfying puzzle. Your kind of atmosphere.
-              </p>
-              <div className="theme-picker">
-                {themes.map((theme) => (
-                  <Button
-                    variant="option"
-                    className={`theme-option ${settings.theme === theme.id ? "chosen" : ""}`}
-                    key={theme.id}
-                    onClick={() =>
-                      setSettings((s) => ({ ...s, theme: theme.id }))
-                    }
-                  >
-                    <span className={`theme-swatch swatch-${theme.id}`}>
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                    <strong>{theme.name}</strong>
-                    <small>{theme.caption}</small>
-                    {settings.theme === theme.id && <Check size={16} />}
-                  </Button>
-                ))}
-              </div>
-              <h3 className="setting-heading">Block skins</h3>
-              <p className="fine-print">
-                Change your blocks any time, without changing your game.
-              </p>
-              <div className="skin-picker">
-                {skins.map((skin) => (
-                  <Button
-                    variant="option"
-                    key={skin.id}
-                    className={`skin-option ${appearance.skin === skin.id ? "chosen" : ""}`}
-                    aria-pressed={appearance.skin === skin.id}
-                    onClick={() =>
-                      setAppearance((current) => ({
-                        ...current,
-                        skin: skin.id,
-                      }))
-                    }
-                  >
-                    <span data-skin={skin.id}>
-                      <i className="block color-3" />
-                      <i className="block color-2" />
-                      <i className="block color-1" />
-                    </span>
-                    <strong>{skin.name}</strong>
-                    {appearance.skin === skin.id && <Check size={12} />}
-                  </Button>
-                ))}
-              </div>
-              <label className="setting-row">
-                <span>
-                  <Sparkles size={19} />
-                  <span>
-                    <strong>Fresh look on a clean sweep</strong>
-                    <small>
-                      Cycle block skins when you clear the whole board
-                    </small>
-                  </span>
-                </span>
-                <Switch
-                  aria-label="Fresh look on a clean sweep"
-                  checked={appearance.autoSkins}
-                  onCheckedChange={(checked) =>
-                    setAppearance((current) => ({
-                      ...current,
-                      autoSkins: checked,
-                    }))
-                  }
-                />
-              </label>
-              <label className="setting-row">
-                <span>
-                  <Volume2 size={19} />
-                  <span>
-                    <strong>Little sounds</strong>
-                    <small>Soft notes for satisfying moves</small>
-                  </span>
-                </span>
-                <Switch
-                  aria-label="Little sounds"
-                  checked={settings.sound}
-                  onCheckedChange={(checked) => {
-                    if (checked) {
-                      void unlockAudio();
-                      void playSound(false, 1);
-                    }
-                    setSettings((s) => ({ ...s, sound: checked }));
-                  }}
-                />
-              </label>
-              <label className="setting-row">
-                <span>
-                  <Zap size={19} />
-                  <span>
-                    <strong>Haptics</strong>
-                    <small>
-                      {isHapticsSupported()
-                        ? "Vibration on this device"
-                        : "Unavailable in this browser"}
-                    </small>
-                  </span>
-                </span>
-                <Switch
-                  aria-label="Haptics"
-                  checked={isHapticsSupported() && settings.haptics}
-                  disabled={!isHapticsSupported()}
-                  onCheckedChange={(checked) =>
-                    setSettings((s) => ({ ...s, haptics: checked }))
-                  }
-                />
-              </label>
-              <p className="fine-print">
-                Animations follow your device's reduced-motion preference. Games
-                save automatically. Sign in to keep progress across devices.
-              </p>
-              <div className="version-label">
-                Slop Blast {version} · Rules {game.rulesVersion}
-              </div>
-              {!installed && (
-                <Button variant="secondary" onClick={() => void install()}>
-                  <ArrowDownToLine size={17} /> Install the app
-                </Button>
-              )}
-            </>
+            <SettingsPanel
+              settings={settings}
+              onSettingsChange={setSettings}
+              appearance={appearance}
+              onAppearanceChange={setAppearance}
+              rulesVersion={game.rulesVersion}
+              onHelp={() => setPanel("help")}
+              onInstall={installed ? undefined : () => void install()}
+            />
           )}
           {panel === "restart" && (
             <>
@@ -1537,8 +1228,8 @@ export default function App() {
                 Copy this link to start the same seed. Later sets follow your
                 board, with a solution in every new tray.
               </p>
-              <input
-                className="share-input"
+              <Input
+                className="bg-secondary text-xs"
                 aria-label="Challenge link"
                 value={shareUrl}
                 readOnly

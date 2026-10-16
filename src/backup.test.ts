@@ -100,6 +100,33 @@ describe("portable save backups", () => {
   });
   it("rejects oversized files", () =>
     expect(() => parseBackup(" ".repeat(2_000_001))).toThrow("too large"));
+  it("validates backup metadata and treats every entry as unknown input", () => {
+    const entries = { "slop:alpha3:game:classic": JSON.stringify(newGame(1)) };
+    expect(() =>
+      parseBackup(
+        JSON.stringify({
+          format: "slop-blast-backup",
+          version: 2,
+          exportedAt: {},
+          entries,
+        }),
+      ),
+    ).toThrow("Not a supported");
+    for (const value of [null, true, 1, "classic", [], { theme: "classic" }]) {
+      expect(() =>
+        parseBackup(
+          JSON.stringify({
+            format: "slop-blast-backup",
+            version: 2,
+            entries: {
+              ...entries,
+              "slop:alpha3:settings": JSON.stringify(value),
+            },
+          }),
+        ),
+      ).toThrow("invalid game data");
+    }
+  });
   it("round-trips an empty-board seeded Daily run", () => {
     const game = newGame(20261015);
     expect(game.board.flat().every((cell) => cell === 0)).toBe(true);

@@ -13,7 +13,7 @@ beforeEach(async () => {
   now = Date.UTC(2026, 9, 16);
   db = new SocialDatabase(":memory:");
   api = new SocialApi(
-    readSocialConfig({ SLOP_PUBLIC_ORIGIN: "https://game.example" })!,
+    readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
     db,
     () => now,
   );

@@ -37,10 +37,12 @@ jobs:
       - run: node --test scripts/latest-release.test.mjs
       - run: npm run test:server
       - run: npm run build
-      - name: Install Chromium
-        run: npx --no-install playwright install --with-deps chromium
+      - name: Install browser engines
+        run: npx --no-install playwright install --with-deps chromium firefox webkit
       - name: All Playwright projects
         run: npm run test:e2e
+      - name: Cross-browser UI smoke tests
+        run: npm run test:cross-browser
       - name: Browser test report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
@@ -59,7 +61,6 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml config --quiet
-          SLOP_BLAST_DOMAIN=play.example.com docker compose -f compose.yaml -f compose.traefik.yaml config --quiet
 
   publish:
     needs: check

@@ -1,11 +1,12 @@
 services:
   slop-blast:
-    image: ${SLOP_BLAST_IMAGE:-ghcr.io/baz00k/slop-blast:v1.3.0}
+    # Build locally with compose.build.yaml or set APP_IMAGE to a release image.
+    image: ${APP_IMAGE:-slop-blast:local}
     restart: unless-stopped
     environment:
-      SLOP_PUBLIC_ORIGIN: ${SLOP_PUBLIC_ORIGIN:-}
-      SLOP_RP_ID: ${SLOP_RP_ID:-}
-      SLOP_DB_PATH: /data/slop.sqlite
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      RP_ID: ${RP_ID:-}
+      DB_PATH: /data/slop.sqlite
     volumes:
       - slop-data:/data
     read_only: true

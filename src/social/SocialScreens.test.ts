@@ -15,6 +15,7 @@ function account(signedIn = true): AccountController {
     },
     ready: true,
     refreshing: false,
+    epoch: 0,
     online: true,
     busy: "",
     error: "",
@@ -89,10 +90,13 @@ describe("account dialog content", () => {
     const signOut = buttons.find(
       (button) => button.text.trim() === "Sign out everywhere",
     )!;
-    expect(signOut.attributes).toContain('data-variant="secondary"');
-    expect(signOut.attributes).toMatch(/w-full/);
-    expect(signOut.attributes).toMatch(/justify-center/);
-    expect(signOut.attributes).not.toContain("social-inline");
+    expect(signOut.attributes).toContain('data-variant="action"');
+    expect(signOut.attributes).not.toMatch(/w-full/);
+    expect(signOut.attributes).toContain("text-muted-foreground");
+    expect(
+      buttons.find((button) => button.text.trim() === "Sign out on this device")
+        ?.attributes,
+    ).toContain('data-variant="secondary"');
   });
 
   it("offers passkey authentication with one concise access-loss warning", () => {
@@ -112,8 +116,16 @@ describe("account dialog content", () => {
         social: sync({ syncState: "saving" }),
       }),
     );
-    expect(markup).toContain("Saving…");
+    expect(markup).toContain("Saving your game…");
     expect(markup).not.toMatch(/Keep this game|Use other game|revision|Cloud/);
+  });
+
+  it("explains that Saved refers to the current game saved to the account", () => {
+    const markup = render(
+      createElement(SocialPanel, { account: account(), social: sync() }),
+    );
+    expect(markup).toContain("Your current game is saved to your account.");
+    expect(markup).not.toMatch(/>Saved</);
   });
 
   it("keeps account progress notices in Account instead of on the board", () => {
@@ -165,6 +177,31 @@ describe("account dialog content", () => {
 });
 
 describe("scoped account feedback and offline views", () => {
+  it.each(["account", "friends", "leaderboard"] as const)(
+    "offers an enabled connection retry on %s after a retained session refresh fails",
+    (section) => {
+      const markup = render(
+        createElement(SocialPanel, {
+          account: { ...account(), ready: false, refreshing: false },
+          section,
+        }),
+      );
+      expect(markup).toContain(
+        "Your account connection couldn&#x27;t be refreshed.",
+      );
+      const retry = actions(markup).find(
+        (action) => action.text.trim() === "Retry account connection",
+      );
+      expect(retry).toBeDefined();
+      expect(retry!.attributes).not.toMatch(/\sdisabled=/);
+      expect(markup).not.toMatch(
+        /Loading passkeys|Loading friends|Loading leaderboard/,
+      );
+      expect(markup).not.toMatch(
+        /No friends or requests yet|No passkeys loaded/,
+      );
+    },
+  );
   it.each(["account", "friends", "leaderboard"] as const)(
     "keeps account feedback scoped away from %s unless it is Account",
     (section) => {
@@ -329,8 +366,9 @@ describe("dedicated social screens", () => {
       );
       expect(tabs).toHaveLength(2);
       expect(
-        tabs.find((button) =>
-          button.attributes.includes(`id="leaderboard-tab-${initialMode}"`),
+        tabs.find(
+          (button) =>
+            button.text === (initialMode === "classic" ? "Classic" : "Daily"),
         )?.attributes,
       ).toContain('aria-selected="true"');
       expect(markup).toContain("Everyone");

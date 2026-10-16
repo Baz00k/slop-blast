@@ -1,14 +1,105 @@
 import { newGame, placePiece, solveTray, type GameState } from "../game/engine";
+import { validateReplayMoves } from "../game/replay";
 import type {
   AccountRecords,
   CloudSave,
   PlayCheckpoint,
   ReplayMove,
   SaveSnapshot,
+  SocialSession,
 } from "../social-types";
 import type { AutomationTransport } from "./automation";
 import { SocialError } from "./client";
-import { applyMoves } from "./journal";
+import { applyMoves, type JournalMeta } from "./journal";
+import { validateSnapshot } from "./proof";
+
+export type SaveRequest = {
+  revision: number;
+  mutationId: string;
+  snapshot: SaveSnapshot;
+};
+type StartRequest = Pick<PlayCheckpoint, "clientRunId" | "mode" | "seed">;
+type ProgressRequest = NonNullable<JournalMeta["pending"]>;
+// Discriminate logged mutations by endpoint while allowing cross-tab assertions
+// to check an optional runId across all request kinds.
+type TestRequest =
+  | {
+      path:
+        "session" | "records" | `save?${string}` | `play/checkpoint?${string}`;
+      method: "GET";
+      body: undefined;
+    }
+  | {
+      path: `save?${string}`;
+      method: "PUT";
+      body: SaveRequest & { runId?: never };
+    }
+  | {
+      path: "play/start";
+      method: "POST";
+      body: StartRequest & { runId?: never };
+    }
+  | { path: "play/progress"; method: "POST"; body: ProgressRequest };
+type MutationReceipt = { body: string; result: CloudSave | PlayCheckpoint };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function isRevision(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function isProgressRequest(body: unknown): body is ProgressRequest {
+  return (
+    isObject(body) &&
+    typeof body.runId === "string" &&
+    isRevision(body.revision) &&
+    typeof body.mutationId === "string" &&
+    validateReplayMoves(body.moves)
+  );
+}
+export function progressRequest(body: unknown): ProgressRequest {
+  if (!isProgressRequest(body))
+    throw new Error("Invalid progress request fixture");
+  return body;
+}
+function isSaveRequest(body: unknown): body is SaveRequest {
+  return (
+    isObject(body) &&
+    isRevision(body.revision) &&
+    typeof body.mutationId === "string" &&
+    validateSnapshot(body.snapshot)
+  );
+}
+function isStartRequest(body: unknown): body is StartRequest {
+  return (
+    isObject(body) &&
+    typeof body.clientRunId === "string" &&
+    (body.mode === "classic" || body.mode === "daily") &&
+    typeof body.seed === "number" &&
+    Number.isSafeInteger(body.seed)
+  );
+}
+function testRequest(path: string, method: string, body: unknown): TestRequest {
+  if (method === "GET" && (path === "session" || path === "records"))
+    return { path, method, body: undefined };
+  if (path.startsWith("save?")) {
+    const savePath = path as `save?${string}`;
+    if (method === "GET") return { path: savePath, method, body: undefined };
+    if (method === "PUT" && isSaveRequest(body))
+      return { path: savePath, method, body };
+  }
+  if (path === "play/start" && method === "POST" && isStartRequest(body))
+    return { path, method, body };
+  if (path === "play/progress" && method === "POST")
+    return { path, method, body: progressRequest(body) };
+  if (path.startsWith("play/checkpoint?") && method === "GET")
+    return {
+      path: path as `play/checkpoint?${string}`,
+      method,
+      body: undefined,
+    };
+  throw new Error(`Unexpected ${method} ${path}`);
+}
 export class MemoryStorage {
   values = new Map<string, string>();
   get length() {
@@ -66,10 +157,10 @@ export function terminal(seed = 42) {
  * a special production path. The model checks ownership, exact replay and CAS. */
 export class TestServer {
   owner = "a";
-  calls: { path: string; method: string; body: any }[] = [];
+  calls: TestRequest[] = [];
   runs = new Map<string, PlayCheckpoint>();
   clouds = new Map<string, CloudSave>();
-  receipts = new Map<string, { body: string; result: any }>();
+  receipts = new Map<string, MutationReceipt>();
   records: AccountRecords = { best: 0, games: 0, lines: 0, combo: 0 };
   failAfterProgress = false;
   failAfterSave = false;
@@ -97,22 +188,29 @@ export class TestServer {
   call: AutomationTransport = async <T>(
     path: string,
     method = "GET",
-    body?: any,
+    body?: unknown,
   ): Promise<T> => {
-    this.calls.push({ path, method, body: structuredClone(body) });
+    const request = testRequest(path, method, body);
+    this.calls.push(structuredClone(request));
     if (this.hold) await this.hold(path);
-    if (path === "session")
-      return {
+    // The production transport leaves T to its caller. Keep that assertion at
+    // the response boundary; requests and stored results have concrete shapes.
+    if (path === "session") {
+      const session: SocialSession = {
         user: { id: this.owner, username: this.owner },
         enabled: true,
         csrfToken: "test",
-      } as T;
+      };
+      return session as T;
+    }
     if (path === "records") return structuredClone(this.records) as T;
     if (path.startsWith("save")) {
       const mode = new URLSearchParams(path.split("?")[1]).get("mode");
       if (!mode) throw new Error("Mode must be explicit in automatic requests");
       const cloud = this.cloud(mode);
       if (method === "GET") return structuredClone(cloud) as T;
+      if (request.method !== "PUT") throw new Error("Expected save request");
+      const { body } = request;
       const key = `${this.owner}:${body.mutationId}`;
       const receipt = this.receipts.get(key);
       if (receipt) {
@@ -132,7 +230,7 @@ export class TestServer {
         )
           throw new SocialError("Checkpoint changed", 409, "CHECKPOINT_STALE");
       }
-      const result = {
+      const result: CloudSave = {
         revision: cloud.revision + 1,
         snapshot: body.snapshot,
         updatedAt: 100,
@@ -148,7 +246,8 @@ export class TestServer {
       }
       return structuredClone(result) as T;
     }
-    if (path === "play/start") {
+    if (request.path === "play/start") {
+      const { body } = request;
       let checkpoint = this.runs.get(`${this.owner}:${body.clientRunId}`);
       if (!checkpoint) {
         checkpoint = {
@@ -170,7 +269,8 @@ export class TestServer {
       if (!checkpoint) throw new SocialError("Missing", 410, "RUN_EXPIRED");
       return structuredClone(checkpoint) as T;
     }
-    if (path === "play/progress") {
+    if (request.path === "play/progress") {
+      const { body } = request;
       const key = `${this.owner}:${body.mutationId}`;
       const receipt = this.receipts.get(key);
       if (receipt) {
@@ -184,7 +284,7 @@ export class TestServer {
         throw new SocialError("Changed", 409, "PLAY_CONFLICT");
       if (body.moves.length > 128) throw new Error("Unbounded batch");
       const state = applyMoves(checkpoint.state, body.moves);
-      const result = {
+      const result: PlayCheckpoint = {
         ...checkpoint,
         revision: checkpoint.revision + 1,
         state,
