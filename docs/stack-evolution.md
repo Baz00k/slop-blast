@@ -1,6 +1,6 @@
-# Stack evolution: modernize the PWA, stage TanStack Start
+# Stack evolution: historical evaluation
 
-Status: proposed, researched 2026-10-16 using Context7, official documentation, and live npm registry metadata. Research only; no dependency, runtime, or feature changes are included.
+Status: superseded by the approved [backend foundation](backend-foundation.md) migration. The evaluation below records the earlier staged proposal and its research, not the current implementation. TanStack Start, Tailwind and shadcn/ui are now being adopted together; accounts remain separate. Retrieved package versions and runtime descriptions below are historical.
 
 ## Decision
 

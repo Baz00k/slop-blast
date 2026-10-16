@@ -1,10 +1,12 @@
 # Deploying Slop Blast
 
-Slop Blast is a static React/Vite PWA. The image contains compiled files and an unprivileged nginx **static file server**, not a bundled reverse proxy or TLS service. Node.js is build-time only. Use your existing Traefik for HTTPS and public routing. There is no runtime API, database, account system, or server-side save directory.
+Slop Blast now uses TanStack Start with a non-root **Node.js 24 HTTP server**. One container serves built client assets, server-rendered document shells and same-origin Start server routes. Use your existing Traefik for HTTPS and public routing; no nginx, second reverse proxy or TLS service is bundled. The game still runs locally in the browser. There is no database, account system or server-side save directory yet.
+
+This migration is source-only until a new release is explicitly published. The default published `v1.3.0` image still uses the previous static runtime. Use the source-build override below to test the new server; do not assume pulling `latest` installs untagged source changes.
 
 ## Production: existing Traefik
 
-The default image is `ghcr.io/baz00k/slop-blast:v1.3.0`. The `v` prefix is intentional and matches the Git release tag. Production `compose.yaml` has no build and publishes **no host ports**. It runs as UID/GID 101 with a read-only root filesystem, temporary `/tmp`, all capabilities dropped, and privilege escalation disabled. No application data volume is required.
+The default image is `ghcr.io/baz00k/slop-blast:v1.3.0`. The `v` prefix is intentional and matches the Git release tag. Production `compose.yaml` has no build and publishes **no host ports**. Source-built migration containers run as the Node image's non-root `node` user (UID/GID 1000), with a read-only root filesystem, temporary `/tmp`, all capabilities dropped, and privilege escalation disabled. No application data volume is required.
 
 Your Traefik must already have its Docker provider, HTTPS entrypoint, certificates, and HTTP-to-HTTPS redirect configured. Set the external network to the actual Docker network shared with Traefik; Compose does not create it. The domain is a hostname, without a scheme or path.
 
@@ -63,7 +65,7 @@ docker compose -f compose.yaml -f compose.traefik.yaml pull
 docker compose -f compose.yaml -f compose.traefik.yaml up -d --no-build
 ```
 
-Record the previous image digest before updating. To roll back, set `SLOP_BLAST_IMAGE` to that known-good version/digest and run the same two commands. Keep the same public origin. **Do not clear site data, rewrite saves, or remove browser storage as a deployment step.** Rolling back static files neither rolls back browser saves nor guarantees that an older app understands a newer save format. Check release compatibility notes and keep a browser export before risky rollbacks. Existing tabs can still run a cached app version until the prompted service-worker update is accepted or the browser activates a new worker. Check both an already-installed session and a fresh profile.
+Record the previous image digest before updating. To roll back, set `SLOP_BLAST_IMAGE` to that known-good version/digest and run the same two commands. Keep the same public origin. **Do not clear site data, rewrite saves, or remove browser storage as a deployment step.** Rolling back an application image neither rolls back browser saves nor guarantees that an older app understands a newer save format. Check release compatibility notes and keep a browser export before risky rollbacks. Existing tabs can still run a cached app version until the prompted service-worker update is accepted or the browser activates a new worker. Check both an already-installed session and a fresh profile.
 
 To follow the stable channel, set `SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:latest`, then run `pull` and `up -d --no-build` as above. Existing containers do not update merely because the registry tag moved. Check the app version in Settings after accepting any pending PWA update; do not clear browser data to refresh the app.
 
@@ -94,12 +96,13 @@ docker build --build-arg VERSION=1.3.0 --build-arg REVISION="$(git rev-parse HEA
 bash scripts/smoke-container.sh slop-blast:ci
 ```
 
-The smoke test creates a temporary, hardened container with a randomly assigned loopback port. It checks health, navigation fallback, icons, cache headers, and missing-asset 404s, restarts the container, then compares the app shell and hashed JavaScript bytes. It does **not** claim to test browser-save persistence or ARM hardware execution. Test a real browser save, reload, restart, and same-origin upgrade on the deployed HTTPS site; also test installation/offline use on physical iOS and Android devices.
+The smoke test creates a temporary, hardened container with a randomly assigned loopback port. It checks both health endpoints, cache/security headers, unknown-route and missing-asset 404s, restarts the container, then compares the hashed JavaScript bytes and checks the document shell. SSR bootstrap data may differ per response. It does **not** claim to test browser-save persistence or ARM hardware execution. Test a real browser save, reload, restart, and same-origin upgrade on the deployed HTTPS site; also test installation/offline use on physical iOS and Android devices.
 
 - HTML, manifests, service-worker scripts, registration scripts, and Workbox runtime scripts receive `Cache-Control: no-store`.
 - Content-hashed `/assets/` files receive a one-year immutable cache policy; other static files revalidate.
-- Navigation paths fall back to `index.html`; missing static assets return 404 rather than HTML.
+- `/` is handled by Start. Unknown page routes and missing static assets return 404 rather than a successful game fallback. Seed-sharing URLs remain query parameters on `/`.
 - `/healthz` returns `200 ok` independently of application state and browser storage.
-- Static responses include CSP, MIME-sniffing protection, framing denial, a referrer policy, and disabled camera/microphone/location permissions. HSTS belongs at Traefik.
+- `/api/health` returns JSON from a Start server route. API and server-function responses are `no-store` and excluded from service-worker navigation caches, including unknown routes.
+- Responses include CSP, MIME-sniffing protection, framing denial, a referrer policy, and disabled camera/microphone/location permissions. The Node adapter buffers HTML to hash Start's inline bootstrap scripts; arbitrary inline scripts remain disallowed. The offline shell has matching build-time script hashes. Streaming SSR needs a deliberate nonce-based policy before it is enabled. HSTS belongs at Traefik.
 
 Do not override these cache rules at a CDN. HTTP `no-store` does not disable the PWA's intentional offline cache. Load once online before expecting offline play. Never recommend clearing site data as routine update troubleshooting: that can erase saves.

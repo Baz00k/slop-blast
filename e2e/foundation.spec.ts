@@ -1,0 +1,300 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  canPlace,
+  newGame,
+  placePiece,
+  validateGameState,
+  type GameState,
+} from "../src/game/engine";
+
+const classicKey = "slop:alpha3:game:classic";
+const challengeKey = (seed: number) => `slop:alpha3:game:challenge:${seed}`;
+
+function nextMove(state: GameState) {
+  for (let index = 0; index < state.tray.length; index++) {
+    const piece = state.tray[index];
+    if (!piece) continue;
+    for (let row = 0; row < 8; row++)
+      for (let col = 0; col < 8; col++)
+        if (canPlace(state.board, piece, row, col)) return { index, row, col };
+  }
+  throw new Error("Regression fixture must have a legal move");
+}
+
+async function expectSave(page: Page, key: string, state: GameState) {
+  await expect(page.getByRole("grid")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+        key,
+      ),
+    )
+    .toEqual(state);
+  await expect(page.locator(".current-score strong")).toHaveAccessibleName(
+    `Score ${state.score}`,
+  );
+}
+
+async function playMove(page: Page, state: GameState, key: string) {
+  const { index, row, col } = nextMove(state);
+  const piece = page.getByRole("button", {
+    name: new RegExp(`^Piece ${index + 1},`),
+  });
+  await piece.click();
+  await expect(piece).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByRole("gridcell", {
+      name: `Row ${row + 1}, column ${col + 1}, empty`,
+      exact: true,
+    })
+    .click();
+  const expected = placePiece(state, index, row, col)!.state;
+  await expectSave(page, key, expected);
+  return expected;
+}
+
+function watchClientErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (
+      ["warning", "error"].includes(message.type()) &&
+      /hydrat|server rendered|server-rendered|did not match/i.test(
+        message.text(),
+      )
+    )
+      errors.push(message.text());
+  });
+  return errors;
+}
+
+test("production health GET is JSON and explicitly non-cacheable", async ({
+  request,
+}) => {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await request.get("/api/health");
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toMatch(/^application\/json\b/i);
+    expect(response.headers()["cache-control"]).toMatch(
+      /(?:^|[,\s])no-store(?:$|[,\s])/i,
+    );
+    expect(await response.json()).toEqual({ status: "ok" });
+  }
+});
+
+test("unknown API and static URLs never fall through to the HTML app", async ({
+  request,
+}) => {
+  // Accept HTML deliberately: browser navigation must not turn API/assets into the shell.
+  for (const path of [
+    "/api",
+    "/api/foundation-missing",
+    "/api/health/foundation-missing",
+    "/assets/foundation-missing.js",
+    "/foundation-missing.css",
+    "/foundation-missing.png",
+  ]) {
+    const response = await request.get(path, {
+      headers: { Accept: "text/html" },
+    });
+    expect(response.status(), path).toBe(404);
+    expect(response.headers()["content-type"] ?? "", path).not.toMatch(
+      /text\/html/i,
+    );
+    expect(await response.text(), path).not.toMatch(
+      /<!doctype html|<html\b|app-shell/i,
+    );
+  }
+});
+
+test("the production server renders an HTML shell without importing browser-only game globals and returns true 404s", async ({
+  request,
+}) => {
+  for (const path of ["/", "/?seed=711"]) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["content-type"]).toMatch(/text\/html/i);
+    const html = await response.text();
+    expect(html).toMatch(/<!doctype html/i);
+    expect(html).toMatch(/<script\b/);
+    expect(html).not.toMatch(
+      /ReferenceError|(?:window|document|navigator|localStorage) is not defined|Internal Server Error/,
+    );
+  }
+  const missing = await request.get("/foundation-missing-page");
+  expect(missing.status()).toBe(404);
+  expect(await missing.text()).not.toContain('class="app-shell"');
+});
+
+test("client hydration preserves existing classic and seeded saves, URL seed, and subsequent progress", async ({
+  page,
+}) => {
+  const errors = watchClientErrors(page);
+  const seed = 711;
+  const classic = newGame(12345);
+  const initial = newGame(seed);
+  const move = nextMove(initial);
+  const seeded = placePiece(initial, move.index, move.row, move.col)!.state;
+  expect(validateGameState(seeded)).toBe(true);
+  await page.addInitScript(
+    ({ classic, seeded, classicKey, key }) => {
+      // Seed only once: reloads must read the application's writes, not reset the fixture.
+      if (!localStorage.getItem(classicKey))
+        localStorage.setItem(classicKey, JSON.stringify(classic));
+      if (!localStorage.getItem(key))
+        localStorage.setItem(key, JSON.stringify(seeded));
+    },
+    { classic, seeded, classicKey, key: challengeKey(seed) },
+  );
+  await page.goto(`/?seed=${seed}`);
+  await expect(page).toHaveURL(new RegExp(`\\?seed=${seed}$`));
+  await expectSave(page, challengeKey(seed), seeded);
+  const played = await playMove(page, seeded, challengeKey(seed));
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp(`\\?seed=${seed}$`));
+  await expectSave(page, challengeKey(seed), played);
+  await page
+    .getByRole("navigation", {
+      name: test.info().project.name.startsWith("phone")
+        ? "Mobile navigation"
+        : "Game modes",
+    })
+    .getByRole("button", { name: "Classic", exact: true })
+    .click();
+  await expectSave(page, classicKey, classic);
+  const classicPlayed = await playMove(page, classic, classicKey);
+  await page.reload();
+  await expectSave(page, classicKey, classicPlayed);
+  await page.goto(`/?seed=${seed}`);
+  await expectSave(page, challengeKey(seed), played);
+  expect(errors, "No browser-global crashes or hydration diagnostics").toEqual(
+    [],
+  );
+});
+
+// game.spec.ts already covers offline classic reloads and moves. This adds a
+// previously unvisited seed URL plus API isolation for a warmed production worker.
+test("the warmed production worker opens offline seed links without caching API responses or falling back to the shell", async ({
+  page,
+  context,
+}) => {
+  const errors = watchClientErrors(page);
+  await page.goto("/");
+  await expect(page.getByRole("grid")).toBeVisible();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+    .toBe(true);
+  // Warm health while online so accidental runtime caching is caught as well.
+  expect(
+    await page.evaluate(async () => (await fetch("/api/health")).json()),
+  ).toEqual({ status: "ok" });
+  const seed = 92517;
+  const initial = newGame(seed);
+  await context.setOffline(true);
+  try {
+    await page.goto(`/?seed=${seed}`, { waitUntil: "domcontentloaded" });
+    await expectSave(page, challengeKey(seed), initial);
+    const played = await playMove(page, initial, challengeKey(seed));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expectSave(page, challengeKey(seed), played);
+    for (const path of ["/api/health", "/api/foundation-missing"]) {
+      const result = await page.evaluate(async (path) => {
+        try {
+          const response = await fetch(path);
+          return {
+            failed: false,
+            ok: response.ok,
+            type: response.headers.get("content-type") ?? "",
+            body: await response.text(),
+          };
+        } catch {
+          return { failed: true, ok: false, type: "", body: "" };
+        }
+      }, path);
+      expect(
+        result.ok,
+        `${path} must fail offline, even after warming health`,
+      ).toBe(false);
+      expect(result.type).not.toMatch(/text\/html/i);
+      expect(result.body).not.toMatch(/<!doctype html|<html\b|app-shell/i);
+      // Navigation requests use a separate Workbox path from fetch requests.
+      // Use a separate page: Chromium commits its network-error document after
+      // rejecting goto(), which can otherwise interrupt the game's next visit.
+      const apiPage = await context.newPage();
+      const navigation = await apiPage
+        .goto(path, { waitUntil: "domcontentloaded" })
+        .catch((error: Error) => {
+          expect(error.message).toMatch(/net::ERR_|NS_ERROR|NetworkError/i);
+          return null;
+        });
+      if (navigation) {
+        expect(navigation.ok(), path).toBe(false);
+        expect(navigation.headers()["content-type"] ?? "").not.toMatch(
+          /text\/html/i,
+        );
+        expect(await navigation.text()).not.toMatch(
+          /<!doctype html|<html\b|app-shell/i,
+        );
+      }
+      await apiPage.close();
+      await page.goto(`/?seed=${seed}`, { waitUntil: "domcontentloaded" });
+      await expectSave(page, challengeKey(seed), played);
+    }
+    await playMove(page, played, challengeKey(seed));
+    expect(errors).toEqual([]);
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
+test("portaled settings dialogs retain all three original theme palettes", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("grid")).toBeVisible();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Make it feel like you." });
+  for (const [name, theme, surface, text] of [
+    ["Bloom", "bloom", "rgb(255, 249, 242)", "rgb(73, 60, 59)"],
+    ["Midnight", "mono", "rgb(19, 37, 48)", "rgb(233, 243, 245)"],
+    ["Arcade", "classic", "rgb(22, 34, 63)", "rgb(237, 242, 255)"],
+  ]) {
+    await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(dialog).toHaveCSS("background-color", surface);
+    await expect(dialog).toHaveCSS("color", text);
+    const inheritance = await dialog.evaluate((element) => {
+      const root = getComputedStyle(document.documentElement);
+      const modal = getComputedStyle(element);
+      const tokens = ["--surface", "--text", "--line", "--accent", "--button"];
+      return {
+        outsideApp: !element.closest(".app-shell"),
+        root: tokens.map((token) => root.getPropertyValue(token).trim()),
+        modal: tokens.map((token) => modal.getPropertyValue(token).trim()),
+      };
+    });
+    expect(
+      inheritance.outsideApp,
+      "Dialog must exercise the portal, not app-subtree inheritance",
+    ).toBe(true);
+    expect(inheritance.root.every(Boolean)).toBe(true);
+    expect(inheritance.modal).toEqual(inheritance.root);
+  }
+  await dialog
+    .getByRole("button", { name: "Close dialog", exact: true })
+    .click();
+  await page.getByRole("button", { name: "How to play", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCSS(
+    "background-color",
+    "rgb(22, 34, 63)",
+  );
+  await expect(page.getByRole("dialog")).toHaveCSS(
+    "color",
+    "rgb(237, 242, 255)",
+  );
+});
