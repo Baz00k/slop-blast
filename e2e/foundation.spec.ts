@@ -334,3 +334,47 @@ test("portaled settings dialogs retain all three original theme palettes", async
     "rgb(237, 242, 255)",
   );
 });
+
+test("account dialogs are opaque from the first frame and tabs do not use browser-default backgrounds", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("grid")).toBeVisible();
+  await page
+    .getByRole("button", {
+      name: "Account, friends and leaderboard",
+      exact: true,
+    })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  const visual = await dialog.evaluate((element) => {
+    const ancestors: { opacity: string; animation: string }[] = [];
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      ancestors.push({
+        opacity: style.opacity,
+        animation: style.animationName,
+      });
+    }
+    const box = element.getBoundingClientRect();
+    return {
+      ancestors,
+      foreground: !!document
+        .elementFromPoint(box.left + box.width / 2, box.top + 50)
+        ?.closest('[role="dialog"]'),
+      background: getComputedStyle(element).backgroundColor,
+    };
+  });
+  expect(
+    visual.ancestors.every(
+      (style) => style.opacity === "1" && style.animation === "none",
+    ),
+  ).toBe(true);
+  expect(visual.foreground).toBe(true);
+  expect(visual.background).toBe("rgb(22, 34, 63)");
+  const tabs = dialog.getByRole("navigation", { name: "Account sections" });
+  await expect(
+    tabs.getByRole("button", { name: "Friends", exact: true }),
+  ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});

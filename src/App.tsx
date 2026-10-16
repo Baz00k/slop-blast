@@ -27,6 +27,7 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  UserRound,
   WifiOff,
   X,
   Zap,
@@ -66,9 +67,15 @@ import { isStandalone } from "./install";
 import { nextSkin, skins, validAppearance, type Appearance } from "./skins";
 import { version } from "../package.json";
 import { exportBackup, parseBackup, restoreBackup } from "./backup";
+import { useAccount } from "./social/useAccount";
+import { useGameSocial } from "./social/useGameSocial";
+import SocialPanel from "./social/SocialPanel";
+import { initialDailySeed } from "./social/proof";
+import type { SaveSnapshot } from "./social-types";
 
 type Mode = "classic" | "daily" | "challenge";
 type Panel =
+  | "social"
   | "help"
   | "settings"
   | "stats"
@@ -162,7 +169,9 @@ export default function App() {
         : (session?.mode ?? "classic");
       const initialSeed =
         initialChallenge ??
-        (initialMode === "daily" ? dailySeed() : session?.seed);
+        (initialMode === "daily"
+          ? initialDailySeed(session?.seed)
+          : session?.seed);
 
       return {
         initialChallenge,
@@ -188,6 +197,9 @@ export default function App() {
   );
   const [stats, setStats] = useState(loadStats);
   const [panel, setPanel] = useState<Panel>(null);
+  const [socialTab, setSocialTab] = useState<"account" | "leaderboard">(
+    "account",
+  );
   const [selected, setSelected] = useState<number | null>(null);
   const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -225,6 +237,30 @@ export default function App() {
     updateServiceWorker,
   } = useRegisterSW();
   const closePanel = useCallback(() => setPanel(null), []);
+  const account = useAccount();
+  const replaceSocialGame = useCallback((snapshot: SaveSnapshot) => {
+    setGame(snapshot.game);
+    gameRef.current = snapshot.game;
+    setMode(snapshot.mode);
+    setSelected(null);
+    setHover(null);
+    setEffect(null);
+    setPlacement(null);
+    setDrag(null);
+    dragRef.current = null;
+    const url = new URL(location.href);
+    url.searchParams.delete("seed");
+    url.searchParams.delete("daily");
+    url.searchParams.delete("puzzle");
+    if (snapshot.mode === "challenge")
+      url.searchParams.set("seed", String(snapshot.game.seed));
+    history.replaceState(null, "", url);
+  }, []);
+  const social = useGameSocial(account, mode, game, replaceSocialGame);
+  const openAccount = () => {
+    setSocialTab("account");
+    setPanel("social");
+  };
   const activePiece = selected === null ? null : game.tray[selected];
   const validHover = !!(
     activePiece &&
@@ -269,11 +305,13 @@ export default function App() {
     save("appearance", appearance);
   }, [appearance]);
   useEffect(() => {
+    // A stale tab must not overwrite a copy another tab explicitly adopted.
+    if (!social.canPersistLocal()) return;
     save("session", { mode, seed: game.seed });
     if (!save(`game:${keyFor(mode, game.seed)}`, game)) setStorageWarning(true);
   }, [game, mode]);
   useEffect(() => {
-    if (game.over) replayRef.current?.focus();
+    if (game.over && !panel) replayRef.current?.focus();
   }, [game.over]);
   useEffect(() => {
     save("stats", stats);
@@ -347,6 +385,7 @@ export default function App() {
     url.searchParams.delete("daily");
     history.replaceState(null, "", url);
     const next = (resume && loadGame(keyFor(nextMode, seed))) || newGame(seed);
+    social.transition(nextMode, next, !!resume);
     setGame(next);
     gameRef.current = next;
     setMode(nextMode);
@@ -365,6 +404,8 @@ export default function App() {
       setToast("A little more room needed. Try another spot.");
       return;
     }
+    // Record every successful move synchronously, outside React state updaters.
+    social.recordMove(current, result.state, { index, row, col });
     setGame(result.state);
     gameRef.current = result.state;
     setSelected(null);
@@ -585,6 +626,12 @@ export default function App() {
             <Trophy size={20} />
             <span>Your records</span>
           </Button>
+          <Button className="nav-item" onClick={openAccount}>
+            <UserRound size={20} />
+            <span>
+              {account.session?.user?.username ?? "Account & friends"}
+            </span>
+          </Button>
         </nav>
         <div className="sidebar-bottom">
           {!installed && (
@@ -606,6 +653,14 @@ export default function App() {
             <h1 className="mobile-title">Slop Blast</h1>
           </div>
           <div className="header-actions">
+            <Button
+              variant="ghost"
+              className="social-profile-button"
+              aria-label="Account, friends and leaderboard"
+              onClick={openAccount}
+            >
+              <UserRound size={20} />
+            </Button>
             <Button
               variant="ghost"
               aria-label="How to play"
@@ -633,6 +688,25 @@ export default function App() {
                     ? "DAILY CHALLENGE"
                     : "FRIEND CHALLENGE"}
               </div>
+              {(social.ranked ||
+                social.syncState === "queued" ||
+                social.syncState === "error" ||
+                social.syncError ||
+                (social.rankNotice && !social.ranked)) && (
+                <span className="social-game-status">
+                  {social.syncError || social.syncState === "error"
+                    ? "Sync paused · Account"
+                    : social.syncState === "queued"
+                      ? account.online
+                        ? "Cloud waiting · sign-in refresh"
+                        : "Cloud waiting · offline"
+                      : social.submitted
+                        ? "Score submitted"
+                        : !social.ranked
+                          ? "Unranked · Account"
+                          : "Ranked · submit at finish"}
+                </span>
+              )}
             </div>
             <div className="score-row">
               <div className="best-score">
@@ -892,6 +966,21 @@ export default function App() {
                   >
                     <Play size={17} fill="currentColor" /> Let's go again
                   </Button>
+                  {social.canSubmit && (
+                    <Button
+                      variant="secondary"
+                      className="social-score-submit"
+                      disabled={!account.online || !!account.busy}
+                      onClick={() => {
+                        setSocialTab("leaderboard");
+                        setPanel("social");
+                        void social.submitScore();
+                      }}
+                    >
+                      <ShieldCheck size={16} />
+                      Submit verified score
+                    </Button>
+                  )}
                   <Button variant="link" onClick={() => void share()}>
                     <Share2 size={16} /> Share this challenge
                   </Button>
@@ -1024,24 +1113,35 @@ export default function App() {
       {panel && (
         <Modal
           title={
-            panel === "help"
-              ? "A little guide to a good time."
-              : panel === "settings"
-                ? "Make it feel like you."
-                : panel === "stats"
-                  ? "Your personal bests."
-                  : panel === "restart"
-                    ? "A fresh canvas?"
-                    : panel === "daily"
-                      ? "One day. Same possibilities."
-                      : panel === "share"
-                        ? "Your blocks. Their turn."
-                        : panel === "restore"
-                          ? "Restore your saved games?"
-                          : "A little fun, one tap away."
+            panel === "social"
+              ? "Your corner of Slop Blast."
+              : panel === "help"
+                ? "A little guide to a good time."
+                : panel === "settings"
+                  ? "Make it feel like you."
+                  : panel === "stats"
+                    ? "Your personal bests."
+                    : panel === "restart"
+                      ? "A fresh canvas?"
+                      : panel === "daily"
+                        ? "One day. Same possibilities."
+                        : panel === "share"
+                          ? "Your blocks. Their turn."
+                          : panel === "restore"
+                            ? "Restore your saved games?"
+                            : "A little fun, one tap away."
           }
           onClose={closePanel}
         >
+          {panel === "social" && (
+            <SocialPanel
+              key={account.session?.user?.id ?? "guest"}
+              initialTab={socialTab}
+              account={account}
+              social={social}
+              snapshot={{ version: 1, mode, game }}
+            />
+          )}
           {panel === "help" && (
             <>
               <p className="modal-intro">
@@ -1209,12 +1309,17 @@ export default function App() {
                 />
               </label>
               <p className="fine-print">
-                Animations follow your device's reduced-motion preference.
-                Everything saves on this device, with no accounts or tracking.
+                Animations follow your device's reduced-motion preference. Games
+                save on this device by default. Accounts, friends, ranked scores
+                and cloud saving are optional.
               </p>
               <div className="version-label">
                 Slop Blast {version} · Rules {game.rulesVersion}
               </div>
+              <Button variant="secondary" onClick={openAccount}>
+                <UserRound size={17} />
+                Account, friends & cloud saves
+              </Button>
               <h3 className="setting-heading">Keep your progress</h3>
               <p className="fine-print">
                 Server restarts won't affect saves on this device. Export a
@@ -1300,8 +1405,9 @@ export default function App() {
               </div>
               <p className="fine-print">
                 Records include Classic, Daily and friend challenges. Clearing
-                browser data removes your records. Scores are local and
-                self-reported, not a verified leaderboard.
+                browser data removes your records. These records stay local and
+                self-reported. Optional ranked games have a separate,
+                replay-verified leaderboard.
               </p>
             </>
           )}
@@ -1317,7 +1423,25 @@ export default function App() {
                 onClick={() => {
                   try {
                     if (!pendingBackup) return;
+                    const imported = parseBackup(pendingBackup);
                     restoreBackup(pendingBackup);
+                    social.stopSync();
+                    for (const [key, raw] of Object.entries(imported.entries)) {
+                      const match = key.match(
+                        /game:(classic|daily:\d{1,10}|challenge:\d{1,10})$/,
+                      );
+                      if (match) {
+                        const importedGame = JSON.parse(raw) as GameState;
+                        const importedMode = match[1].split(":")[0] as Mode;
+                        try {
+                          localStorage.removeItem(
+                            `slop:social:v1:proof:${importedMode}:${importedGame.seed}`,
+                          );
+                        } catch {
+                          /* Imported games still need a matching valid proof; never create one. */
+                        }
+                      }
+                    }
                     const url = new URL(location.href);
                     url.searchParams.delete("seed");
                     url.searchParams.delete("puzzle");
@@ -1432,8 +1556,9 @@ export default function App() {
                 onFocus={(e) => e.target.select()}
               />
               <p className="fine-print">
-                No account needed. Scores aren't uploaded; compare them with
-                your friends.
+                No account needed for challenge links. Challenge scores stay
+                local; only explicitly submitted ranked runs go to the
+                leaderboard.
               </p>
             </>
           )}

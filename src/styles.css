@@ -997,7 +997,8 @@
       max(16px, env(safe-area-inset-right))
       max(16px, env(safe-area-inset-bottom))
       max(16px, env(safe-area-inset-left));
-    animation: fade-in 0.15s ease-out;
+    /* Keep the dialog opaque from its first frame. Fading this ancestor also
+       fades its content and briefly exposes the board through account forms. */
     overflow: hidden;
     overscroll-behavior: none;
   }

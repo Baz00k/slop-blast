@@ -526,7 +526,7 @@ test("seeded challenge reproduces pieces across two deals and fresh sessions", a
   const key = `slop:alpha3:game:challenge:${seed}`;
   const initial = newGame(seed);
   const otherContext = await browser.newContext({
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: "http://localhost:4173",
     hasTouch: test.info().project.name.startsWith("phone"),
   });
   try {
@@ -681,7 +681,7 @@ test("leaving a challenge clears its URL and restores Classic after reload", asy
     })
     .getByRole("button", { name: "Classic", exact: true })
     .click();
-  await expect(page).toHaveURL("http://127.0.0.1:4173/");
+  await expect(page).toHaveURL("http://localhost:4173/");
   await expect(page.locator(".mode-label")).toHaveText("CLASSIC");
   const classic = await saved(page);
   await page.reload();
