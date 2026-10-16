@@ -52,7 +52,7 @@ Keep the scheme, hostname, and port stable. Moving from HTTP to HTTPS, changing 
 
 ### Pin and update
 
-Set the exact version, or better, the registry manifest digest printed in the publish job summary. Never deploy a moving `latest` tag; this workflow does not publish one.
+Choose a channel deliberately: the base Compose file pins a version for predictable upgrades. `ghcr.io/baz00k/slop-blast:latest` is also supported and tracks the highest published stable SemVer release. It is a moving tag: you must pull it and recreate the container to receive an update. For reproducible deployments and rollback, pin the exact version or registry manifest digest.
 
 ```sh
 export SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:v1.2.0
@@ -62,6 +62,8 @@ docker compose -f compose.yaml -f compose.traefik.yaml up -d --no-build
 ```
 
 Record the previous image digest before updating. To roll back, set `SLOP_BLAST_IMAGE` to that known-good version/digest and run the same two commands. Keep the same public origin. **Do not clear site data, rewrite saves, or remove browser storage as a deployment step.** Rolling back static files neither rolls back browser saves nor guarantees that an older app understands a newer save format. Check release compatibility notes and keep a browser export before risky rollbacks. Existing tabs can still run a cached app version until the prompted service-worker update is accepted or the browser activates a new worker. Check both an already-installed session and a fresh profile.
+
+To follow the stable channel, set `SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:latest`, then run `pull` and `up -d --no-build` as above. Existing containers do not update merely because the registry tag moved. Check the app version in Settings after accepting any pending PWA update; do not clear browser data to refresh the app.
 
 ## Release process
 
@@ -77,7 +79,9 @@ For a maintainer preparing a release (these commands are intentional manual acti
 4. Create an annotated tag on that reviewed commit with `git tag -a v1.1.0 -m 'Slop Blast v1.1.0'`, then explicitly push it with `git push origin v1.1.0`. Do not move or reuse published tags. Apply repository tag rules limiting release-tag creation, update, and deletion to maintainers.
 5. Confirm the publish job succeeds and record the manifest digest in release/deployment notes. Document user-visible changes and any save compatibility limits.
 
-The workflow uses `GITHUB_TOKEN` with job-scoped `packages: write` and publishes a multi-platform manifest for **linux/amd64 and linux/arm64**. The lowercase image path follows the repository owner/name. It publishes only `v1.1.0` and `sha-<full-40-character-commit>` for that release. There are no mutable major/minor aliases. `VERSION` and `REVISION` build arguments set OCI version/revision labels; version must match the package. Build-time `VITE_APP_VERSION` and `VITE_APP_REVISION` are also available to application code, while the package import remains the source for the visible version.
+The build workflow uses `GITHUB_TOKEN` with job-scoped `packages: write` and publishes a multi-platform manifest for **linux/amd64 and linux/arm64**, tagged with the exact version and `sha-<full-40-character-commit>`. There are no mutable major/minor aliases. `VERSION` and `REVISION` set OCI labels and must match the package; the app imports the package version for display.
+
+`.github/workflows/latest.yaml` runs on a published GitHub release, a successful tag-publication workflow, or manual dispatch. Under the same publication lock, it selects the highest **published, non-draft, non-prerelease** SemVer release and copies its existing multi-platform manifest to `latest` without rebuilding. It verifies both CPU architectures and that `latest` resolves to the exact source digest. An older release finishing later cannot roll the channel backward. It never overwrites version/SHA tags; registry/auth failures fail the job instead of claiming success. If channel promotion needs retrying, dispatch **Promote latest release** from the default branch.
 
 Publication is serialized and fails closed if either release/SHA image tag already exists or the registry cannot verify its absence. This prevents workflow reruns from overwriting published images. GHCR tags themselves are not an immutability boundary against an administrator or another writer: restrict package write access and pin **digests** for registry-enforced content identity. A failed job after a successful push is investigated, not solved by deleting/replacing the tag; publish a new patch release if necessary.
 

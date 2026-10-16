@@ -75,6 +75,8 @@ Open <http://localhost:8080>. The local override binds only to loopback. For pro
 
 The image builds with Node.js 24, then serves only static files using unprivileged nginx on port 8080. Nginx is a static file server here, not a second reverse proxy. There is no database or persistent server volume. See [Deployment](docs/deployment.md) for Traefik, private GHCR authentication, immutable version/digest pins, rollback, restart tests, and verification.
 
+Prefer the pinned release for controlled upgrades. To follow new stable releases automatically on your next pull, set `SLOP_BLAST_IMAGE=ghcr.io/baz00k/slop-blast:latest`. The `latest` channel is verified against the highest published stable version; pulling and recreating the container is still required. Settings shows the app version, and an installed PWA may need its pending update accepted.
+
 ## Fidelity and verification
 
 The familiar 8×8 / three-piece / simultaneous-clear / no-rotation loop is retained. Our scoring is explicit rather than claimed identical to the original. [Gameplay research](docs/gameplay-fidelity.md) distinguishes publisher evidence from unpublished or version-dependent rules, including adaptive generation and automatic skin swaps. Skins are original artwork/CSS, not extracted assets.

@@ -34,6 +34,7 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm test
+      - run: node --test scripts/latest-release.test.mjs
       - run: npm run build
       - name: Install Chromium
         run: npx --no-install playwright install --with-deps chromium
@@ -61,7 +62,7 @@ jobs:
 
   publish:
     needs: check
-    # Releases only: no moving main/latest tags and no publishing from PRs/dispatch.
+    # Version/SHA publication only. latest.yaml promotes the published stable channel.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
