@@ -48,6 +48,8 @@ Set `SLOP_BLAST_PORT` to choose another loopback port. For local access to the p
 
 Saves and preferences live in **that browser's storage for that origin**, not in the container. Restarting or replacing the container does not touch them. Same-origin updates normally retain storage, but **alpha 1.2 intentionally starts a new Rules 3 namespace**, without migrating prior games/scores/settings. Prior entries are left untouched but not loaded; current backup imports accept only the new format. There is no legacy compatibility layer. Browser cleanup, private browsing, eviction, device loss, or clearing site data can still lose progress. There is no account recovery or cross-device synchronization. Shared scores are self-reported.
 
+Version 1.3 keeps the Rules 3 namespace and preserves 1.2 Classic runs, records, and preferences. Its endless Daily mode rejects obsolete finite-puzzle saves and starts from the selected UTC-date seed instead. Backups containing those removed finite Daily positions are rejected; export a new backup after updating.
+
 Keep the scheme, hostname, and port stable. Moving from HTTP to HTTPS, changing a subdomain, or changing the port creates a different origin and does not transfer existing saves. Before changing origin or rolling back across save-format changes, use any available in-app export/backup feature and retain the export separately; this deployment does not supply a server backup service. A container volume cannot back up browser storage.
 
 ### Pin and update

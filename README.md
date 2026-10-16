@@ -16,6 +16,8 @@ Eleven original **block skins** change the blocks themselves, independently of t
 
 **Alpha reset:** 1.2 starts a fresh Rules 3 save namespace and accepts only current-format backups. There is no legacy migration. Old browser entries are not deleted, but are not loaded. This deliberately simplifies alpha development; prior scores/runs do not carry into this version.
 
+Version 1.3 retains 1.2 Classic saves, records, and preferences. Obsolete finite Daily positions are not resumed as endless games; Daily starts fresh with the selected date's seed.
+
 ## Sound, haptics and controls
 
 Enable sound in Settings or the game toolbar. Enabling it plays a short preview. Audio unlocks directly from user gestures and schedules after the audio context resumes. Physical output still depends on browser/device audio policy and volume.
