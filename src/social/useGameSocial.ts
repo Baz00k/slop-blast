@@ -18,9 +18,6 @@ export function useGameSocial(
   game: GameState,
   replaceGame: (snapshot: SaveSnapshot) => void,
 ) {
-  // GameAutomation exposes mutable state and synchronous journal operations.
-  // Keep this imperative adapter out of memoization; its consumers still compile.
-  "use no memo";
   const [version, render] = useState(0);
   const accountRef = useRef(account);
   const replaceRef = useRef(replaceGame);
@@ -41,12 +38,7 @@ export function useGameSocial(
   };
   const ref = useRef<GameAutomation | null>(null);
   if (ref.current === null)
-    ref.current = new GameAutomation(mode, game, {
-      call: account.call,
-      replace: replaceGame,
-      changed: () => {},
-      online: () => account.online && account.ready,
-    });
+    ref.current = new GameAutomation(mode, game, options);
   const coordinator = ref.current;
   useLayoutEffect(() => {
     coordinator.updateOptions(options);

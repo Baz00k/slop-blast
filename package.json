@@ -15,7 +15,6 @@
     "typecheck": "tsc --noEmit",
     "test:server": "node --test server/*.test.mjs",
     "test:e2e": "playwright test",
-    "test:dev": "playwright test --config playwright.dev.config.ts",
     "test:cross-browser": "playwright test --config playwright.cross-browser.config.ts",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",

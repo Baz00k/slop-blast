@@ -12,13 +12,14 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: 2,
   timeout: 30_000,
+  globalTimeout: process.env.CI ? 8 * 60_000 : undefined,
   expect: { timeout: 5_000 },
   outputDir: "test-results",
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL,
     serviceWorkers: "allow",
-    trace: "retain-on-failure",
+    trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
     screenshot: "only-on-failure",
   },
   projects: [
@@ -26,7 +27,11 @@ export default defineConfig({
     { name: "phone-chromium", use: { ...devices["Pixel 7"] } },
   ],
   webServer: {
-    command: "nub run build && nub run start",
+    // CI downloads the exact build from this run; local runs still build first.
+    command:
+      process.env.PLAYWRIGHT_SKIP_BUILD === "1"
+        ? "nub run start"
+        : "nub run build && nub run start",
     // Nub forwards SIGTERM to its script's process group. Playwright's default
     // SIGKILL cannot be forwarded, so request bounded graceful shutdown first.
     // Leave margin beyond srvx's own five-second graceful drain period.

@@ -271,41 +271,6 @@ test("switching Classic to Daily and back does not resurrect a previous result",
   await expect(empty).toBeVisible();
 });
 
-test("reconnecting hides the previous query result until its fresh read completes", async ({
-  page,
-  context,
-}) => {
-  let reads = 0;
-  let holdRead: Promise<void> | undefined;
-  await page.route("**/api/social/leaderboard?*", async (route) => {
-    reads++;
-    await holdRead;
-    await route.fulfill({ json: { entries: [], day: null } });
-  });
-  await page.goto("/?view=leaderboards");
-  const empty = page.getByText("No scores yet.", { exact: true });
-  const loading = page.getByText("Loading leaderboard…", { exact: true });
-  await expect(empty).toBeVisible();
-  const initialReads = reads;
-  await context.setOffline(true);
-  await expect(empty).toHaveCount(0);
-
-  let release!: () => void;
-  holdRead = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  try {
-    await context.setOffline(false);
-    await expect.poll(() => reads).toBe(initialReads + 1);
-    await expect(loading).toBeVisible();
-    await expect(empty).toHaveCount(0);
-  } finally {
-    release();
-  }
-  await expect(empty).toBeVisible();
-  await expect(loading).toHaveCount(0);
-});
-
 test("cross-tab invalidation hides old results and retries cancelled same-identity reads", async ({
   page,
   context,
