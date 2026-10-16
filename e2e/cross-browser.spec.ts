@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { newGame } from "../src/game/engine";
+import { SOCIAL_PREFIX } from "../src/social/proof";
 
 test("board, score animation, themed dialogs and switches work across engines", async ({
   page,
@@ -198,4 +199,68 @@ test("background identity checks preserve loaded results without refetching", as
   await expect.poll(() => reads).toBe(initialReads + 1);
   await expect(results).toBeVisible();
   await expect(results).not.toHaveAttribute("data-preserved", "true");
+});
+
+test("cross-tab invalidation hides old results and retries cancelled same-identity reads", async ({
+  page,
+  context,
+}) => {
+  let reads = 0;
+  let holdRead: Promise<void> | undefined;
+  let holdSession: Promise<void> | undefined;
+  await page.route("**/api/social/leaderboard?*", async (route) => {
+    reads++;
+    await holdRead;
+    await route.fulfill({ json: { entries: [], day: null } }).catch(() => {
+      // Forced invalidation deliberately aborts this held request.
+    });
+  });
+  await page.route("**/api/social/session", async (route) => {
+    await holdSession;
+    await route.continue();
+  });
+  await page.goto("/?view=leaderboards");
+  const empty = page.getByText("No scores yet.", { exact: true });
+  const refresh = page.getByRole("button", { name: "Refresh leaderboard" });
+  await expect(empty).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  const other = await context.newPage();
+  await other.goto("/api/health");
+  for (const pendingRead of [false, true]) {
+    let releaseRead = () => {};
+    let releaseSession!: () => void;
+    if (pendingRead) {
+      holdRead = new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+      const before = reads;
+      await refresh.click();
+      await expect.poll(() => reads).toBe(before + 1);
+    }
+    const beforeInvalidation = reads;
+    holdSession = new Promise<void>((resolve) => {
+      releaseSession = resolve;
+    });
+    try {
+      await other.evaluate(
+        (key) => localStorage.setItem(key, crypto.randomUUID()),
+        `${SOCIAL_PREFIX}session-event`,
+      );
+      await expect(
+        page.getByText("Refreshing your account connection…", { exact: true }),
+      ).toBeVisible();
+      await expect(empty).toHaveCount(0);
+      releaseRead();
+      holdRead = undefined;
+    } finally {
+      releaseRead();
+      releaseSession();
+      holdRead = undefined;
+      holdSession = undefined;
+    }
+    await expect(empty).toBeVisible();
+    await expect(refresh).toBeEnabled();
+    await expect.poll(() => reads).toBe(beforeInvalidation + 1);
+  }
+  await other.close();
 });

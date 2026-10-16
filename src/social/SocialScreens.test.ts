@@ -15,6 +15,7 @@ function account(signedIn = true): AccountController {
     },
     ready: true,
     refreshing: false,
+    epoch: 0,
     online: true,
     busy: "",
     error: "",

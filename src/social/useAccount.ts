@@ -42,12 +42,14 @@ export function useAccount() {
   const [sessionState, setSessionState] = useState({
     ready: false,
     refreshing: false,
+    epoch: transport.epoch,
   });
   transport.onChange = () => {
     setSession(transport.session);
     setSessionState({
       ready: transport.ready,
       refreshing: transport.refreshing,
+      epoch: transport.epoch,
     });
   };
   transport.onError = (message) => {
@@ -211,6 +213,7 @@ export function useAccount() {
     session,
     ready: sessionState.ready,
     refreshing: sessionState.refreshing,
+    epoch: sessionState.epoch,
     online,
     busy,
     error,

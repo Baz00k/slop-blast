@@ -29,7 +29,7 @@ docker compose -f compose.yaml -f compose.build.yaml ps
 
 `compose.yaml` publishes no host ports. Configure HTTPS routing separately, forwarding the public origin to container port 8080 on a private network or loopback-bound port. Keep the app and API on the same origin, preserve the request path, and do not cache API responses. DNS, certificates, HTTPS redirects and HSTS belong to the hosting layer. Do not mount the Docker socket into the app.
 
-Use the same Compose project and complete file set for every command below, including `pull`, `up`, `stop`, backups and restores. Append any hosting-specific overrides with `-f` after the base file. Keep an active restore-volume override in that set until its volume selection is permanent; omitting overrides can remove routing or reconnect the old database volume.
+Examples below show the base files. Use the same Compose project and complete file set for every operation, including `pull`, `up`, `stop`, backups and restores. Append any hosting-specific overrides with `-f` after the base file, or set `COMPOSE_FILE` to the complete file set for commands without explicit `-f` flags. Keep an active restore-volume override in that set until its volume selection is permanent; omitting overrides can remove routing or reconnect the old database volume.
 
 For local Docker access use the README's `compose.local.yaml` command; `APP_PORT` changes its loopback-only host port. If accounts are enabled, update `PUBLIC_ORIGIN` to match that port. To rebuild with current base-image fixes, deliberately run `docker compose -f compose.yaml -f compose.build.yaml build --pull`. This does not rebuild published releases.
 
@@ -83,21 +83,19 @@ docker run --rm --user 1000:1000 --read-only --cap-drop ALL \
 
 The image initializes the fresh `/data` volume's non-root ownership. The tool refuses an existing destination, validates schema/integrity and foreign keys, and invalidates restored sessions and pending authentication challenges. It leaves the original snapshot untouched. Existing passkeys remain valid. Do not run it against a live database or a file with an outstanding WAL.
 
-Create a deployment-host `compose.restore.yaml` override to select that new volume and matching image:
+Create a deployment-host `compose.restore.yaml` override that selects only the new volume. Keep image selection in `APP_IMAGE` so later upgrades do not retain a separate restore-image pin:
 
 ```yaml
-services:
-  slop-blast:
-    image: ${RESTORE_IMAGE:?Set the matching restore image}
 volumes:
   slop-data:
     external: true
     name: ${RESTORE_VOLUME:?Set the new restore volume}
 ```
 
-Start without the build override, keeping the original public origin and RP ID configuration:
+Start with the matching restore image and without the build override, keeping the original public origin and RP ID configuration. Include any hosting-specific overrides in this command:
 
 ```sh
+export APP_IMAGE="$RESTORE_IMAGE"
 docker compose -f compose.yaml -f compose.restore.yaml \
   up -d --no-build --pull never
 ```

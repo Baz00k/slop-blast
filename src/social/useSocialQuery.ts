@@ -10,12 +10,7 @@ export function useSocialQuery<T>(
 ) {
   const [revision, setRevision] = useState(0);
   const owner = account.session?.user?.id ?? "guest";
-  const key = JSON.stringify([
-    owner,
-    account.session?.csrfToken,
-    path,
-    revision,
-  ]);
+  const key = JSON.stringify([owner, account.epoch, path, revision]);
   const available = enabled && account.online && !!account.session?.enabled;
   // A background identity check can keep an already verified view mounted.
   // Calls started during that check wait on SessionAccess.refresh(); a failed
