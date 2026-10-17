@@ -94,6 +94,25 @@ export const SHAPES: number[][][] = [
   ]),
 ];
 
+/** Rules 4 adds the diagonals and the big corner; rules 3 keeps `SHAPES` frozen. */
+export const SHAPES_V4: number[][][] = [
+  ...SHAPES,
+  ...rotations([
+    [1, 0],
+    [0, 1],
+  ]),
+  ...rotations([
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ]),
+  ...rotations([
+    [1, 0, 0],
+    [1, 0, 0],
+    [1, 1, 1],
+  ]),
+];
+
 // Mulberry32: both the seed and the serializable PRNG cursor are uint32s.
 function random(rng: number): { rng: number; value: number } {
   const next = (rng + 0x6d2b79f5) >>> 0;
@@ -336,6 +355,7 @@ type DealShape = {
   family: number;
   weight: number;
   hard: number;
+  rare: boolean;
 };
 type Placement = { shape: DealShape; row: number; col: number };
 type Option = Placement & { value: number; lines: number; fits: number };
@@ -369,11 +389,17 @@ const DEAL = {
   hardWeights: [0, 1, 1, 2, 6, 6, 8, 0, 0, 8],
   // Hard slots favour shapes with fewer than `tight` legal placements.
   tight: 24,
+  // Diagonals, whose cells only touch at corners, are rare: a small draw
+  // weight, a value penalty in feed slots and no part in sweeps. The big
+  // corner has four orientations, so each is drawn less to keep it in line.
+  rareWeight: 1,
+  rarePenalty: 120,
+  cornerWeight: 4,
   // Tension rises with board fill from `calm` to `crowded` cells.
   calm: 10,
   crowded: 36,
   // Boards this sparse may get a tray that can empty them.
-  sweepFill: 18,
+  sweepFill: 22,
   sweepBeam: 6,
   // Odds in permille (the rest deal mixed trays) and per-cell value, eased
   // linearly from round 1 to `ramp`, then to `endgame`, then held. Calm
@@ -381,7 +407,7 @@ const DEAL = {
   ramp: 40,
   endgame: 200,
   early: {
-    sweep: 850,
+    sweep: 950,
     jackpotCalm: 200,
     jackpotCrowded: 0,
     reliefCalm: 50,
@@ -391,7 +417,7 @@ const DEAL = {
     cell: 30,
   },
   mid: {
-    sweep: 650,
+    sweep: 800,
     jackpotCalm: 150,
     jackpotCrowded: 0,
     reliefCalm: 30,
@@ -401,7 +427,7 @@ const DEAL = {
     cell: 34,
   },
   late: {
-    sweep: 450,
+    sweep: 600,
     jackpotCalm: 80,
     jackpotCrowded: 0,
     reliefCalm: 20,
@@ -413,13 +439,36 @@ const DEAL = {
 };
 type Stage = typeof DEAL.early;
 
-const familyIds = new Map<string, number>();
-const DEAL_SHAPES: DealShape[] = SHAPES.map((shape) => {
-  const family = rotations(shape)
+/** Whether every cell joins the others through edges, not just corners. */
+function connected(shape: number[][]): boolean {
+  const cells = shape.flatMap((cells, r) =>
+    cells.flatMap((cell, c) => (cell ? [[r, c] as const] : [])),
+  );
+  const reached = new Set([0]);
+  for (const from of reached)
+    cells.forEach(([r, c], to) => {
+      const [fr, fc] = cells[from]!;
+      if (Math.abs(r - fr) + Math.abs(c - fc) === 1) reached.add(to);
+    });
+  return reached.size === cells.length;
+}
+
+const familyKey = (shape: number[][]) =>
+  rotations(shape)
     .map((item) => JSON.stringify(item))
     .sort()[0]!;
+const BIG_CORNER = familyKey([
+  [1, 0, 0],
+  [1, 0, 0],
+  [1, 1, 1],
+]);
+const familyIds = new Map<string, number>();
+const DEAL_SHAPES: DealShape[] = SHAPES_V4.map((shape) => {
+  const family = familyKey(shape);
   if (!familyIds.has(family)) familyIds.set(family, familyIds.size);
   const cells = shape.flat().filter(Boolean).length;
+  const rare = !connected(shape);
+  const corner = family === BIG_CORNER;
   return {
     shape,
     rows: shape.map((cells) =>
@@ -429,8 +478,17 @@ const DEAL_SHAPES: DealShape[] = SHAPES.map((shape) => {
     width: shape[0]!.length,
     cells,
     family: familyIds.get(family)!,
-    weight: DEAL.coldWeights[cells]!,
-    hard: DEAL.hardWeights[cells]!,
+    weight: rare
+      ? DEAL.rareWeight
+      : corner
+        ? DEAL.cornerWeight
+        : DEAL.coldWeights[cells]!,
+    hard: rare
+      ? DEAL.rareWeight
+      : corner
+        ? DEAL.cornerWeight
+        : DEAL.hardWeights[cells]!,
+    rare,
   };
 });
 
@@ -556,6 +614,7 @@ function feedOption(options: Option[], dealt: DealShape[], value: number) {
   const scored = options.map(
     (option) =>
       option.value -
+      (option.shape.rare ? DEAL.rarePenalty : 0) -
       dealt.reduce(
         (penalty, shape) =>
           penalty +
@@ -640,6 +699,7 @@ function sweepPlan(board: Rows): Placement[] | null {
     const next: Node[] = [];
     for (const node of beam) {
       for (const shape of DEAL_SHAPES) {
+        if (shape.rare) continue;
         for (let row = 0; row <= BOARD_SIZE - shape.height; row++) {
           for (let col = 0; col <= BOARD_SIZE - shape.width; col++) {
             if (!fitsRows(node.board, shape, row, col)) continue;

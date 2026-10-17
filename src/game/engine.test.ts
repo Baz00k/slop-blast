@@ -3,6 +3,7 @@ import {
   RULES_VERSION,
   RULES_VERSIONS,
   SHAPES,
+  SHAPES_V4,
   canPlace,
   hasMoves,
   newGame,
@@ -56,10 +57,10 @@ describe("catalogue and initialization", () => {
   });
 
   it("contains unique normalized fixed orientations and the expected families", () => {
-    expect(new Set(SHAPES.map((shape) => JSON.stringify(shape))).size).toBe(
-      SHAPES.length,
+    expect(new Set(SHAPES_V4.map((shape) => JSON.stringify(shape))).size).toBe(
+      SHAPES_V4.length,
     );
-    for (const shape of SHAPES) {
+    for (const shape of SHAPES_V4) {
       expect(shape.every((row) => row.length === shape[0]!.length)).toBe(true);
       expect(shape.flat().every((cell) => cell === 0 || cell === 1)).toBe(true);
       expect(shape[0]!.some(Boolean)).toBe(true);
@@ -77,6 +78,23 @@ describe("catalogue and initialization", () => {
     expect(SHAPES).toContainEqual([
       [1, 1, 1],
       [1, 1, 1],
+    ]);
+    // Rules 4 adds two diagonals and the big corner; rules 3 stays frozen.
+    expect(SHAPES_V4.slice(0, SHAPES.length)).toEqual(SHAPES);
+    expect(SHAPES_V4).toHaveLength(SHAPES.length + 8);
+    expect(SHAPES_V4).toContainEqual([
+      [0, 1],
+      [1, 0],
+    ]);
+    expect(SHAPES_V4).toContainEqual([
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ]);
+    expect(SHAPES_V4).toContainEqual([
+      [1, 1, 1],
+      [0, 0, 1],
+      [0, 0, 1],
     ]);
   });
 
@@ -581,9 +599,9 @@ describe("fair dealing and exact tray proofs", () => {
     [3, 0, "d1217885"],
     [3, 42, "8198910b"],
     [3, 0xffffffff, "ac4134c5"],
-    [4, 0, "365be91a"],
-    [4, 42, "865a7c1a"],
-    [4, 0xffffffff, "812d84e6"],
+    [4, 0, "e5b07c49"],
+    [4, 42, "aec40661"],
+    [4, 0xffffffff, "7a4a7beb"],
   ] as const)(
     "rules %s seed %s replays its golden witnessed game",
     (rulesVersion, seed, expected) => {
@@ -661,20 +679,35 @@ describe("rewarding v4 trays", () => {
     expect(rate(primed([0, 1, 2, 3, 4, 5]), 4, dry)).toBeGreaterThan(0.05);
   });
 
-  it("deals larger chunks than rules 3 while keeping the whole catalogue", () => {
-    const cells = (rulesVersion: RulesVersion) => {
-      let total = 0;
+  it("deals larger chunks than rules 3 across its whole catalogue, keeping diagonals rare", () => {
+    const deal = (rulesVersion: RulesVersion) => {
+      let cells = 0;
+      let diagonals = 0;
       const shapes = new Set<string>();
-      for (let seed = 0; seed < 600; seed++)
+      for (let seed = 0; seed < 1000; seed++)
         for (const piece of newGame(seed, rulesVersion).tray) {
-          total += piece!.shape.flat().filter(Boolean).length;
-          shapes.add(JSON.stringify(piece!.shape));
+          const shape = piece!.shape;
+          const count = shape.flat().filter(Boolean).length;
+          cells += count;
+          if (
+            shape.length > 1 &&
+            count === shape.length &&
+            count === shape[0]!.length
+          )
+            diagonals++;
+          shapes.add(JSON.stringify(shape));
         }
-      return { average: total / 1800, shapes: shapes.size };
+      return { cells: cells / 3000, diagonals: diagonals / 3000, shapes };
     };
-    const v4 = cells(4);
-    expect(v4.average).toBeGreaterThan(cells(3).average + 0.4);
-    expect(v4.shapes).toBe(SHAPES.length);
+    const v4 = deal(4);
+    const v3 = deal(3);
+    expect(v4.cells).toBeGreaterThan(v3.cells + 0.4);
+    expect(v4.shapes.size).toBe(SHAPES_V4.length);
+    expect(v4.diagonals).toBeGreaterThan(0);
+    expect(v4.diagonals).toBeLessThan(0.03);
+    expect(v3.shapes).toEqual(
+      new Set(SHAPES.map((shape) => JSON.stringify(shape))),
+    );
   });
 });
 
