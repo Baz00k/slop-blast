@@ -15,7 +15,7 @@ import { ApiError, fail } from "./http.server";
 
 // No pending queue or unbounded synchronous 2,000-placement request. Each
 // placement itself is bounded by the engine's fixed dealing work: six
-// 1,500-node searches (rules 3) or 19 catalogue scans (rules 4).
+// 1,500-node searches (rules 3) or 32 catalogue scans (rules 4).
 // This gate is process-wide, not per user/service instance.
 let active = false;
 export const REPLAY_BUDGET_MS = 2_000;

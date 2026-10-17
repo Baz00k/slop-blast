@@ -335,10 +335,13 @@ type DealShape = {
   cells: number;
   family: number;
   weight: number;
+  hard: number;
 };
-type Option = { shape: DealShape; value: number; row: number; col: number };
-/** plan: look one slot ahead for set-ups; feed: chase reward; cold: plain draw. */
-type Slot = "plan" | "feed" | "cold";
+type Placement = { shape: DealShape; row: number; col: number };
+type Option = Placement & { value: number; lines: number; fits: number };
+/** plan: look one slot ahead for set-ups; feed: chase reward; hard: awkward
+ * pieces that clear nothing yet; cold: plain draw. */
+type Slot = "plan" | "feed" | "hard" | "cold";
 
 const FULL_ROW = (1 << BOARD_SIZE) - 1;
 const POPCOUNT = Uint8Array.from({ length: FULL_ROW + 1 }, (_, value) => {
@@ -360,15 +363,53 @@ const DEAL = {
   repeatShape: 140,
   repeatFamily: 50,
   lookahead: 8,
-  // Cold draws by cell count: favour large chunks over fragments.
+  // Draw weights by cell count: cold favours large chunks over fragments,
+  // hard favours bulky and awkward shapes.
   coldWeights: [0, 1, 2, 3, 5, 6, 10, 0, 0, 10],
-  // Mood odds in permille (cold is the remainder) and per-cell value, eased
-  // linearly from round 1 to `ramp`, then to `endgame`, then held.
-  ramp: 60,
-  endgame: 240,
-  early: { jackpot: 150, feed: 550, mixed: 250, cell: 30 },
-  mid: { jackpot: 100, feed: 400, mixed: 350, cell: 36 },
-  late: { jackpot: 40, feed: 200, mixed: 360, cell: 40 },
+  hardWeights: [0, 1, 1, 2, 6, 6, 8, 0, 0, 8],
+  // Hard slots favour shapes with fewer than `tight` legal placements.
+  tight: 24,
+  // Tension rises with board fill from `calm` to `crowded` cells.
+  calm: 10,
+  crowded: 36,
+  // Boards this sparse may get a tray that can empty them.
+  sweepFill: 18,
+  sweepBeam: 6,
+  // Odds in permille (the rest deal mixed trays) and per-cell value, eased
+  // linearly from round 1 to `ramp`, then to `endgame`, then held. Calm
+  // boards get set-up jackpots and hard trays; crowded ones get relief.
+  ramp: 40,
+  endgame: 200,
+  early: {
+    sweep: 850,
+    jackpotCalm: 200,
+    jackpotCrowded: 0,
+    reliefCalm: 50,
+    reliefCrowded: 500,
+    hardCalm: 450,
+    hardCrowded: 300,
+    cell: 30,
+  },
+  mid: {
+    sweep: 650,
+    jackpotCalm: 150,
+    jackpotCrowded: 0,
+    reliefCalm: 30,
+    reliefCrowded: 350,
+    hardCalm: 600,
+    hardCrowded: 450,
+    cell: 34,
+  },
+  late: {
+    sweep: 450,
+    jackpotCalm: 80,
+    jackpotCrowded: 0,
+    reliefCalm: 20,
+    reliefCrowded: 200,
+    hardCalm: 650,
+    hardCrowded: 550,
+    cell: 38,
+  },
 };
 type Stage = typeof DEAL.early;
 
@@ -389,6 +430,7 @@ const DEAL_SHAPES: DealShape[] = SHAPES.map((shape) => {
     cells,
     family: familyIds.get(family)!,
     weight: DEAL.coldWeights[cells]!,
+    hard: DEAL.hardWeights[cells]!,
   };
 });
 
@@ -396,6 +438,10 @@ function boardRows(board: Board): Rows {
   return board.map((cells) =>
     cells.reduce((mask, cell, col) => (cell ? mask | (1 << col) : mask), 0),
   );
+}
+
+function filled(board: Rows): number {
+  return board.reduce((sum, cells) => sum + POPCOUNT[cells]!, 0);
 }
 
 function fitsRows(board: Rows, shape: DealShape, row: number, col: number) {
@@ -471,9 +517,11 @@ function rankOptions(board: Rows, cellValue: number): Option[] {
   const options: Option[] = [];
   for (const shape of DEAL_SHAPES) {
     let best: Option | null = null;
+    let fits = 0;
     for (let row = 0; row <= BOARD_SIZE - shape.height; row++) {
       for (let col = 0; col <= BOARD_SIZE - shape.width; col++) {
         if (!fitsRows(board, shape, row, col)) continue;
+        fits++;
         const lines = settle(board, shape, row, col, out);
         const value =
           lines * DEAL.line +
@@ -482,10 +530,11 @@ function rankOptions(board: Rows, cellValue: number): Option[] {
           contact(board, shape, row, col) * DEAL.contact -
           holes(out) * DEAL.hole +
           (out.every((cells) => !cells) ? DEAL.allClear : 0);
-        if (!best || value > best.value) best = { shape, value, row, col };
+        if (!best || value > best.value)
+          best = { shape, value, lines, fits: 0, row, col };
       }
     }
-    if (best) options.push(best);
+    if (best) options.push({ ...best, fits });
   }
   return options;
 }
@@ -526,6 +575,22 @@ function feedOption(options: Option[], dealt: DealShape[], value: number) {
   );
 }
 
+/** Bulky shapes with few places to go that clear nothing yet: they fit, but
+ * only with thought. */
+function hardOption(options: Option[], value: number) {
+  const quiet = options.filter((option) => !option.lines);
+  const pool = quiet.length ? quiet : options;
+  return pick(
+    pool,
+    pool.map(
+      (option) =>
+        option.shape.hard *
+        (DEAL.tight - Math.min(option.fits, DEAL.tight - 1)),
+    ),
+    value,
+  );
+}
+
 /** The top options by value plus their best follow-up: set-up, then payoff. */
 function planOption(board: Rows, options: Option[], cellValue: number) {
   const next: Rows = Array<number>(BOARD_SIZE).fill(0);
@@ -548,6 +613,58 @@ function planOption(board: Rows, options: Option[], cellValue: number) {
   return chosen;
 }
 
+/** Empty cells still needed to clear every filled cell by rows alone or by
+ * columns alone: a cheap estimate of the distance to an empty board. */
+function coverCost(board: Rows): number {
+  let rows = 0;
+  let used = 0;
+  for (const cells of board) {
+    if (cells) rows += BOARD_SIZE - POPCOUNT[cells]!;
+    used |= cells;
+  }
+  let columns = 0;
+  for (let col = 0; col < BOARD_SIZE; col++) {
+    if (!(used & (1 << col))) continue;
+    for (const cells of board) if (!(cells & (1 << col))) columns++;
+  }
+  return Math.min(rows, columns);
+}
+
+/** Up to three placements that empty the board, found by a narrow beam that
+ * keeps the boards closest to empty. */
+function sweepPlan(board: Rows): Placement[] | null {
+  type Node = { board: Rows; plan: Placement[]; cost: number };
+  let beam: Node[] = [{ board, plan: [], cost: 0 }];
+  const out: Rows = Array<number>(BOARD_SIZE).fill(0);
+  for (let depth = 0; depth < 3; depth++) {
+    const next: Node[] = [];
+    for (const node of beam) {
+      for (const shape of DEAL_SHAPES) {
+        for (let row = 0; row <= BOARD_SIZE - shape.height; row++) {
+          for (let col = 0; col <= BOARD_SIZE - shape.width; col++) {
+            if (!fitsRows(node.board, shape, row, col)) continue;
+            settle(node.board, shape, row, col, out);
+            const plan = [...node.plan, { shape, row, col }];
+            if (out.every((cells) => !cells)) return plan;
+            const cost = coverCost(out);
+            if (
+              next.length === DEAL.sweepBeam &&
+              cost >= next[next.length - 1]!.cost
+            )
+              continue;
+            let at = next.length;
+            while (at && next[at - 1]!.cost > cost) at--;
+            next.splice(at, 0, { board: [...out], plan, cost });
+            if (next.length > DEAL.sweepBeam) next.pop();
+          }
+        }
+      }
+    }
+    beam = next;
+  }
+  return null;
+}
+
 /** Piecewise-linear schedule from round 1 to `ramp` to `endgame`. */
 function stage(round: number): Stage {
   const [from, to, step, span] =
@@ -559,13 +676,22 @@ function stage(round: number): Stage {
           Math.min(round, DEAL.endgame) - DEAL.ramp,
           DEAL.endgame - DEAL.ramp,
         ];
-  const at = (key: keyof Stage) =>
-    from[key] + Math.trunc(((to[key] - from[key]) * step) / span);
+  const result = { ...from };
+  for (const key of Object.keys(from) as (keyof Stage)[])
+    result[key] += Math.trunc(((to[key] - from[key]) * step) / span);
+  return result;
+}
+
+/** Mood odds for this board: relief rises as it fills; the rest fade. */
+function moods(at: Stage, fill: number) {
+  const span = DEAL.crowded - DEAL.calm;
+  const tension = Math.min(Math.max(fill - DEAL.calm, 0), span);
+  const ease = (calm: number, crowded: number) =>
+    calm + Math.trunc(((crowded - calm) * tension) / span);
   return {
-    jackpot: at("jackpot"),
-    feed: at("feed"),
-    mixed: at("mixed"),
-    cell: at("cell"),
+    jackpot: ease(at.jackpotCalm, at.jackpotCrowded),
+    relief: ease(at.reliefCalm, at.reliefCrowded),
+    hard: ease(at.hardCalm, at.hardCrowded),
   };
 }
 
@@ -573,7 +699,7 @@ function stage(round: number): Stage {
  * each slot is chosen among legal placements on the board its predecessors
  * leave, and a cleared board always keeps an empty cell, so the next slot has
  * at least a mono. Inputs are only the board, RNG cursor and round, so
- * (seed, moves) replays exactly. Bounded work: at most 19 catalogue scans.
+ * (seed, moves) replays exactly. Bounded work: at most 32 catalogue scans.
  */
 function dealV4(
   board: Board,
@@ -581,21 +707,35 @@ function dealV4(
   round: number,
 ): { rng: number; tray: Piece[] } {
   const at = stage(round);
-  const moodDraw = random(rng);
-  rng = moodDraw.rng;
-  const draw = Math.floor(moodDraw.value * 1000);
-  let slots: Slot[];
-  if (draw < at.jackpot) slots = ["plan", "plan", "feed"];
-  else if (draw < at.jackpot + at.feed) slots = ["feed", "feed", "feed"];
-  else if (draw < at.jackpot + at.feed + at.mixed) {
-    const coldDraw = random(rng);
-    rng = coldDraw.rng;
-    slots = ["feed", "feed", "feed"];
-    slots[Math.floor(coldDraw.value * 3)] = "cold";
-  } else slots = ["cold", "cold", "cold"];
-
   let working = boardRows(board);
+  const fill = filled(working);
+  const odds = moods(at, fill);
+  const sweepDraw = random(rng);
+  rng = sweepDraw.rng;
+  const sweep =
+    fill && fill <= DEAL.sweepFill && sweepDraw.value * 1000 < at.sweep
+      ? sweepPlan(working)
+      : null;
+
+  let slots: Slot[];
+  if (sweep) slots = ["feed", "feed", "feed"].slice(sweep.length) as Slot[];
+  else {
+    const moodDraw = random(rng);
+    rng = moodDraw.rng;
+    let mood = Math.floor(moodDraw.value * 1000);
+    if ((mood -= odds.jackpot) < 0) slots = ["plan", "plan", "feed"];
+    else if ((mood -= odds.relief) < 0) slots = ["feed", "feed", "feed"];
+    else if ((mood -= odds.hard) < 0) slots = ["hard", "hard", "cold"];
+    else slots = ["feed", "cold", "cold"];
+  }
+
   const dealt: DealShape[] = [];
+  const out: Rows = Array<number>(BOARD_SIZE).fill(0);
+  for (const placement of sweep ?? []) {
+    settle(working, placement.shape, placement.row, placement.col, out);
+    dealt.push(placement.shape);
+    working = [...out];
+  }
   for (const slot of slots) {
     const options = rankOptions(working, at.cell);
     // Unreachable on engine-produced (simultaneously cleared) boards.
@@ -608,16 +748,17 @@ function dealV4(
       option =
         slot === "feed"
           ? feedOption(options, dealt, slotDraw.value)
-          : pick(
-              options,
-              options.map((option) => option.shape.weight),
-              slotDraw.value,
-            );
+          : slot === "hard"
+            ? hardOption(options, slotDraw.value)
+            : pick(
+                options,
+                options.map((option) => option.shape.weight),
+                slotDraw.value,
+              );
     }
-    const next: Rows = Array<number>(BOARD_SIZE).fill(0);
-    settle(working, option.shape, option.row, option.col, next);
+    settle(working, option.shape, option.row, option.col, out);
     dealt.push(option.shape);
-    working = next;
+    working = [...out];
   }
   return finishTray(
     dealt.map((shape) => shape.shape),

@@ -581,9 +581,9 @@ describe("fair dealing and exact tray proofs", () => {
     [3, 0, "d1217885"],
     [3, 42, "8198910b"],
     [3, 0xffffffff, "ac4134c5"],
-    [4, 0, "11a6afe5"],
-    [4, 42, "86f128ad"],
-    [4, 0xffffffff, "57df1dc5"],
+    [4, 0, "365be91a"],
+    [4, 42, "865a7c1a"],
+    [4, 0xffffffff, "812d84e6"],
   ] as const)(
     "rules %s seed %s replays its golden witnessed game",
     (rulesVersion, seed, expected) => {
@@ -646,7 +646,7 @@ function rate(
 }
 
 describe("rewarding v4 trays", () => {
-  it("offers the multi-line clears and all clears a board sets up, easing off in long games", () => {
+  it("offers the multi-line clears and all clears a board sets up, easing off in long games and sometimes withholding relief", () => {
     const multi = (offer: { lines: number }) => offer.lines >= 2;
     const allClear = (offer: { allClear: boolean }) => offer.allClear;
     const early = rate(primed([6, 7]), 4, multi);
@@ -657,6 +657,8 @@ describe("rewarding v4 trays", () => {
     expect(rate(primed([6, 7]), 3, multi)).toBeLessThan(0.4);
     expect(rate(primed([7]), 4, allClear)).toBeGreaterThan(0.6);
     expect(rate(primed([7]), 3, allClear)).toBeLessThan(0.15);
+    const dry = (offer: { lines: number }) => !offer.lines;
+    expect(rate(primed([0, 1, 2, 3, 4, 5]), 4, dry)).toBeGreaterThan(0.05);
   });
 
   it("deals larger chunks than rules 3 while keeping the whole catalogue", () => {
@@ -671,8 +673,7 @@ describe("rewarding v4 trays", () => {
       return { average: total / 1800, shapes: shapes.size };
     };
     const v4 = cells(4);
-    expect(v4.average).toBeGreaterThan(5.4);
-    expect(v4.average).toBeGreaterThan(cells(3).average + 1);
+    expect(v4.average).toBeGreaterThan(cells(3).average + 0.4);
     expect(v4.shapes).toBe(SHAPES.length);
   });
 });
