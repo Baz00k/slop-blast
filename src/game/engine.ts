@@ -60,6 +60,10 @@ export const SHAPES: number[][][] = [
   ],
   ...rotations([
     [1, 0],
+    [1, 1],
+  ]),
+  ...rotations([
+    [1, 0],
     [0, 1],
   ]),
   ...rotations([
@@ -93,11 +97,6 @@ export const SHAPES: number[][][] = [
     [1, 1, 1],
     [0, 0, 1],
     [0, 0, 1],
-  ]),
-  ...rotations([
-    [1, 1, 1],
-    [1, 0, 0],
-    [1, 0, 0],
   ]),
   ...rotations([
     [1, 1, 1],
