@@ -30,8 +30,42 @@ function api() {
   );
 }
 
+/** Reproduce a deployed schema3 database, whose runs only accepted rules 3. */
+function restoreSchema3(db: SocialDatabase) {
+  db.sqlite.exec(`
+    PRAGMA foreign_keys=OFF;
+    CREATE TABLE runs_v3 (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      seed INTEGER NOT NULL,
+      mode TEXT NOT NULL CHECK(mode IN ('classic','daily')),
+      day TEXT,
+      rules_version INTEGER NOT NULL CHECK(rules_version = 3),
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      proof_hash TEXT,
+      score INTEGER,
+      lines INTEGER,
+      moves INTEGER,
+      submitted_at INTEGER,
+      client_run_id TEXT,
+      best_combo INTEGER
+    ) STRICT;
+    INSERT INTO runs_v3 SELECT * FROM runs;
+    DROP TABLE runs;
+    ALTER TABLE runs_v3 RENAME TO runs;
+    CREATE INDEX runs_user ON runs(user_id, submitted_at, expires_at);
+    CREATE INDEX runs_ranking ON runs(mode, day, rules_version, score DESC, submitted_at, id);
+    CREATE INDEX runs_expiry ON runs(expires_at) WHERE submitted_at IS NULL;
+    CREATE UNIQUE INDEX runs_client_run ON runs(user_id,client_run_id) WHERE client_run_id IS NOT NULL;
+    PRAGMA foreign_keys=ON;
+    PRAGMA user_version=3;
+  `);
+}
+
 /** Reproduce a deployed schema2 database, rather than relabelling schema3. */
 function removeSchema3(db: SocialDatabase) {
+  restoreSchema3(db);
   db.sqlite.exec(`
     DROP TABLE play_mutations;
     DROP TABLE run_checkpoints;
@@ -104,7 +138,7 @@ describe("fail-closed runtime configuration and migration", () => {
   it("persists transactional migrations with FULL durability, WAL, FK indexes and private permissions", () => {
     const path = join(temp(), "nested", "social.sqlite");
     const first = new SocialDatabase(path);
-    expect(first.get("PRAGMA user_version")).toEqual({ user_version: 3 });
+    expect(first.get("PRAGMA user_version")).toEqual({ user_version: 4 });
     expect(first.get("PRAGMA synchronous")).toEqual({ synchronous: 2 });
     expect(first.get("PRAGMA journal_mode")).toEqual({ journal_mode: "wal" });
     expect(first.get("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
@@ -210,7 +244,7 @@ describe("fail-closed runtime configuration and migration", () => {
     original.close();
     const migrated = new SocialDatabase(path);
     databases.push(migrated);
-    expect(migrated.get("PRAGMA user_version")).toEqual({ user_version: 3 });
+    expect(migrated.get("PRAGMA user_version")).toEqual({ user_version: 4 });
     expect(
       migrated.all("SELECT run_id,day FROM ranked_bests ORDER BY day"),
     ).toEqual([
@@ -308,7 +342,7 @@ describe("fail-closed runtime configuration and migration", () => {
     original.close();
     const upgraded = new SocialDatabase(path);
     databases.push(upgraded);
-    expect(upgraded.get("PRAGMA user_version")).toEqual({ user_version: 3 });
+    expect(upgraded.get("PRAGMA user_version")).toEqual({ user_version: 4 });
     expect(upgraded.get("SELECT * FROM save_slots")).toEqual({
       user_id: "u",
       mode: "daily",
@@ -362,6 +396,74 @@ describe("fail-closed runtime configuration and migration", () => {
     } finally {
       unchanged.close();
     }
+  });
+  it("rebuilds schema3 runs for rules 4 without cascading into bests, checkpoints or records", () => {
+    const path = join(temp(), "v3.sqlite");
+    const original = new SocialDatabase(path);
+    original.sqlite.exec(`
+      INSERT INTO users(id,username,created_at) VALUES('u','Alice',1);
+      INSERT INTO runs(id,user_id,client_run_id,seed,mode,day,rules_version,created_at,expires_at,proof_hash,score,lines,moves,best_combo,submitted_at)
+        VALUES('done','u','c1',1,'classic',NULL,3,1,9999999999999,'verified',100,7,20,2,5);
+      INSERT INTO runs(id,user_id,client_run_id,seed,mode,day,rules_version,created_at,expires_at)
+        VALUES('open','u','c2',2,'daily','2026-10-16',3,1,9999999999999);
+      INSERT INTO ranked_bests VALUES('u','classic','','done',100,7,20,5);
+      INSERT INTO run_checkpoints VALUES('open',1,'{}',1,9999999999999);
+      INSERT INTO play_mutations VALUES('open','m',1,'hash','{}',1);
+      INSERT INTO user_records VALUES('u',100,1,7,2);
+    `);
+    restoreSchema3(original);
+    original.close();
+
+    // A failed rebuild leaves the schema3 database untouched.
+    const blocked = new DatabaseSync(path);
+    blocked.exec("CREATE TABLE runs_v4(existing TEXT)");
+    blocked.close();
+    expect(() => new SocialDatabase(path)).toThrow();
+    const unchanged = new DatabaseSync(path);
+    expect(unchanged.prepare("PRAGMA user_version").get()).toEqual({
+      user_version: 3,
+    });
+    unchanged.exec("DROP TABLE runs_v4");
+    unchanged.close();
+
+    const upgraded = new SocialDatabase(path);
+    databases.push(upgraded);
+    expect(upgraded.get("PRAGMA user_version")).toEqual({ user_version: 4 });
+    expect(upgraded.get("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
+    expect(
+      [
+        "runs",
+        "ranked_bests",
+        "run_checkpoints",
+        "play_mutations",
+        "user_records",
+      ].map(
+        (table) =>
+          upgraded.get<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)!.n,
+      ),
+    ).toEqual([2, 1, 1, 1, 1]);
+    expect(upgraded.get("SELECT * FROM runs WHERE id='done'")).toMatchObject({
+      client_run_id: "c1",
+      score: 100,
+      best_combo: 2,
+      rules_version: 3,
+    });
+    expect(upgraded.all("PRAGMA foreign_key_check")).toEqual([]);
+    expect(
+      upgraded
+        .all<{ name: string }>(
+          "SELECT name FROM sqlite_schema WHERE type='index' AND tbl_name='runs' AND sql IS NOT NULL ORDER BY name",
+        )
+        .map((index) => index.name),
+    ).toEqual(["runs_client_run", "runs_expiry", "runs_ranking", "runs_user"]);
+    upgraded.run(
+      "INSERT INTO runs(id,user_id,seed,mode,rules_version,created_at,expires_at) VALUES('v4','u',1,'classic',4,1,2)",
+    );
+    expect(() =>
+      upgraded.run(
+        "INSERT INTO runs(id,user_id,seed,mode,rules_version,created_at,expires_at) VALUES('v5','u',1,'classic',5,1,2)",
+      ),
+    ).toThrow();
   });
   it("does not create a database on import/disabled calls and exposes an explicit initialization hook", async () => {
     vi.resetModules();

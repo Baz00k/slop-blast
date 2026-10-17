@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { newGame, placePiece, solveTray, type GameState } from "./engine";
+import {
+  newGame,
+  placePiece,
+  solveTray,
+  type GameState,
+  type RulesVersion,
+} from "./engine";
 import {
   MAX_REPLAY_MOVES,
   validateReplayMoves,
@@ -8,11 +14,14 @@ import {
 } from "./replay";
 
 /** Generate independent gameplay through public engine transitions only. */
-function scanToTerminal(seed: number): {
+function scanToTerminal(
+  seed: number,
+  rulesVersion?: RulesVersion,
+): {
   moves: ReplayMove[];
   state: GameState;
 } {
-  let state = newGame(seed);
+  let state = newGame(seed, rulesVersion);
   const moves: ReplayMove[] = [];
   while (!state.over) {
     let played = false;
@@ -143,6 +152,16 @@ describe("authoritative deterministic replay", () => {
       );
     },
   );
+
+  it("replays each run under its own rules version", () => {
+    const legacy = scanToTerminal(99, 3);
+    expect(legacy.state.rulesVersion).toBe(3);
+    expect(verifyReplay(99, legacy.moves, { rulesVersion: 3 })).toEqual(
+      legacy.state,
+    );
+    expect(() => verifyReplay(99, legacy.moves)).toThrow();
+    expect(verifyReplay(99, scanToTerminal(99).moves).rulesVersion).toBe(4);
+  });
 
   it("rejects empty and truncated runs by default, but permits explicit save verification", () => {
     expect(() => verifyReplay(42, [])).toThrow(/not terminal/);

@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { newGame, placePiece, solveTray } from "../game/engine";
+import {
+  RULES_VERSION,
+  newGame,
+  placePiece,
+  solveTray,
+  type RulesVersion,
+} from "../game/engine";
 import { MAX_REPLAY_MOVES, type ReplayMove } from "../game/replay";
 import { SocialDatabase } from "./db.server";
 import { readSocialConfig } from "./config.server";
@@ -23,8 +29,8 @@ beforeEach(async () => {
   await actor.register("Alice");
 });
 afterEach(() => db.close());
-function terminal(seed: number) {
-  let game = newGame(seed);
+function terminal(seed: number, rulesVersion: RulesVersion = RULES_VERSION) {
+  let game = newGame(seed, rulesVersion);
   const moves: ReplayMove[] = [];
   while (!game.over && moves.length < MAX_REPLAY_MOVES) {
     let placed = false;
@@ -65,13 +71,13 @@ function fixtureScore(
 }
 
 describe("issued seeds and authoritative scores", () => {
-  it("issues user-bound v3 runs, UTC daily seeds and seven-day expiry, never challenge/imported modes", async () => {
+  it("issues user-bound current-rules runs, UTC daily seeds and seven-day expiry, never challenge/imported modes", async () => {
     const classic = await (
       await actor.request("POST", "runs", { mode: "classic" })
     ).json();
     expect(classic).toMatchObject({
       mode: "classic",
-      rulesVersion: 3,
+      rulesVersion: RULES_VERSION,
       expiresAt: now + 7 * 86_400_000,
     });
     expect(
@@ -85,10 +91,14 @@ describe("issued seeds and authoritative scores", () => {
     expect(daily.seed).toBe(20261016);
     expect(
       db.get<{ user_id: string; day: string }>(
-        "SELECT user_id,day FROM runs WHERE id=?",
+        "SELECT user_id,day,rules_version FROM runs WHERE id=?",
         daily.id,
       ),
-    ).toMatchObject({ user_id: actor.user!.id, day: "2026-10-16" });
+    ).toMatchObject({
+      user_id: actor.user!.id,
+      day: "2026-10-16",
+      rules_version: RULES_VERSION,
+    });
     expect(
       (await actor.request("POST", "runs", { mode: "challenge" })).status,
     ).toBe(400);
@@ -238,9 +248,10 @@ describe("issued seeds and authoritative scores", () => {
     expect(limited.status).toBe(429);
   });
   it("revalidates the session after yielding a valid terminal replay", async () => {
+    // Legacy rules 3 runs still replay under the dealer they were issued with.
     let seed = 1;
-    let proof = terminal(seed);
-    while (proof.moves.length < 25 && seed < 100) proof = terminal(++seed);
+    let proof = terminal(seed, 3);
+    while (proof.moves.length < 25 && seed < 100) proof = terminal(++seed, 3);
     expect(proof.moves.length).toBeGreaterThanOrEqual(25);
     const id = randomUUID();
     db.run(
@@ -489,8 +500,10 @@ describe("bounded yielding replay verifier", () => {
         state = placePiece(state, move.index, move.row, move.col)!.state;
       }
     const controller = new AbortController();
-    const active = replayRankedRun(1, moves, controller.signal);
-    await expect(replayRankedRun(1, moves)).rejects.toMatchObject({
+    const active = replayRankedRun(1, RULES_VERSION, moves, controller.signal);
+    await expect(
+      replayRankedRun(1, RULES_VERSION, moves),
+    ).rejects.toMatchObject({
       status: 429,
       code: "REPLAY_BUSY",
     });
@@ -500,7 +513,7 @@ describe("bounded yielding replay verifier", () => {
       code: "REPLAY_CANCELLED",
     });
     const proof = terminal(1);
-    expect((await replayRankedRun(1, proof.moves)).score).toBe(
+    expect((await replayRankedRun(1, RULES_VERSION, proof.moves)).score).toBe(
       proof.game.score,
     );
   });
@@ -520,7 +533,9 @@ describe("bounded yielding replay verifier", () => {
       yielded = true;
     });
     try {
-      await expect(replayRankedRun(123, moves)).rejects.toMatchObject({
+      await expect(
+        replayRankedRun(123, RULES_VERSION, moves),
+      ).rejects.toMatchObject({
         code: "REPLAY_NOT_TERMINAL",
       });
       expect(yielded).toBe(true);

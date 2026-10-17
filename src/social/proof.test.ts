@@ -3,6 +3,7 @@ import { newGame, placePiece, type GameState } from "../game/engine";
 import type { SaveSnapshot } from "../social-types";
 import { parseBackup } from "../backup";
 import { STORAGE_PREFIX } from "../storage";
+import { witnessed } from "./automation-test-support";
 import {
   SOCIAL_PREFIX,
   MAX_LOCAL_ARCHIVES,
@@ -86,6 +87,14 @@ describe("legacy proof read compatibility", () => {
     expect(loadProof("classic", { ...after, score: 999 })).toBeNull();
     expect(loadProof("classic", { ...after, rng: 9 })).toBeNull();
     expect(sameGame(after, structuredClone(after))).toBe(true);
+  });
+  it("verifies a log under the rules its game was dealt with", () => {
+    const steps = witnessed(123, 9, 3);
+    const game = steps.at(-1)!.after;
+    const proof = { runId: "run-a", moves: steps.map((step) => step.move) };
+    expect(game).toMatchObject({ rulesVersion: 3, round: 4 });
+    expect(validProof(game, proof)).toBe(true);
+    expect(validProof({ ...game, rulesVersion: 4 }, proof)).toBe(false);
   });
   it("keeps ordinary saves playable without promoting damaged legacy or challenge logs", () => {
     const game = newGame(123);

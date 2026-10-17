@@ -36,7 +36,7 @@ try {
   )
     throw new Error("Snapshot integrity check failed.");
   if (
-    ![1, 2, 3].includes(
+    ![1, 2, 3, 4].includes(
       restored.prepare("PRAGMA user_version").get()?.user_version,
     )
   )

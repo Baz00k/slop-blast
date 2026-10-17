@@ -37,13 +37,16 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { AppView } from "./navigation";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import {
+  RULES_VERSION,
   canPlace,
   newGame,
   placePiece,
   previewLines,
   type GameState,
+  type RulesVersion,
 } from "./game/engine";
 import {
+  challengeRules,
   challengeSeed,
   dailySeed,
   loadGame,
@@ -155,13 +158,17 @@ export default function App() {
   // All game-link edits go through the router so later view changes cannot
   // restore stale seed/daily search state from the router's cached location.
   const replaceGameSearch = useCallback(
-    (nextMode: Mode, seed: number, showGame = false) => {
+    (nextMode: Mode, seed: number, rules: RulesVersion, showGame = false) => {
       void routerNavigate({
         to: "/",
         replace: true,
         search: (previous) => ({
           ...previous,
           seed: nextMode === "challenge" ? seed : undefined,
+          rules:
+            nextMode === "challenge" && rules !== RULES_VERSION
+              ? rules
+              : undefined,
           daily: undefined,
           puzzle: undefined,
           ...(showGame ? { view: undefined } : {}),
@@ -215,12 +222,17 @@ export default function App() {
       };
     },
   );
-  const [mode, setMode] = useState<Mode>(initialMode);
-  const [game, setGame] = useState<GameState>(
-    () =>
-      loadGame(keyFor(initialMode, initialSeed)) ??
-      newGame(initialSeed ?? randomSeed()),
+  const [initialRules] = useState(() =>
+    initialChallenge ? challengeRules() : RULES_VERSION,
   );
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [game, setGame] = useState<GameState>(() => {
+    const saved = loadGame(keyFor(initialMode, initialSeed));
+    return saved &&
+      (initialMode !== "challenge" || saved.rulesVersion === initialRules)
+      ? saved
+      : newGame(initialSeed ?? randomSeed(), initialRules);
+  });
   const [settings, setSettings] = useState(loadSettings);
   const [appearance, setAppearance] = useState(() =>
     read<Appearance>(
@@ -283,7 +295,11 @@ export default function App() {
       setEffect(null);
       setDrag(null);
       dragRef.current = null;
-      replaceGameSearch(snapshot.mode, snapshot.game.seed);
+      replaceGameSearch(
+        snapshot.mode,
+        snapshot.game.seed,
+        snapshot.game.rulesVersion,
+      );
     },
     [replaceGameSearch],
   );
@@ -432,8 +448,19 @@ export default function App() {
         : nextMode === "challenge"
           ? (initialChallenge ?? game.seed)
           : randomSeed();
-    replaceGameSearch(nextMode, seed, true);
-    const next = (resume && loadGame(keyFor(nextMode, seed))) || newGame(seed);
+    // A challenge keeps the rules it was shared or started with.
+    const rules =
+      nextMode !== "challenge"
+        ? RULES_VERSION
+        : initialChallenge
+          ? initialRules
+          : game.rulesVersion;
+    replaceGameSearch(nextMode, seed, rules, true);
+    const saved = resume ? loadGame(keyFor(nextMode, seed)) : null;
+    const next =
+      saved && (nextMode !== "challenge" || saved.rulesVersion === rules)
+        ? saved
+        : newGame(seed, rules);
     social.transition(nextMode, next, !!resume);
     setNewBest(null);
     setGame(next);
@@ -622,6 +649,8 @@ export default function App() {
     const url = new URL(location.pathname, location.origin);
     url.searchParams.set("seed", String(game.seed));
     if (mode === "daily") url.searchParams.set("daily", "1");
+    if (game.rulesVersion !== RULES_VERSION)
+      url.searchParams.set("rules", String(game.rulesVersion));
     const text = `I scored ${format(game.score)} in Slop Blast${mode === "daily" ? " Daily" : ""}. Same seed. Your move!`;
     setShareUrl(url.href);
     if (navigator.share) {
@@ -1271,9 +1300,9 @@ export default function App() {
                   <strong>Same seed. Your choices.</strong>
                   <p>
                     Everyone starts with the same three pieces. Identical moves
-                    produce identical future trays; different boards can receive
-                    different trays to keep each new set solvable. No timer or
-                    move limit.
+                    produce identical future trays; different boards receive
+                    different trays, each built for its board and always
+                    solvable. No timer or move limit.
                   </p>
                 </div>
               </div>

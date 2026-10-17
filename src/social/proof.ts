@@ -58,7 +58,10 @@ export function validProof(game: GameState, proof: unknown): proof is RunProof {
   try {
     return sameGame(
       game,
-      verifyReplay(game.seed, candidate.moves, { requireTerminal: false }),
+      verifyReplay(game.seed, candidate.moves, {
+        requireTerminal: false,
+        rulesVersion: game.rulesVersion,
+      }),
     );
   } catch {
     return false;

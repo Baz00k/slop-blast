@@ -1,13 +1,21 @@
-import { BOARD_SIZE, newGame, placePiece, type GameState } from "./engine";
+import {
+  BOARD_SIZE,
+  RULES_VERSION,
+  newGame,
+  placePiece,
+  type GameState,
+  type RulesVersion,
+} from "./engine";
 
 /** Replay wire format; independent of the engine's rulesVersion. */
 export const REPLAY_VERSION = 1;
 
 /**
- * Bound both input inspection and synchronous engine work. Representative v3
- * runs take ~8–14 ms/1,000 moves on the development host; this is not a
- * worst-case latency guarantee. Servers should use a bounded worker pool with
- * request-size, queue, rate and execution-time limits, never the main loop.
+ * Bound both input inspection and synchronous engine work. Representative
+ * runs take ~30 ms/1,000 moves under rules 4 (rules 3: ~8–14 ms) on the
+ * development host; this is not a worst-case latency guarantee. Servers
+ * should use a bounded worker pool with request-size, queue, rate and
+ * execution-time limits, never the main loop.
  * Longer official runs need a separately designed server-verified checkpoint
  * protocol; do not silently truncate proofs or trust client checkpoints.
  */
@@ -50,7 +58,7 @@ export function validateReplayMoves(value: unknown): value is ReplayMove[] {
 
 /**
  * Reconstruct authoritative state solely from a trusted server-issued uint32
- * seed and exact move records. No client score, board, tray or RNG is accepted.
+ * seed, the run's rules version and exact move records. No client score, board, tray or RNG is accepted.
  * Authentication, run ownership/expiry, replay version and seed issuance belong
  * to the caller. Nonterminal verification is explicitly opt-in for saves only;
  * leaderboard submissions must keep the terminal requirement enabled.
@@ -58,7 +66,7 @@ export function validateReplayMoves(value: unknown): value is ReplayMove[] {
 export function verifyReplay(
   seed: number,
   moves: unknown,
-  options: { requireTerminal?: boolean } = {},
+  options: { requireTerminal?: boolean; rulesVersion?: RulesVersion } = {},
 ): GameState {
   if (!integerInRange(seed, 0xffffffff))
     throw new Error("Replay seed must be an unsigned 32-bit integer.");
@@ -69,7 +77,7 @@ export function verifyReplay(
       "Replay must be an array of exact { index, row, col } records with integer index 0–2 and row/col 0–7.",
     );
 
-  let state = newGame(seed);
+  let state = newGame(seed, options.rulesVersion ?? RULES_VERSION);
   for (let offset = 0; offset < moves.length; offset++) {
     if (state.over)
       throw new Error(`Replay move ${offset + 1} occurs after game over.`);

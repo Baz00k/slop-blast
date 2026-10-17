@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  RULES_VERSION,
+  RULES_VERSIONS,
   SHAPES,
+  SHAPES_V4,
   canPlace,
   hasMoves,
   newGame,
@@ -11,13 +14,17 @@ import {
   type Board,
   type GameState,
   type Piece,
+  type RulesVersion,
 } from "./engine";
 
 const mono = (id = "test"): Piece => ({ id, color: 4, shape: [[1]] });
 const empty = (): Board =>
   Array.from({ length: 8 }, () => Array<number>(8).fill(0));
-const fixture = (board = empty()): GameState => ({
-  ...newGame(42),
+const fixture = (
+  board = empty(),
+  rulesVersion: RulesVersion = RULES_VERSION,
+): GameState => ({
+  ...newGame(42, rulesVersion),
   board,
   tray: [mono(), mono("b"), mono("c")],
 });
@@ -44,16 +51,16 @@ describe("catalogue and initialization", () => {
       lines: 0,
       round: 1,
       over: false,
-      rulesVersion: 3,
+      rulesVersion: 4,
     });
     expect(validateGameState(state)).toBe(true);
   });
 
   it("contains unique normalized fixed orientations and the expected families", () => {
-    expect(new Set(SHAPES.map((shape) => JSON.stringify(shape))).size).toBe(
-      SHAPES.length,
+    expect(new Set(SHAPES_V4.map((shape) => JSON.stringify(shape))).size).toBe(
+      SHAPES_V4.length,
     );
-    for (const shape of SHAPES) {
+    for (const shape of SHAPES_V4) {
       expect(shape.every((row) => row.length === shape[0]!.length)).toBe(true);
       expect(shape.flat().every((cell) => cell === 0 || cell === 1)).toBe(true);
       expect(shape[0]!.some(Boolean)).toBe(true);
@@ -71,6 +78,23 @@ describe("catalogue and initialization", () => {
     expect(SHAPES).toContainEqual([
       [1, 1, 1],
       [1, 1, 1],
+    ]);
+    // Rules 4 adds two diagonals and the big corner; rules 3 stays frozen.
+    expect(SHAPES_V4.slice(0, SHAPES.length)).toEqual(SHAPES);
+    expect(SHAPES_V4).toHaveLength(SHAPES.length + 8);
+    expect(SHAPES_V4).toContainEqual([
+      [0, 1],
+      [1, 0],
+    ]);
+    expect(SHAPES_V4).toContainEqual([
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ]);
+    expect(SHAPES_V4).toContainEqual([
+      [1, 1, 1],
+      [0, 0, 1],
+      [0, 0, 1],
     ]);
   });
 
@@ -349,8 +373,13 @@ describe("deterministic dealing and game over", () => {
 });
 
 /** Refill onto a requested stable, nonempty board using the normal public move. */
-function refill(board: Board, seed: number): GameState {
-  const state = fixture(clone(board));
+function refill(
+  board: Board,
+  seed: number,
+  rulesVersion: RulesVersion = RULES_VERSION,
+  round = 1,
+): GameState {
+  const state = { ...fixture(clone(board), rulesVersion), round };
   const row = board.findIndex((cells) => cells.some(Boolean));
   const col = board[row]!.findIndex(Boolean);
   state.board[row]![col] = 0;
@@ -379,12 +408,12 @@ function verifyWitness(state: GameState): void {
   expect(state).toEqual(before);
 }
 
-describe("fair v3 dealing and exact tray proofs", () => {
-  it("samples the weighted full catalogue without the legal-placement small-piece bias", () => {
+describe("fair dealing and exact tray proofs", () => {
+  it("rules 3 samples the weighted full catalogue without the legal-placement small-piece bias", () => {
     const counts = new Map<string, number>();
     let totalCells = 0;
     for (let seed = 0; seed < 1200; seed++) {
-      for (const piece of newGame(seed).tray) {
+      for (const piece of newGame(seed, 3).tray) {
         const key = JSON.stringify(piece!.shape);
         counts.set(key, (counts.get(key) ?? 0) + 1);
         totalCells += piece!.shape.flat().filter(Boolean).length;
@@ -446,39 +475,42 @@ describe("fair v3 dealing and exact tray proofs", () => {
     verifyWitness(state);
   });
 
-  it("guarantees all three pieces across randomized densities and adversarial stable boards", () => {
-    let cursor = 0x12345678;
-    const next = () => {
-      cursor = (Math.imul(cursor, 1664525) + 1013904223) >>> 0;
-      return cursor / 4294967296;
-    };
-    for (let sample = 0; sample < 600; sample++) {
-      const density = (sample % 10) / 10;
-      const board = Array.from({ length: 8 }, (_, r) =>
-        Array.from({ length: 8 }, (_, c) =>
-          r === c ? 0 : next() < density ? 1 + Math.floor(next() * 7) : 0,
-        ),
-      );
-      board[0]![1] = 1;
-      const state = refill(board, cursor);
-      expect(state.board).toEqual(board);
-      expect(state.over).toBe(false);
-      expect(validateGameState(state)).toBe(true);
-      verifyWitness(state);
-    }
-    for (let seed = 0; seed < 60; seed++) {
-      verifyWitness(newGame(seed));
-      for (const board of [
-        Array.from({ length: 8 }, (_, r) =>
-          Array.from({ length: 8 }, (_, c) => +(r !== c)),
-        ),
-        Array.from({ length: 8 }, (_, r) =>
-          Array.from({ length: 8 }, (_, c) => (r + c) % 2),
-        ),
-      ])
-        verifyWitness(refill(board, seed));
-    }
-  });
+  it.each(RULES_VERSIONS)(
+    "rules %s guarantees all three pieces across randomized densities and adversarial stable boards",
+    (rulesVersion) => {
+      let cursor = 0x12345678;
+      const next = () => {
+        cursor = (Math.imul(cursor, 1664525) + 1013904223) >>> 0;
+        return cursor / 4294967296;
+      };
+      for (let sample = 0; sample < 600; sample++) {
+        const density = (sample % 10) / 10;
+        const board = Array.from({ length: 8 }, (_, r) =>
+          Array.from({ length: 8 }, (_, c) =>
+            r === c ? 0 : next() < density ? 1 + Math.floor(next() * 7) : 0,
+          ),
+        );
+        board[0]![1] = 1;
+        const state = refill(board, cursor, rulesVersion);
+        expect(state.board).toEqual(board);
+        expect(state.over).toBe(false);
+        expect(validateGameState(state)).toBe(true);
+        verifyWitness(state);
+      }
+      for (let seed = 0; seed < 60; seed++) {
+        verifyWitness(newGame(seed, rulesVersion));
+        for (const board of [
+          Array.from({ length: 8 }, (_, r) =>
+            Array.from({ length: 8 }, (_, c) => +(r !== c)),
+          ),
+          Array.from({ length: 8 }, (_, r) =>
+            Array.from({ length: 8 }, (_, c) => (r + c) % 2),
+          ),
+        ])
+          verifyWitness(refill(board, seed, rulesVersion));
+      }
+    },
+  );
 
   it("ignores score/history/colors when dealing, but can vary with board occupancy", () => {
     const board = Array.from({ length: 8 }, (_, r) =>
@@ -555,10 +587,127 @@ describe("fair v3 dealing and exact tray proofs", () => {
     durations.sort((a, b) => a - b);
     const p95 = durations[Math.floor(durations.length * 0.95)]!;
     console.info(
-      `V3 refill p95 ${p95.toFixed(3)}ms; 6x cost estimate ${(p95 * 6).toFixed(3)}ms (not browser CPU throttling)`,
+      `Refill p95 ${p95.toFixed(3)}ms; 6x cost estimate ${(p95 * 6).toFixed(3)}ms (not browser CPU throttling)`,
     );
     // Broad CI ceiling; report the 16ms device target rather than making flaky promises.
     expect(p95).toBeLessThan(16);
+  });
+
+  // Ranked runs replay from (seed, rules version, moves): any change to a
+  // version's dealing must ship as a new rules version, never edit these.
+  it.each([
+    [3, 0, "d1217885"],
+    [3, 42, "8198910b"],
+    [3, 0xffffffff, "ac4134c5"],
+    [4, 0, "e5b07c49"],
+    [4, 42, "aec40661"],
+    [4, 0xffffffff, "7a4a7beb"],
+  ] as const)(
+    "rules %s seed %s replays its golden witnessed game",
+    (rulesVersion, seed, expected) => {
+      let state = newGame(seed, rulesVersion);
+      let hash = 0x811c9dc5;
+      const mix = (text: string) => {
+        for (let i = 0; i < text.length; i++)
+          hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+      };
+      for (let round = 0; round < 60 && !state.over; round++) {
+        mix(JSON.stringify(state.tray));
+        for (const { index, row, col } of solveTray(state.board, state.tray)!)
+          state = placePiece(state, index, row, col)!.state;
+      }
+      mix(String(state.score));
+      expect(hash.toString(16).padStart(8, "0")).toBe(expected);
+    },
+  );
+});
+
+/** Rows filled from column 3 rightwards: a 3-wide piece completes them all. */
+function primed(rows: number[]): Board {
+  return empty().map((cells, r) =>
+    cells.map((_, c) => +(rows.includes(r) && c >= 3)),
+  );
+}
+
+/** The most lines, and whether an all clear, any single tray piece offers now. */
+function bestOffer(state: GameState): { lines: number; allClear: boolean } {
+  let lines = 0;
+  let allClear = false;
+  for (const piece of state.tray)
+    for (let row = 0; row < 8; row++)
+      for (let col = 0; col < 8; col++) {
+        if (!canPlace(state.board, piece!, row, col)) continue;
+        const { rows, cols } = previewLines(state.board, piece!, row, col);
+        lines = Math.max(lines, rows.length + cols.length);
+        allClear ||= state.board.every((cells, r) =>
+          cells.every(
+            (cell, c) =>
+              rows.includes(r) ||
+              cols.includes(c) ||
+              (!cell && !piece!.shape[r - row]?.[c - col]),
+          ),
+        );
+      }
+  return { lines, allClear };
+}
+
+function rate(
+  board: Board,
+  rulesVersion: RulesVersion,
+  hit: (offer: { lines: number; allClear: boolean }) => boolean,
+  round = 1,
+): number {
+  let hits = 0;
+  for (let seed = 0; seed < 200; seed++)
+    if (hit(bestOffer(refill(board, seed, rulesVersion, round)))) hits++;
+  return hits / 200;
+}
+
+describe("rewarding v4 trays", () => {
+  it("offers the multi-line clears and all clears a board sets up, easing off in long games and sometimes withholding relief", () => {
+    const multi = (offer: { lines: number }) => offer.lines >= 2;
+    const allClear = (offer: { allClear: boolean }) => offer.allClear;
+    const early = rate(primed([6, 7]), 4, multi);
+    const late = rate(primed([6, 7]), 4, multi, 400);
+    expect(early).toBeGreaterThan(0.9);
+    expect(late).toBeGreaterThan(0.6);
+    expect(late).toBeLessThan(early);
+    expect(rate(primed([6, 7]), 3, multi)).toBeLessThan(0.4);
+    expect(rate(primed([7]), 4, allClear)).toBeGreaterThan(0.6);
+    expect(rate(primed([7]), 3, allClear)).toBeLessThan(0.15);
+    const dry = (offer: { lines: number }) => !offer.lines;
+    expect(rate(primed([0, 1, 2, 3, 4, 5]), 4, dry)).toBeGreaterThan(0.05);
+  });
+
+  it("deals larger chunks than rules 3 across its whole catalogue, keeping diagonals rare", () => {
+    const deal = (rulesVersion: RulesVersion) => {
+      let cells = 0;
+      let diagonals = 0;
+      const shapes = new Set<string>();
+      for (let seed = 0; seed < 1000; seed++)
+        for (const piece of newGame(seed, rulesVersion).tray) {
+          const shape = piece!.shape;
+          const count = shape.flat().filter(Boolean).length;
+          cells += count;
+          if (
+            shape.length > 1 &&
+            count === shape.length &&
+            count === shape[0]!.length
+          )
+            diagonals++;
+          shapes.add(JSON.stringify(shape));
+        }
+      return { cells: cells / 3000, diagonals: diagonals / 3000, shapes };
+    };
+    const v4 = deal(4);
+    const v3 = deal(3);
+    expect(v4.cells).toBeGreaterThan(v3.cells + 0.4);
+    expect(v4.shapes.size).toBe(SHAPES_V4.length);
+    expect(v4.diagonals).toBeGreaterThan(0);
+    expect(v4.diagonals).toBeLessThan(0.03);
+    expect(v3.shapes).toEqual(
+      new Set(SHAPES.map((shape) => JSON.stringify(shape))),
+    );
   });
 });
 
@@ -614,7 +763,7 @@ describe("persisted state validation", () => {
     ["rng", 4294967296],
     ["over", "false"],
     ["rulesVersion", 0],
-    ["rulesVersion", 4],
+    ["rulesVersion", 5],
     ["rulesVersion", null],
     ["rulesVersion", "2"],
   ])("rejects invalid %s = %s", (key, value) => {

@@ -1,10 +1,11 @@
 import { mkdirSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { RULES_VERSIONS } from "../game/engine";
 import { ApiError } from "./http.server";
 
 type Row = Record<string, unknown>;
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const SCHEMA = `
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
@@ -87,7 +88,7 @@ CREATE TABLE runs (
   seed INTEGER NOT NULL,
   mode TEXT NOT NULL CHECK(mode IN ('classic','daily')),
   day TEXT,
-  rules_version INTEGER NOT NULL CHECK(rules_version = 3),
+  rules_version INTEGER NOT NULL CHECK(rules_version = 3), -- relaxed by schema4
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
   proof_hash TEXT,
@@ -181,6 +182,41 @@ CREATE TABLE play_mutations (
 ) STRICT;
 `;
 
+// Rules 4 runs share runs and leaderboards with rules 3. SQLite cannot relax a
+// CHECK in place, so runs is rebuilt; the caller disables foreign keys, without
+// which the DROP would cascade into ranked bests and checkpoints.
+const MIGRATION_4 = `
+CREATE TABLE runs_v4 (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  seed INTEGER NOT NULL,
+  mode TEXT NOT NULL CHECK(mode IN ('classic','daily')),
+  day TEXT,
+  rules_version INTEGER NOT NULL CHECK(rules_version IN (3,4)),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  proof_hash TEXT,
+  score INTEGER,
+  lines INTEGER,
+  moves INTEGER,
+  submitted_at INTEGER,
+  client_run_id TEXT,
+  best_combo INTEGER
+) STRICT;
+INSERT INTO runs_v4 SELECT id,user_id,seed,mode,day,rules_version,created_at,
+  expires_at,proof_hash,score,lines,moves,submitted_at,client_run_id,best_combo
+  FROM runs;
+DROP TABLE runs;
+ALTER TABLE runs_v4 RENAME TO runs;
+CREATE INDEX runs_user ON runs(user_id, submitted_at, expires_at);
+CREATE INDEX runs_ranking ON runs(mode, day, rules_version, score DESC, submitted_at, id);
+CREATE INDEX runs_expiry ON runs(expires_at) WHERE submitted_at IS NULL;
+CREATE UNIQUE INDEX runs_client_run ON runs(user_id,client_run_id) WHERE client_run_id IS NOT NULL;
+`;
+
+/** Ranked rules versions, as an SQL predicate on runs.rules_version. */
+export const RANKED_RULES = `rules_version IN (${RULES_VERSIONS.join(",")})`;
+
 export class SocialDatabase {
   readonly sqlite: DatabaseSync;
   constructor(path: string) {
@@ -189,8 +225,10 @@ export class SocialDatabase {
     this.sqlite = new DatabaseSync(path);
     try {
       if (path !== ":memory:") chmodSync(path, 0o600);
+      // Foreign keys stay off until migrations commit: rebuilding a referenced
+      // table must not cascade. The pragma is a no-op inside a transaction.
       this.sqlite.exec(
-        "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;",
+        "PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;",
       );
       this.transaction(() => {
         const version = Number(
@@ -206,8 +244,15 @@ export class SocialDatabase {
         }
         if (version < 2) this.sqlite.exec(MIGRATION_2);
         if (version < 3) this.sqlite.exec(MIGRATION_3);
+        if (version < 4) this.sqlite.exec(MIGRATION_4);
+        if (
+          version < SCHEMA_VERSION &&
+          this.all("PRAGMA foreign_key_check").length
+        )
+          throw new Error("Social database migration broke relationships.");
         this.sqlite.exec(`PRAGMA user_version=${SCHEMA_VERSION}`);
       });
+      this.sqlite.exec("PRAGMA foreign_keys=ON");
     } catch (error) {
       this.sqlite.close();
       throw error;

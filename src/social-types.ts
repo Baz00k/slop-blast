@@ -1,4 +1,4 @@
-import type { GameState } from "./game/engine";
+import type { GameState, RulesVersion } from "./game/engine";
 
 export type Profile = { id: string; username: string };
 export type SocialSession = {
@@ -57,7 +57,7 @@ export type RankedRun = {
   id: string;
   seed: number;
   mode: "classic" | "daily";
-  rulesVersion: 3;
+  rulesVersion: RulesVersion;
   expiresAt: number;
 };
 export type PasskeyEntry = {

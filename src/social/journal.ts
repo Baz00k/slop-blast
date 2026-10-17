@@ -75,7 +75,10 @@ export class MoveJournal {
     mode: SaveSnapshot["mode"],
     state: GameState,
   ): MoveJournal | null {
-    if (mode === "challenge" || !sameGame(state, newGame(state.seed)))
+    if (
+      mode === "challenge" ||
+      !sameGame(state, newGame(state.seed, state.rulesVersion))
+    )
       return null;
     const journal = new MoveJournal({
       id: clientId(),
@@ -137,7 +140,7 @@ export class MoveJournal {
           base.clientRunId !== id)
       )
         return null;
-      let cursor = base?.state ?? newGame(meta.seed);
+      let cursor = base?.state ?? newGame(meta.seed, meta.state.rulesVersion);
       while (cursor.moves < meta.end)
         cursor = applyMoves(
           cursor,
@@ -154,7 +157,8 @@ export class MoveJournal {
             journal.start + meta.pending.moves.length > state.moves)
         )
           return null;
-        let persisted = meta.checkpoint?.state ?? newGame(meta.seed);
+        let persisted =
+          meta.checkpoint?.state ?? newGame(meta.seed, meta.state.rulesVersion);
         while (persisted.moves < state.moves)
           persisted = applyMoves(
             persisted,
@@ -253,6 +257,10 @@ export class MoveJournal {
     }
     return moves;
   }
+  /** The first board of this journal's game, under the rules it started with. */
+  private origin(): GameState {
+    return newGame(this.meta.seed, this.meta.state.rulesVersion);
+  }
   /** Prove that a saved board is an ancestor of this journal's current tail.
    * Matching a move count/seed alone is not enough to retain an account link. */
   contains(state: GameState): boolean {
@@ -264,7 +272,7 @@ export class MoveJournal {
     )
       return false;
     try {
-      let cursor = this.meta.checkpoint?.state ?? newGame(this.meta.seed);
+      let cursor = this.meta.checkpoint?.state ?? this.origin();
       while (cursor.moves < state.moves)
         cursor = applyMoves(
           cursor,
@@ -337,7 +345,7 @@ export class MoveJournal {
     )
       throw new Error("Invalid game acknowledgement");
     const expected = applyMoves(
-      this.meta.checkpoint?.state ?? newGame(this.meta.seed),
+      this.meta.checkpoint?.state ?? this.origin(),
       this.read(this.start, checkpoint.state.moves - this.start),
     );
     if (!sameGame(expected, checkpoint.state))

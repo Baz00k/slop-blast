@@ -2,7 +2,7 @@ import type { CloudSave, SaveSnapshot } from "../social-types";
 import { validateGameState } from "../game/engine";
 import { validateReplayMoves } from "../game/replay";
 import type { AuthService, Session } from "./auth.server";
-import type { SocialDatabase } from "./db.server";
+import { RANKED_RULES, type SocialDatabase } from "./db.server";
 import { canonical, fail, hash, object, uuid } from "./http.server";
 
 const GAME_FIELDS = [
@@ -162,9 +162,10 @@ export class SavesService {
           user_id: string;
           seed: number;
           mode: string;
+          rules_version: number;
           expires_at: number;
         }>(
-          "SELECT user_id,seed,mode,expires_at FROM runs WHERE id=? AND rules_version=3",
+          `SELECT user_id,seed,mode,rules_version,expires_at FROM runs WHERE id=? AND ${RANKED_RULES}`,
           snapshot.proof.runId,
         );
         if (
@@ -172,6 +173,7 @@ export class SavesService {
           (run.user_id !== user.user_id ||
             run.mode !== snapshot.mode ||
             run.seed !== snapshot.game.seed ||
+            run.rules_version !== snapshot.game.rulesVersion ||
             snapshot.game.moves !== snapshot.proof.moves.length)
         )
           fail(
@@ -195,7 +197,7 @@ export class SavesService {
           expires_at: number;
         }>(
           `SELECT r.user_id,r.seed,r.mode,c.revision,c.state_json,c.expires_at FROM runs r
-           JOIN run_checkpoints c ON c.run_id=r.id WHERE r.id=? AND r.rules_version=3`,
+           JOIN run_checkpoints c ON c.run_id=r.id WHERE r.id=? AND r.${RANKED_RULES}`,
           reference.runId,
         );
         if (
