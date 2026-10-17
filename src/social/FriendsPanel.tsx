@@ -70,12 +70,17 @@ export default function FriendsPanel({
         </div>
       </div>
       {!user ? (
-        <p className="social-copy">
-          Sign in to add friends and manage requests.
-          <Button variant="outline" onClick={onAccount}>
+        <div className="social-copy flex flex-col gap-2.5">
+          <p>Sign in to add friends and manage requests.</p>
+          <Button
+            variant="outline"
+            size="lg"
+            className="w-full"
+            onClick={onAccount}
+          >
             Open Account
           </Button>
-        </p>
+        </div>
       ) : (
         <>
           <form
