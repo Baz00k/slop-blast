@@ -1,4 +1,10 @@
-import { validateGameState, type GameState } from "./game/engine";
+import {
+  RULES_VERSION,
+  RULES_VERSIONS,
+  validateGameState,
+  type GameState,
+  type RulesVersion,
+} from "./game/engine";
 export const STORAGE_PREFIX = "slop:alpha3:";
 
 export type Theme = "classic" | "bloom" | "mono";
@@ -78,6 +84,13 @@ export function dailySeed(date = new Date()): number {
 }
 export function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+}
+/** The rules a challenge link was dealt with; links omit the current rules. */
+export function challengeRules(): RulesVersion {
+  const value = new URLSearchParams(location.search).get("rules");
+  return (
+    RULES_VERSIONS.find((version) => String(version) === value) ?? RULES_VERSION
+  );
 }
 export function challengeSeed(): number | null {
   const value = new URLSearchParams(location.search).get("seed");

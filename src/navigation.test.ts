@@ -14,6 +14,10 @@ it("keeps dedicated screen navigation and existing seeded share links", () => {
       puzzle: 1,
     }),
   ).toEqual({ view: "leaderboards", seed: 4294967295, puzzle: 1 });
+  expect(validateAppSearch({ seed: 711, rules: "3" })).toEqual({
+    seed: 711,
+    rules: 3,
+  });
 });
 
 it("rejects unknown screen state, invalid seeds and unrelated query input", () => {
@@ -23,6 +27,7 @@ it("rejects unknown screen state, invalid seeds and unrelated query input", () =
         view: "bad",
         seed,
         daily: "false",
+        rules: "5",
         token: "private",
       }),
     ).toEqual({});

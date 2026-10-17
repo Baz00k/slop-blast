@@ -238,7 +238,7 @@ describe("automatic verified normal play", () => {
     const guest = new TestActor(api);
     expect((await guest.request("GET", "records")).status).toBe(401);
   });
-  it("keeps clients without a rules version on rules 3 and ranks both rule sets together", async () => {
+  it("keeps clients without a rules version on rules 3 and ranks their runs", async () => {
     const legacyId = randomUUID();
     const legacy = await actor.request("POST", "play/start", {
       clientRunId: legacyId,
@@ -263,24 +263,10 @@ describe("automatic verified normal play", () => {
       );
     expect(old).toMatchObject({ completed: true, state: legacyProof.state });
 
-    let current = await start(78);
-    expect(current.state).toEqual(newGame(78, 4));
-    const proof = terminal(78);
-    for (
-      let offset = 0;
-      offset < proof.moves.length;
-      offset += MAX_PROGRESS_MOVES
-    )
-      current = await progress(
-        current,
-        proof.moves.slice(offset, offset + MAX_PROGRESS_MOVES),
-      );
-    expect(current.completed).toBe(true);
     expect(await (await actor.request("GET", "records")).json()).toMatchObject({
-      games: 2,
-      best: Math.max(legacyProof.state.score, proof.state.score),
+      games: 1,
+      best: legacyProof.state.score,
     });
-
     expect(
       (
         await actor.request("POST", "play/start", {

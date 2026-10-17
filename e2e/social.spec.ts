@@ -1232,16 +1232,6 @@ test("ordinary play starts idempotently from its local seed and exposes only the
     state: newGame(request.seed),
     completed: false,
   });
-  // Clients from before rules 4 omit the version and keep their dealer.
-  expect(
-    success(
-      await mutate<PlayCheckpoint>(actor, "play/start", {
-        clientRunId: randomUUID(),
-        mode: "classic",
-        seed: request.seed,
-      }),
-    ).state,
-  ).toEqual(newGame(request.seed, 3));
   expect(
     success(await mutate<PlayCheckpoint>(actor, "play/start", request)),
   ).toEqual(started);

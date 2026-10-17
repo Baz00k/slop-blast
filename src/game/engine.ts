@@ -572,11 +572,8 @@ function stage(round: number): Stage {
 /** V4 builds every tray constructively, so its solver witness always exists:
  * each slot is chosen among legal placements on the board its predecessors
  * leave, and a cleared board always keeps an empty cell, so the next slot has
- * at least a mono. A per-round mood decides how hard slots chase clears,
- * multi-line clears, all clears and snug, large pieces; generosity eases off
- * over `endgame` rounds. Inputs are only the board, RNG cursor and round, so
- * (seed, moves) replays exactly. Bounded fixed work: at most 19 catalogue
- * scans, no wall clock, score or combo targeting.
+ * at least a mono. Inputs are only the board, RNG cursor and round, so
+ * (seed, moves) replays exactly. Bounded work: at most 19 catalogue scans.
  */
 function dealV4(
   board: Board,

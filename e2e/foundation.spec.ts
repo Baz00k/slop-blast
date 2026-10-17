@@ -354,6 +354,23 @@ test("client hydration preserves existing classic and seeded saves, URL seed, an
   );
 });
 
+test("challenge links keep the rules their game was dealt with", async ({
+  page,
+}) => {
+  const errors = watchClientErrors(page);
+  const legacy = newGame(711, 3);
+  await page.goto("/?seed=711&rules=3");
+  await expectSave(page, challengeKey(711), legacy);
+  const played = await playMove(page, legacy, challengeKey(711));
+  await page.reload();
+  await expect(page).toHaveURL(/\?seed=711&rules=3$/);
+  await expectSave(page, challengeKey(711), played);
+  // A current-rules link to the same seed is a different puzzle.
+  await page.goto("/?seed=711");
+  await expectSave(page, challengeKey(711), newGame(711));
+  expect(errors).toEqual([]);
+});
+
 test("guest play and local saves work without the secure-context randomUUID API", async ({
   page,
 }) => {

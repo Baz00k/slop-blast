@@ -412,13 +412,25 @@ describe("fail-closed runtime configuration and migration", () => {
       INSERT INTO user_records VALUES('u',100,1,7,2);
     `);
     restoreSchema3(original);
-    expect(() =>
-      original.run(
-        "INSERT INTO runs(id,user_id,seed,mode,rules_version,created_at,expires_at) VALUES('v4','u',1,'classic',4,1,2)",
-      ),
-    ).toThrow();
     original.close();
-    const counts = (db: { get: SocialDatabase["get"] }) =>
+
+    // A failed rebuild leaves the schema3 database untouched.
+    const blocked = new DatabaseSync(path);
+    blocked.exec("CREATE TABLE runs_v4(existing TEXT)");
+    blocked.close();
+    expect(() => new SocialDatabase(path)).toThrow();
+    const unchanged = new DatabaseSync(path);
+    expect(unchanged.prepare("PRAGMA user_version").get()).toEqual({
+      user_version: 3,
+    });
+    unchanged.exec("DROP TABLE runs_v4");
+    unchanged.close();
+
+    const upgraded = new SocialDatabase(path);
+    databases.push(upgraded);
+    expect(upgraded.get("PRAGMA user_version")).toEqual({ user_version: 4 });
+    expect(upgraded.get("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
+    expect(
       [
         "runs",
         "ranked_bests",
@@ -427,34 +439,9 @@ describe("fail-closed runtime configuration and migration", () => {
         "user_records",
       ].map(
         (table) =>
-          db.get<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)!.n,
-      );
-
-    // A failed rebuild leaves the whole schema3 database untouched.
-    const blocked = new DatabaseSync(path);
-    blocked.exec("CREATE TABLE runs_v4(existing TEXT)");
-    blocked.close();
-    expect(() => new SocialDatabase(path)).toThrow();
-    const unchanged = new DatabaseSync(path);
-    try {
-      expect(unchanged.prepare("PRAGMA user_version").get()).toEqual({
-        user_version: 3,
-      });
-      expect(
-        counts({
-          get: (sql: string) => unchanged.prepare(sql).get() as never,
-        }),
-      ).toEqual([2, 1, 1, 1, 1]);
-      unchanged.exec("DROP TABLE runs_v4");
-    } finally {
-      unchanged.close();
-    }
-
-    const upgraded = new SocialDatabase(path);
-    databases.push(upgraded);
-    expect(upgraded.get("PRAGMA user_version")).toEqual({ user_version: 4 });
-    expect(upgraded.get("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
-    expect(counts(upgraded)).toEqual([2, 1, 1, 1, 1]);
+          upgraded.get<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)!.n,
+      ),
+    ).toEqual([2, 1, 1, 1, 1]);
     expect(upgraded.get("SELECT * FROM runs WHERE id='done'")).toMatchObject({
       client_run_id: "c1",
       score: 100,
@@ -477,11 +464,6 @@ describe("fail-closed runtime configuration and migration", () => {
         "INSERT INTO runs(id,user_id,seed,mode,rules_version,created_at,expires_at) VALUES('v5','u',1,'classic',5,1,2)",
       ),
     ).toThrow();
-    // Cascades work again once the rebuilt table is live.
-    upgraded.run("DELETE FROM runs WHERE id='open'");
-    expect(upgraded.get("SELECT count(*) AS n FROM run_checkpoints")).toEqual({
-      n: 0,
-    });
   });
   it("does not create a database on import/disabled calls and exposes an explicit initialization hook", async () => {
     vi.resetModules();

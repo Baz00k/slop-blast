@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newGame } from "./game/engine";
 import {
+  challengeRules,
   challengeSeed,
   dailySeed,
   loadGame,
@@ -119,6 +120,18 @@ describe("challenge identity", () => {
     ] as const) {
       vi.stubGlobal("location", { search });
       expect(challengeSeed()).toBe(expected);
+    }
+  });
+
+  it("reads older rules from challenge links and defaults to the current rules", () => {
+    for (const [search, expected] of [
+      ["?seed=711&rules=3", 3],
+      ["?seed=711&rules=4", 4],
+      ["?seed=711", 4],
+      ["?seed=711&rules=5", 4],
+    ] as const) {
+      vi.stubGlobal("location", { search });
+      expect(challengeRules()).toBe(expected);
     }
   });
 });
