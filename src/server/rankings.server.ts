@@ -1,8 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { LeaderboardEntry, RankedRun } from "../social-types";
+import {
+  RULES_VERSION,
+  RULES_VERSIONS,
+  type RulesVersion,
+} from "../game/engine";
 import { validateReplayMoves } from "../game/replay";
 import type { AuthService, Session } from "./auth.server";
-import type { SocialDatabase } from "./db.server";
+import { RANKED_RULES, type SocialDatabase } from "./db.server";
 import { canonical, fail, hash, object, uuid } from "./http.server";
 import { UPDATE_RECORDS } from "./records.server";
 import { replayRankedRun } from "./replay.server";
@@ -14,7 +19,7 @@ type Run = {
   seed: number;
   mode: "classic" | "daily";
   day: string | null;
-  rules_version: number;
+  rules_version: RulesVersion;
   expires_at: number;
   proof_hash: string | null;
   score: number | null;
@@ -26,7 +31,7 @@ type Run = {
 export const UPDATE_RANKED_BEST = `
   INSERT INTO ranked_bests(user_id,mode,day,run_id,score,lines,moves,submitted_at)
   SELECT user_id,mode,coalesce(day,''),id,score,lines,moves,submitted_at
-  FROM runs WHERE id=? AND rules_version=3 AND submitted_at IS NOT NULL
+  FROM runs WHERE id=? AND ${RANKED_RULES} AND submitted_at IS NOT NULL
   ON CONFLICT(user_id,mode,day) DO UPDATE SET
     run_id=excluded.run_id,score=excluded.score,lines=excluded.lines,
     moves=excluded.moves,submitted_at=excluded.submitted_at
@@ -72,16 +77,17 @@ export class RankingsService {
           ? Number(day.replaceAll("-", ""))
           : randomBytes(4).readUInt32BE(),
         mode,
-        rulesVersion: 3,
+        rulesVersion: RULES_VERSION,
         expiresAt: this.now() + 7 * 86_400_000,
       };
       this.db.run(
-        "INSERT INTO runs(id,user_id,seed,mode,day,rules_version,created_at,expires_at) VALUES(?,?,?,?,?,3,?,?)",
+        "INSERT INTO runs(id,user_id,seed,mode,day,rules_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?)",
         result.id,
         user.user_id,
         result.seed,
         mode,
         day,
+        result.rulesVersion,
         this.now(),
         result.expiresAt,
       );
@@ -100,7 +106,10 @@ export class RankingsService {
       user.user_id,
     );
     if (!run) return fail(404, "Ranked run not found.", "RUN_NOT_FOUND");
-    if (run.rules_version !== 3 || run.client_run_id !== null)
+    if (
+      !RULES_VERSIONS.includes(run.rules_version) ||
+      run.client_run_id !== null
+    )
       fail(400, "Unsupported ranked rules version.", "RUN_INVALID");
     const fingerprint = hash(canonical(body.moves));
     if (run.proof_hash) {
@@ -116,7 +125,12 @@ export class RankingsService {
       fail(410, "This ranked run expired.", "RUN_EXPIRED");
     this.db.quota(`scores:${user.user_id}`, 10, 3_600_000, this.now());
     this.db.quota("global:scores", 60, 60_000, this.now());
-    const state = await replayRankedRun(run.seed, body.moves, signal);
+    const state = await replayRankedRun(
+      run.seed,
+      run.rules_version,
+      body.moves,
+      signal,
+    );
     return this.db.transaction(() => {
       this.auth.requireUser(session);
       const current = this.db.get<Run>(

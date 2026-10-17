@@ -10,6 +10,7 @@ import {
 } from "@playwright/test";
 import {
   BOARD_SIZE,
+  RULES_VERSION,
   canPlace,
   newGame,
   placePiece,
@@ -529,6 +530,7 @@ test("a normal signed-in New game saves, resumes after reload and ranks automati
       clientRunId: randomUUID(),
       mode: "classic",
       seed: 42,
+      rulesVersion: RULES_VERSION,
     }),
   );
   success(

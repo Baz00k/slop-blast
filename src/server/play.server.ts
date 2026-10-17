@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { BOARD_SIZE, newGame, type GameState } from "../game/engine";
+import {
+  BOARD_SIZE,
+  RULES_VERSIONS,
+  newGame,
+  type GameState,
+  type RulesVersion,
+} from "../game/engine";
 import { MAX_PROGRESS_MOVES } from "../game/progress";
 import type {
   AccountRecords,
@@ -7,7 +13,7 @@ import type {
   ReplayMove,
 } from "../social-types";
 import type { AuthService, Session } from "./auth.server";
-import type { SocialDatabase } from "./db.server";
+import { RANKED_RULES, type SocialDatabase } from "./db.server";
 import { ApiError, canonical, fail, hash, object, uuid } from "./http.server";
 import { UPDATE_RANKED_BEST, utcDay } from "./rankings.server";
 import { UPDATE_RECORDS } from "./records.server";
@@ -29,7 +35,7 @@ type CheckpointRow = {
 const CHECKPOINT_QUERY = `SELECT r.id,r.client_run_id,r.seed,r.mode,r.submitted_at,
   c.revision,c.state_json,c.expires_at AS checkpoint_expiry
   FROM runs r JOIN run_checkpoints c ON c.run_id=r.id
-  WHERE r.id=? AND r.user_id=? AND r.rules_version=3`;
+  WHERE r.id=? AND r.user_id=? AND r.${RANKED_RULES}`;
 
 function checkpoint(row: CheckpointRow): PlayCheckpoint {
   return {
@@ -124,7 +130,7 @@ export class PlayService {
     return row;
   }
   start(session: Session, body: unknown): PlayCheckpoint {
-    object(body, ["clientRunId", "mode", "seed"]);
+    object(body, ["clientRunId", "mode", "seed"], ["rulesVersion"]);
     const clientRunId = uuid(body.clientRunId);
     if (body.mode !== "classic" && body.mode !== "daily")
       fail(400, "Only Classic and Daily games can be ranked.", "RUN_INVALID");
@@ -134,19 +140,35 @@ export class PlayService {
       (body.seed as number) > 0xffffffff
     )
       fail(400, "Invalid game seed.", "RUN_INVALID");
+    // Clients before rules 4 send no version and keep dealing rules 3 trays;
+    // both rule sets are verified identically and share leaderboards.
+    const rulesVersion = (
+      Object.hasOwn(body, "rulesVersion") ? body.rulesVersion : 3
+    ) as RulesVersion;
+    if (!RULES_VERSIONS.includes(rulesVersion))
+      fail(400, "Unsupported rules version.", "RUN_INVALID");
     const seed = body.seed as number;
     const mode = body.mode;
     const user = this.auth.requireUser(session);
     // Retry lookup precedes the Daily registration window and creation quotas:
     // a registered Daily can resume months later, still under its issued day.
     const existing = (): PlayCheckpoint | undefined => {
-      const prior = this.db.get<{ id: string; seed: number; mode: string }>(
-        "SELECT id,seed,mode FROM runs WHERE user_id=? AND client_run_id=?",
+      const prior = this.db.get<{
+        id: string;
+        seed: number;
+        mode: string;
+        rules_version: number;
+      }>(
+        "SELECT id,seed,mode,rules_version FROM runs WHERE user_id=? AND client_run_id=?",
         user.user_id,
         clientRunId,
       );
       if (prior) {
-        if (prior.seed !== seed || prior.mode !== mode)
+        if (
+          prior.seed !== seed ||
+          prior.mode !== mode ||
+          prior.rules_version !== rulesVersion
+        )
           fail(
             409,
             "Game identifier was already used for another game.",
@@ -201,15 +223,16 @@ export class PlayService {
         }
       }
       const runId = randomUUID();
-      const state = newGame(seed);
+      const state = newGame(seed, rulesVersion);
       this.db.run(
-        "INSERT INTO runs(id,user_id,client_run_id,seed,mode,day,rules_version,created_at,expires_at) VALUES(?,?,?,?,?,?,3,?,?)",
+        "INSERT INTO runs(id,user_id,client_run_id,seed,mode,day,rules_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)",
         runId,
         user.user_id,
         clientRunId,
         seed,
         mode,
         day,
+        rulesVersion,
         this.now(),
         this.now() + CHECKPOINT_IDLE_MS,
       );

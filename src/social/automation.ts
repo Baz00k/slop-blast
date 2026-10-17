@@ -981,6 +981,7 @@ export class GameAutomation {
             clientRunId: journal.meta.id,
             mode: journal.meta.mode,
             seed: journal.meta.seed,
+            rulesVersion: journal.meta.state.rulesVersion,
           },
           () =>
             !journal.meta.checkpoint &&

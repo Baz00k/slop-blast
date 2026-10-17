@@ -1,4 +1,12 @@
-import { newGame, placePiece, solveTray, type GameState } from "../game/engine";
+import {
+  RULES_VERSION,
+  RULES_VERSIONS,
+  newGame,
+  placePiece,
+  solveTray,
+  type GameState,
+  type RulesVersion,
+} from "../game/engine";
 import { validateReplayMoves } from "../game/replay";
 import type {
   AccountRecords,
@@ -18,7 +26,9 @@ export type SaveRequest = {
   mutationId: string;
   snapshot: SaveSnapshot;
 };
-type StartRequest = Pick<PlayCheckpoint, "clientRunId" | "mode" | "seed">;
+type StartRequest = Pick<PlayCheckpoint, "clientRunId" | "mode" | "seed"> & {
+  rulesVersion: RulesVersion;
+};
 type ProgressRequest = NonNullable<JournalMeta["pending"]>;
 // Discriminate logged mutations by endpoint while allowing cross-tab assertions
 // to check an optional runId across all request kinds.
@@ -79,7 +89,8 @@ function isStartRequest(body: unknown): body is StartRequest {
     typeof body.clientRunId === "string" &&
     (body.mode === "classic" || body.mode === "daily") &&
     typeof body.seed === "number" &&
-    Number.isSafeInteger(body.seed)
+    Number.isSafeInteger(body.seed) &&
+    RULES_VERSIONS.includes(body.rulesVersion as RulesVersion)
   );
 }
 function testRequest(path: string, method: string, body: unknown): TestRequest {
@@ -121,8 +132,12 @@ export class MemoryStorage {
     return [...this.values.keys()][index] ?? null;
   }
 }
-export function witnessed(seed: number, count: number) {
-  let state = newGame(seed);
+export function witnessed(
+  seed: number,
+  count: number,
+  rulesVersion: RulesVersion = RULES_VERSION,
+) {
+  let state = newGame(seed, rulesVersion);
   const steps: { before: GameState; after: GameState; move: ReplayMove }[] = [];
   while (steps.length < count) {
     const witness = solveTray(state.board, state.tray);
@@ -259,7 +274,7 @@ export class TestServer {
           mode: body.mode,
           seed: body.seed,
           revision: 0,
-          state: newGame(body.seed),
+          state: newGame(body.seed, body.rulesVersion),
           completed: false,
         };
         this.runs.set(`${this.owner}:${checkpoint.runId}`, checkpoint);

@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame, placePiece, solveTray, type GameState } from "../game/engine";
+import {
+  RULES_VERSION,
+  newGame,
+  placePiece,
+  solveTray,
+  type GameState,
+  type RulesVersion,
+} from "../game/engine";
 import { MAX_PROGRESS_MOVES } from "../game/progress";
 import type { PlayCheckpoint, ReplayMove, SaveSnapshot } from "../social-types";
 import { readSocialConfig } from "./config.server";
@@ -38,6 +45,7 @@ async function start(
     clientRunId,
     mode,
     seed,
+    rulesVersion: RULES_VERSION,
   });
   expect(response.status, await response.clone().text()).toBe(200);
   return (await response.json()) as PlayCheckpoint;
@@ -55,8 +63,8 @@ function solved(state: GameState, count: number) {
   }
   return { moves, state };
 }
-function terminal(seed: number) {
-  let state = newGame(seed);
+function terminal(seed: number, rulesVersion: RulesVersion = RULES_VERSION) {
+  let state = newGame(seed, rulesVersion);
   const moves: ReplayMove[] = [];
   while (!state.over) {
     let placed = false;
@@ -229,6 +237,71 @@ describe("automatic verified normal play", () => {
     );
     const guest = new TestActor(api);
     expect((await guest.request("GET", "records")).status).toBe(401);
+  });
+  it("keeps clients without a rules version on rules 3 and ranks both rule sets together", async () => {
+    const legacyId = randomUUID();
+    const legacy = await actor.request("POST", "play/start", {
+      clientRunId: legacyId,
+      mode: "classic",
+      seed: 77,
+    });
+    expect(legacy.status).toBe(200);
+    let old = (await legacy.json()) as PlayCheckpoint;
+    expect(old.state).toEqual(newGame(77, 3));
+    expect(
+      db.get("SELECT rules_version FROM runs WHERE id=?", old.runId),
+    ).toEqual({ rules_version: 3 });
+    const legacyProof = terminal(77, 3);
+    for (
+      let offset = 0;
+      offset < legacyProof.moves.length;
+      offset += MAX_PROGRESS_MOVES
+    )
+      old = await progress(
+        old,
+        legacyProof.moves.slice(offset, offset + MAX_PROGRESS_MOVES),
+      );
+    expect(old).toMatchObject({ completed: true, state: legacyProof.state });
+
+    let current = await start(78);
+    expect(current.state).toEqual(newGame(78, 4));
+    const proof = terminal(78);
+    for (
+      let offset = 0;
+      offset < proof.moves.length;
+      offset += MAX_PROGRESS_MOVES
+    )
+      current = await progress(
+        current,
+        proof.moves.slice(offset, offset + MAX_PROGRESS_MOVES),
+      );
+    expect(current.completed).toBe(true);
+    expect(await (await actor.request("GET", "records")).json()).toMatchObject({
+      games: 2,
+      best: Math.max(legacyProof.state.score, proof.state.score),
+    });
+
+    expect(
+      (
+        await actor.request("POST", "play/start", {
+          clientRunId: legacyId,
+          mode: "classic",
+          seed: 77,
+          rulesVersion: 4,
+        })
+      ).status,
+    ).toBe(409);
+    for (const rulesVersion of [2, 5, "4", null, 3.5])
+      expect(
+        (
+          await actor.request("POST", "play/start", {
+            clientRunId: randomUUID(),
+            mode: "classic",
+            seed: 1,
+            rulesVersion,
+          })
+        ).status,
+      ).toBe(400);
   });
   it("accepts week-old valid UTC Daily seeds, never invalid/future seeds, and keeps the issued day after midnight", async () => {
     for (const seed of [20261018, 20261008, 20260230, 123])
@@ -672,7 +745,9 @@ describe("post-await authority and verifier bounds", () => {
     await expect(
       api.play.progress(session(), mutation(cp, moves)),
     ).rejects.toMatchObject({ status: 429, code: "REPLAY_BUSY" });
-    await expect(replayRankedRun(1, terminal(1).moves)).rejects.toMatchObject({
+    await expect(
+      replayRankedRun(1, RULES_VERSION, terminal(1).moves),
+    ).rejects.toMatchObject({
       status: 429,
       code: "REPLAY_BUSY",
     });
@@ -981,6 +1056,7 @@ describe("mode slots and verified cloud references", () => {
       clientRunId: cp.clientRunId,
       mode: cp.mode,
       seed: cp.seed,
+      rulesVersion: cp.state.rulesVersion,
     });
     expect(expired.status).toBe(410);
     expect((await expired.json()).code).toBe("RUN_EXPIRED");

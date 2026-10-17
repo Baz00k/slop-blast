@@ -165,6 +165,24 @@ describe("segmented move journal", () => {
       MoveJournal.load(journal.meta.id, { ...long[1]!.after, score: 999 }),
     ).toBeNull();
   });
+  it("continues a rules 3 game under rules 3 and rejects a rules 4 acknowledgement", () => {
+    const steps = witnessed(99, 12, 3);
+    const journal = MoveJournal.fresh("classic", newGame(99, 3))!;
+    expect(journal).not.toBeNull();
+    const start = { ...initial(journal), state: newGame(99, 3) };
+    expect(() =>
+      journal.acknowledge({ ...start, state: newGame(99, 4) }),
+    ).toThrow();
+    journal.acknowledge(start);
+    for (const step of steps)
+      journal.append(step.before, step.after, step.move);
+    const last = steps.at(-1)!.after;
+    expect(last.rulesVersion).toBe(3);
+    const reloaded = MoveJournal.load(journal.meta.id, last)!;
+    expect(reloaded.contains(steps[5]!.after)).toBe(true);
+    reloaded.acknowledge({ ...start, revision: 1, state: last });
+    expect(reloaded.meta.checkpoint!.state).toEqual(last);
+  });
   it("proves stored ancestors after reload without accepting a different board or missing history", () => {
     const journal = MoveJournal.fresh("classic", newGame(99))!;
     journal.acknowledge(initial(journal));

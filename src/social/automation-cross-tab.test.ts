@@ -64,6 +64,7 @@ async function queuedTerminal(server: TestServer, seed = 20261016) {
       clientRunId: journal.meta.id,
       mode: "daily",
       seed,
+      rulesVersion: journal.meta.state.rulesVersion,
     }),
   );
   playJournal(journal, terminal(seed));

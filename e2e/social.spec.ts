@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 import {
   BOARD_SIZE,
+  RULES_VERSION,
   canPlace,
   newGame,
   placePiece,
@@ -590,7 +591,7 @@ test("CSRF tokens are session-bound and mutations require an exact trusted Origi
   const run = success(
     await mutate<RankedRun>(actor, "runs", { mode: "classic" }),
   );
-  expect(run.rulesVersion).toBe(3);
+  expect(run.rulesVersion).toBe(RULES_VERSION);
 });
 
 test("registration and authentication challenges cannot cross sessions or be reused", async ({
@@ -1001,7 +1002,7 @@ test("ranked runs reject illegal, incomplete, foreign, and fabricated proofs wit
   );
   expect(run).toMatchObject({
     mode: "classic",
-    rulesVersion: 3,
+    rulesVersion: RULES_VERSION,
     seed: expect.any(Number),
   });
   rejected(await mutate(actor, "runs", { mode: "challenge" }));
@@ -1150,7 +1151,7 @@ test("daily runs use the UTC seed and verified terminal scores stay in the daily
   const possibleSeeds = [before, after].map((day) =>
     Number(day.replaceAll("-", "")),
   );
-  expect(run).toMatchObject({ mode: "daily", rulesVersion: 3 });
+  expect(run).toMatchObject({ mode: "daily", rulesVersion: RULES_VERSION });
   expect(possibleSeeds).toContain(run.seed);
   const proof = terminalReplay(run.seed);
   expect(
@@ -1202,7 +1203,12 @@ test("ordinary play starts idempotently from its local seed and exposes only the
   const outsider = await makeActor();
   await register(actor);
   await register(outsider);
-  const request = { clientRunId: randomUUID(), mode: "classic", seed: 219781 };
+  const request = {
+    clientRunId: randomUUID(),
+    mode: "classic",
+    seed: 219781,
+    rulesVersion: RULES_VERSION,
+  };
   rejected(await api(actor.page, "play/start", "POST", request), [403]);
   rejected(
     await api(
@@ -1226,6 +1232,16 @@ test("ordinary play starts idempotently from its local seed and exposes only the
     state: newGame(request.seed),
     completed: false,
   });
+  // Clients from before rules 4 omit the version and keep their dealer.
+  expect(
+    success(
+      await mutate<PlayCheckpoint>(actor, "play/start", {
+        clientRunId: randomUUID(),
+        mode: "classic",
+        seed: request.seed,
+      }),
+    ).state,
+  ).toEqual(newGame(request.seed, 3));
   expect(
     success(await mutate<PlayCheckpoint>(actor, "play/start", request)),
   ).toEqual(started);
@@ -1383,6 +1399,7 @@ test("a terminal progress acknowledgement automatically ranks once and derives a
       clientRunId: randomUUID(),
       mode: "classic",
       seed,
+      rulesVersion: RULES_VERSION,
     }),
   );
   const replay = terminalReplay(seed);

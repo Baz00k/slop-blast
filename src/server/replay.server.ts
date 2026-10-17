@@ -1,5 +1,11 @@
 import { setImmediate as yieldTurn } from "node:timers/promises";
-import { newGame, placePiece, type GameState } from "../game/engine";
+import {
+  RULES_VERSIONS,
+  newGame,
+  placePiece,
+  type GameState,
+  type RulesVersion,
+} from "../game/engine";
 import {
   MAX_REPLAY_MOVES,
   validateReplayMoves,
@@ -8,7 +14,8 @@ import {
 import { ApiError, fail } from "./http.server";
 
 // No pending queue or unbounded synchronous 2,000-placement request. Each
-// placement itself is bounded by the engine's fixed six 9,000-node searches.
+// placement itself is bounded by the engine's fixed dealing work: six
+// 1,500-node searches (rules 3) or 19 catalogue scans (rules 4).
 // This gate is process-wide, not per user/service instance.
 let active = false;
 export const REPLAY_BUDGET_MS = 2_000;
@@ -17,6 +24,7 @@ export { MAX_REPLAY_MOVES };
 
 export async function replayRankedRun(
   seed: number,
+  rulesVersion: RulesVersion,
   moves: unknown,
   signal?: AbortSignal,
 ): Promise<GameState> {
@@ -28,7 +36,15 @@ export async function replayRankedRun(
     );
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     fail(400, "Invalid run seed.", "REPLAY_INVALID");
-  return verifyPlacements(newGame(seed), moves, true, false, signal);
+  if (!RULES_VERSIONS.includes(rulesVersion))
+    fail(400, "Unsupported ranked rules version.", "REPLAY_INVALID");
+  return verifyPlacements(
+    newGame(seed, rulesVersion),
+    moves,
+    true,
+    false,
+    signal,
+  );
 }
 
 /** Checkpoint batches share the legacy verifier's process-wide active gate. */

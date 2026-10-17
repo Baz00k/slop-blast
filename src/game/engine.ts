@@ -1,8 +1,12 @@
 export type Cell = number;
 export type Board = Cell[][];
 export type Piece = { id: string; shape: number[][]; color: number };
+/** 3 deals plain weighted trays; 4 deals reward-seeking trays. Both stay playable. */
+export type RulesVersion = 3 | 4;
+export const RULES_VERSION: RulesVersion = 4;
+export const RULES_VERSIONS: readonly RulesVersion[] = [3, 4];
 export type GameState = {
-  rulesVersion: 3;
+  rulesVersion: RulesVersion;
   board: Board;
   tray: (Piece | null)[];
   score: number;
@@ -238,6 +242,7 @@ function weightedIndex(indices: number[], value: number): number {
 const SHAPE_INDICES = SHAPES.map((_, index) => index);
 
 /** V3 proposes entire weighted triples, accepting only complete solver witnesses.
+ * Retained unchanged so games started under rules 3 replay and continue exactly.
  * Six deterministic, work-bounded attempts precede a constructive fallback.
  * No score/history targeting, wall-clock cutoff, or whole-game survival claim.
  * In the fallback three simulated placements form a witness, even through clears.
@@ -245,7 +250,7 @@ const SHAPE_INDICES = SHAPES.map((_, index) => index);
  * board after clearing, so the mono guarantees the next step always exists.
  * The same seed AND moves replay identically, not a board-independent sequence.
  */
-function fairDeal(
+function dealV3(
   board: Board,
   rng: number,
   round: number,
@@ -291,7 +296,15 @@ function fairDeal(
     shapes.push(SHAPES[candidate.index]!);
     working = placeAndClear(working, placement);
   }
-  // Hide the construction order without changing its guaranteed existence.
+  return finishTray(shapes, rng, round);
+}
+
+/** Hide the construction order without changing its guaranteed existence. */
+function finishTray(
+  shapes: number[][][],
+  rng: number,
+  round: number,
+): { rng: number; tray: Piece[] } {
   for (let i = shapes.length - 1; i > 0; i--) {
     const draw = random(rng);
     rng = draw.rng;
@@ -310,14 +323,325 @@ function fairDeal(
   return { rng, tray };
 }
 
-export function newGame(seed: number): GameState {
+// V4 dealer boards are eight 8-bit row masks: bit c of rows[r] is cell (r, c).
+// Values, weights and draws stay integral or exact IEEE arithmetic, so browsers
+// and the server deal identically; never use transcendental Math functions here.
+type Rows = number[];
+type DealShape = {
+  shape: number[][];
+  rows: number[];
+  height: number;
+  width: number;
+  cells: number;
+  family: number;
+  weight: number;
+};
+type Option = { shape: DealShape; value: number; row: number; col: number };
+/** plan: look one slot ahead for set-ups; feed: chase reward; cold: plain draw. */
+type Slot = "plan" | "feed" | "cold";
+
+const FULL_ROW = (1 << BOARD_SIZE) - 1;
+const POPCOUNT = Uint8Array.from({ length: FULL_ROW + 1 }, (_, value) => {
+  let count = 0;
+  for (; value; value &= value - 1) count++;
+  return count;
+});
+
+/** Tuned with seeded bot simulations; see the engine tests for the invariants. */
+const DEAL = {
+  // A clear of n lines is worth 60n + 90n², so multi-line clears dominate.
+  line: 60,
+  lineSquared: 90,
+  allClear: 900,
+  contact: 3,
+  hole: 25,
+  // Feed slots choose among options within `spread` of the best.
+  spread: 180,
+  repeatShape: 140,
+  repeatFamily: 50,
+  lookahead: 8,
+  // Cold draws by cell count: favour large chunks over fragments.
+  coldWeights: [0, 1, 2, 3, 5, 6, 10, 0, 0, 10],
+  // Mood odds in permille (cold is the remainder) and per-cell value, eased
+  // linearly from round 1 to `ramp`, then to `endgame`, then held.
+  ramp: 60,
+  endgame: 240,
+  early: { jackpot: 150, feed: 550, mixed: 250, cell: 30 },
+  mid: { jackpot: 100, feed: 400, mixed: 350, cell: 36 },
+  late: { jackpot: 40, feed: 200, mixed: 360, cell: 40 },
+};
+type Stage = typeof DEAL.early;
+
+const familyIds = new Map<string, number>();
+const DEAL_SHAPES: DealShape[] = SHAPES.map((shape) => {
+  const family = rotations(shape)
+    .map((item) => JSON.stringify(item))
+    .sort()[0]!;
+  if (!familyIds.has(family)) familyIds.set(family, familyIds.size);
+  const cells = shape.flat().filter(Boolean).length;
+  return {
+    shape,
+    rows: shape.map((cells) =>
+      cells.reduce((mask, cell, col) => (cell ? mask | (1 << col) : mask), 0),
+    ),
+    height: shape.length,
+    width: shape[0]!.length,
+    cells,
+    family: familyIds.get(family)!,
+    weight: DEAL.coldWeights[cells]!,
+  };
+});
+
+function boardRows(board: Board): Rows {
+  return board.map((cells) =>
+    cells.reduce((mask, cell, col) => (cell ? mask | (1 << col) : mask), 0),
+  );
+}
+
+function fitsRows(board: Rows, shape: DealShape, row: number, col: number) {
+  for (let r = 0; r < shape.height; r++)
+    if (board[row + r]! & (shape.rows[r]! << col)) return false;
+  return true;
+}
+
+/** Writes the placed, simultaneously cleared board into `out`; returns lines. */
+function settle(
+  board: Rows,
+  shape: DealShape,
+  row: number,
+  col: number,
+  out: Rows,
+): number {
+  let columns = FULL_ROW;
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    const offset = r - row;
+    out[r] =
+      offset >= 0 && offset < shape.height
+        ? board[r]! | (shape.rows[offset]! << col)
+        : board[r]!;
+    columns &= out[r]!;
+  }
+  let lines = POPCOUNT[columns]!;
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    if (out[r] === FULL_ROW) {
+      lines++;
+      out[r] = 0;
+    } else out[r]! &= ~columns;
+  }
+  return lines;
+}
+
+/** Piece edges against walls or filled cells: snug fits feel deliberate. */
+function contact(board: Rows, shape: DealShape, row: number, col: number) {
+  let edges = 0;
+  for (let r = 0; r < shape.height; r++) {
+    const at = row + r;
+    const mask = shape.rows[r]! << col;
+    const cells = board[at]!;
+    edges +=
+      POPCOUNT[mask & (((cells << 1) | 1) & FULL_ROW)]! +
+      POPCOUNT[mask & ((cells >> 1) | (1 << (BOARD_SIZE - 1)))]! +
+      POPCOUNT[mask & (at ? board[at - 1]! : FULL_ROW)]! +
+      POPCOUNT[mask & (at < BOARD_SIZE - 1 ? board[at + 1]! : FULL_ROW)]!;
+  }
+  return edges;
+}
+
+/** Enclosed single cells, which only a mono can fill. */
+function holes(board: Rows): number {
+  let count = 0;
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    const cells = board[r]!;
+    count +=
+      POPCOUNT[
+        ~cells &
+          ((cells << 1) | 1) &
+          ((cells >> 1) | (1 << (BOARD_SIZE - 1))) &
+          (r ? board[r - 1]! : FULL_ROW) &
+          (r < BOARD_SIZE - 1 ? board[r + 1]! : FULL_ROW) &
+          FULL_ROW
+      ]!;
+  }
+  return count;
+}
+
+/** Each fitting shape with its most rewarding placement, in catalogue order. */
+function rankOptions(board: Rows, cellValue: number): Option[] {
+  const out: Rows = Array<number>(BOARD_SIZE).fill(0);
+  const options: Option[] = [];
+  for (const shape of DEAL_SHAPES) {
+    let best: Option | null = null;
+    for (let row = 0; row <= BOARD_SIZE - shape.height; row++) {
+      for (let col = 0; col <= BOARD_SIZE - shape.width; col++) {
+        if (!fitsRows(board, shape, row, col)) continue;
+        const lines = settle(board, shape, row, col, out);
+        const value =
+          lines * DEAL.line +
+          lines * lines * DEAL.lineSquared +
+          shape.cells * cellValue +
+          contact(board, shape, row, col) * DEAL.contact -
+          holes(out) * DEAL.hole +
+          (out.every((cells) => !cells) ? DEAL.allClear : 0);
+        if (!best || value > best.value) best = { shape, value, row, col };
+      }
+    }
+    if (best) options.push(best);
+  }
+  return options;
+}
+
+/** Integer-weighted choice; `value` is a uniform draw in [0, 1). */
+function pick<T>(items: T[], weights: number[], value: number): T {
+  let remaining = Math.floor(
+    value * weights.reduce((sum, weight) => sum + weight, 0),
+  );
+  for (let i = 0; i < items.length; i++) {
+    remaining -= weights[i]!;
+    if (remaining < 0) return items[i]!;
+  }
+  return items[items.length - 1]!;
+}
+
+/** Favour the most rewarding shapes; repeat within a tray only reluctantly. */
+function feedOption(options: Option[], dealt: DealShape[], value: number) {
+  const scored = options.map(
+    (option) =>
+      option.value -
+      dealt.reduce(
+        (penalty, shape) =>
+          penalty +
+          (shape === option.shape
+            ? DEAL.repeatShape
+            : shape.family === option.shape.family
+              ? DEAL.repeatFamily
+              : 0),
+        0,
+      ),
+  );
+  const floor = Math.max(...scored) - DEAL.spread;
+  return pick(
+    options,
+    scored.map((score) => (score > floor ? (score - floor) ** 2 : 0)),
+    value,
+  );
+}
+
+/** The top options by value plus their best follow-up: set-up, then payoff. */
+function planOption(board: Rows, options: Option[], cellValue: number) {
+  const next: Rows = Array<number>(BOARD_SIZE).fill(0);
+  let chosen = options[0]!;
+  let best = -Infinity;
+  // Array sort is stable, so ties keep catalogue order on every engine.
+  for (const option of [...options]
+    .sort((a, b) => b.value - a.value)
+    .slice(0, DEAL.lookahead)) {
+    settle(board, option.shape, option.row, option.col, next);
+    let follow = 0;
+    for (const candidate of rankOptions(next, cellValue))
+      if (candidate.shape !== option.shape)
+        follow = Math.max(follow, candidate.value);
+    if (option.value + follow > best) {
+      best = option.value + follow;
+      chosen = option;
+    }
+  }
+  return chosen;
+}
+
+/** Piecewise-linear schedule from round 1 to `ramp` to `endgame`. */
+function stage(round: number): Stage {
+  const [from, to, step, span] =
+    round <= DEAL.ramp
+      ? [DEAL.early, DEAL.mid, round - 1, DEAL.ramp - 1]
+      : [
+          DEAL.mid,
+          DEAL.late,
+          Math.min(round, DEAL.endgame) - DEAL.ramp,
+          DEAL.endgame - DEAL.ramp,
+        ];
+  const at = (key: keyof Stage) =>
+    from[key] + Math.trunc(((to[key] - from[key]) * step) / span);
+  return {
+    jackpot: at("jackpot"),
+    feed: at("feed"),
+    mixed: at("mixed"),
+    cell: at("cell"),
+  };
+}
+
+/** V4 builds every tray constructively, so its solver witness always exists:
+ * each slot is chosen among legal placements on the board its predecessors
+ * leave, and a cleared board always keeps an empty cell, so the next slot has
+ * at least a mono. A per-round mood decides how hard slots chase clears,
+ * multi-line clears, all clears and snug, large pieces; generosity eases off
+ * over `endgame` rounds. Inputs are only the board, RNG cursor and round, so
+ * (seed, moves) replays exactly. Bounded fixed work: at most 19 catalogue
+ * scans, no wall clock, score or combo targeting.
+ */
+function dealV4(
+  board: Board,
+  rng: number,
+  round: number,
+): { rng: number; tray: Piece[] } {
+  const at = stage(round);
+  const moodDraw = random(rng);
+  rng = moodDraw.rng;
+  const draw = Math.floor(moodDraw.value * 1000);
+  let slots: Slot[];
+  if (draw < at.jackpot) slots = ["plan", "plan", "feed"];
+  else if (draw < at.jackpot + at.feed) slots = ["feed", "feed", "feed"];
+  else if (draw < at.jackpot + at.feed + at.mixed) {
+    const coldDraw = random(rng);
+    rng = coldDraw.rng;
+    slots = ["feed", "feed", "feed"];
+    slots[Math.floor(coldDraw.value * 3)] = "cold";
+  } else slots = ["cold", "cold", "cold"];
+
+  let working = boardRows(board);
+  const dealt: DealShape[] = [];
+  for (const slot of slots) {
+    const options = rankOptions(working, at.cell);
+    // Unreachable on engine-produced (simultaneously cleared) boards.
+    if (!options.length) throw new Error("Cannot deal on a full board");
+    let option: Option;
+    if (slot === "plan") option = planOption(working, options, at.cell);
+    else {
+      const slotDraw = random(rng);
+      rng = slotDraw.rng;
+      option =
+        slot === "feed"
+          ? feedOption(options, dealt, slotDraw.value)
+          : pick(
+              options,
+              options.map((option) => option.shape.weight),
+              slotDraw.value,
+            );
+    }
+    const next: Rows = Array<number>(BOARD_SIZE).fill(0);
+    settle(working, option.shape, option.row, option.col, next);
+    dealt.push(option.shape);
+    working = next;
+  }
+  return finishTray(
+    dealt.map((shape) => shape.shape),
+    rng,
+    round,
+  );
+}
+
+const DEALERS = { 3: dealV3, 4: dealV4 } as const;
+
+export function newGame(
+  seed: number,
+  rulesVersion: RulesVersion = RULES_VERSION,
+): GameState {
   const normalizedSeed = seed >>> 0;
   const board = Array.from({ length: BOARD_SIZE }, () =>
     Array<number>(BOARD_SIZE).fill(0),
   );
-  const first = fairDeal(board, normalizedSeed, 1);
+  const first = DEALERS[rulesVersion](board, normalizedSeed, 1);
   return {
-    rulesVersion: 3,
+    rulesVersion,
     board,
     tray: first.tray,
     score: 0,
@@ -463,7 +787,7 @@ export function placePiece(
   let round = state.round;
   if (tray.every((item) => item === null)) {
     round++;
-    const next = fairDeal(board, rng, round);
+    const next = DEALERS[state.rulesVersion](board, rng, round);
     tray = next.tray;
     rng = next.rng;
   }
@@ -521,7 +845,8 @@ function validShape(value: unknown): value is number[][] {
 export function validateGameState(value: unknown): value is GameState {
   if (!value || typeof value !== "object") return false;
   const state = value as Record<string, unknown>;
-  if (state.rulesVersion !== 3) return false;
+  if (!RULES_VERSIONS.includes(state.rulesVersion as RulesVersion))
+    return false;
   // Finite Daily saves used different boards and must not resume as Classic.
   if ("goal" in state) return false;
   if (

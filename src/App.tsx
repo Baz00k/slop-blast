@@ -1263,9 +1263,9 @@ export default function App() {
                   <strong>Same seed. Your choices.</strong>
                   <p>
                     Everyone starts with the same three pieces. Identical moves
-                    produce identical future trays; different boards can receive
-                    different trays to keep each new set solvable. No timer or
-                    move limit.
+                    produce identical future trays; different boards receive
+                    different trays, each built for its board and always
+                    solvable. No timer or move limit.
                   </p>
                 </div>
               </div>
