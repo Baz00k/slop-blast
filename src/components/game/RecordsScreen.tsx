@@ -15,7 +15,7 @@ export default function RecordsScreen({
   return (
     <>
       <h2 className="my-5 text-2xl font-bold">Records</h2>
-      <p className="modal-intro">
+      <p className="mb-6 text-sm/relaxed text-muted-foreground">
         {accountRecords
           ? "Your account records."
           : "Your records on this device."}
@@ -63,7 +63,7 @@ export default function RecordsScreen({
           ))}
         </div>
       )}
-      <p className="fine-print">
+      <p className="my-5 text-xs/relaxed text-muted-foreground">
         {accountRecords
           ? "Account records include completed, verified Classic and Daily games."
           : "Device records include Classic, Daily and friend challenges."}

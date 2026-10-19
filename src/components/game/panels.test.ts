@@ -113,8 +113,8 @@ describe("game panels", () => {
     );
     expect(markup).toContain("grid-template-columns:repeat(2, 30px)");
     expect(markup).toContain("grid-auto-rows:30px");
-    expect(markup.match(/block color-2/g)).toHaveLength(3);
-    expect(markup.match(/piece-space/g)).toHaveLength(1);
+    expect(markup.match(/\[--block-color:var\(--color2\)\]/g)).toHaveLength(3);
+    expect(markup.match(/invisible/g)).toHaveLength(1);
     expect(markup).toContain('aria-hidden="true"');
   });
 });

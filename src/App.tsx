@@ -71,6 +71,7 @@ import { Input } from "@/components/ui/input";
 import GameRail from "@/components/game/GameRail";
 import HelpPanel from "@/components/game/HelpPanel";
 import PieceView from "@/components/game/PieceView";
+import { blockColor, blockMaterial } from "@/components/game/block";
 import Score from "@/components/game/Score";
 import UpdateNotice from "@/components/game/UpdateNotice";
 import { dragLift, dragPosition, visitHeadline } from "./interaction";
@@ -213,7 +214,40 @@ function HeaderPageLink({
 }
 
 const toolbarButton =
-  "min-w-11 px-1.5 text-[11px] text-muted-foreground hover:text-foreground short-landscape:gap-1 short-landscape:px-0.5 short-landscape:text-[10px]";
+  "min-w-11 px-1.5 text-[11px] text-muted-foreground hover:text-foreground compact:landscape:gap-1 compact:landscape:px-0.5 compact:landscape:text-[10px]";
+
+const notice =
+  "fixed left-1/2 z-80 flex w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-xs/normal text-foreground shadow-xl";
+
+// Phones size the board from the height left over by the controls around it.
+const landscapeBoard =
+  "[--land-board:min(calc(var(--app-height)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_2.5rem),calc(100vw_-_env(safe-area-inset-left)_-_env(safe-area-inset-right)_-_19.5rem))]";
+
+const scoreSide =
+  "flex items-center gap-2 compact:gap-1 compact:[&>svg]:size-4 [&>span]:flex [&>span]:flex-col [&>span]:gap-1 [&>span]:text-2xs [&>span]:font-semibold [&>span]:tracking-widest compact:[&>span]:leading-3 compact:[&>span]:tracking-wider [&_strong]:font-display [&_strong]:text-lg [&_strong]:leading-tight";
+
+/** A board cell: a placed block, a ghost of the held piece, or empty. */
+function cellClass(
+  value: number,
+  ghostColor: number,
+  line: boolean,
+  cleared: boolean,
+) {
+  return cn(
+    "relative min-h-0 min-w-0 touch-none rounded-sm p-0 transition-[background-color,box-shadow] duration-100",
+    blockColor[value || ghostColor],
+    value
+      ? blockMaterial
+      : line
+        ? "bg-[color-mix(in_srgb,var(--block-color,var(--color-emerald-200)),white_15%)] shadow-[0_0_8px_var(--color-emerald-100)] shadow-emerald-100/35 inset-ring inset-ring-white/45"
+        : ghostColor
+          ? "bg-(--block-color)/40 inset-ring inset-ring-(--block-color)/75"
+          : "bg-cell",
+    line &&
+      "line-preview before:pointer-events-none before:absolute before:inset-0 before:z-2 before:rounded-[inherit] before:bg-accent/35 before:shadow-[0_0_10px_var(--color-accent)] before:shadow-accent/65 before:inset-ring-2 before:inset-ring-accent",
+    cleared ? "animate-clear-cell" : value && "animate-block-in",
+  );
+}
 
 export default function App() {
   const router = useRouter();
@@ -729,16 +763,29 @@ export default function App() {
 
   return (
     <AppContext value={appContext}>
-      <div className={`app-shell ${onGame ? "" : "showing-screen"}`}>
-        <aside className="sidebar">
-          <Link className="brand" to="/" aria-label="Slop Blast home">
-            <img src="/icon.svg" alt="" />
+      <div
+        className={cn(
+          "app-shell min-h-(--app-height) bg-background text-foreground",
+          "compact:flex compact:h-(--app-height) compact:min-h-0 compact:w-full compact:flex-col compact:overflow-hidden compact:overscroll-none compact:pt-[env(safe-area-inset-top)] compact:pr-[env(safe-area-inset-right)] compact:pb-[env(safe-area-inset-bottom)] compact:pl-[env(safe-area-inset-left)]",
+          "compact:landscape:flex-row",
+        )}
+      >
+        <aside className="fixed inset-y-0 left-0 z-3 flex w-56 flex-col border-r border-border bg-card px-5 pt-8 pb-6 max-xl:w-48 max-xl:px-3.5 compact:hidden">
+          <Link
+            className="flex items-center gap-2.5 font-display text-2xl font-extrabold tracking-tighter whitespace-nowrap max-xl:gap-2"
+            to="/"
+            aria-label="Slop Blast home"
+          >
+            <img src="/icon.svg" alt="" className="size-9 rounded-lg" />
             <span>
-              slop<span className="brand-light">blast</span>
-              <span className="brand-period">.</span>
+              slop<span className="font-medium">blast</span>
+              <span className="text-accent">.</span>
             </span>
           </Link>
-          <nav aria-label="Main navigation" className="flex flex-col gap-2">
+          <nav
+            aria-label="Main navigation"
+            className="mt-8 flex flex-col gap-2"
+          >
             <NavLink layout="sidebar" to="/" icon={Grid2X2} label="Classic" />
             <NavLink layout="sidebar" to="/daily" icon={Sun} label="Daily" />
             {accountsEnabled && (
@@ -779,39 +826,65 @@ export default function App() {
               label="Settings"
             />
           </nav>
-          <div className="sidebar-bottom">
+          <div className="mt-auto">
             {!installed && (
               <Button
                 variant="outline"
                 size="lg"
                 className="w-full justify-start gap-2.5 text-[11px]"
-
                 onClick={() => void install()}
               >
                 <ArrowDownToLine /> Install the app{" "}
                 <ChevronRight className="ml-auto" />
               </Button>
             )}
-            <div className="sidebar-footer">
-              <span>Slop Blast {version}</span>
+            <div className="mx-1 mt-6 text-2xs text-muted-foreground">
+              Slop Blast {version}
             </div>
           </div>
         </aside>
 
-        <main className="main-content">
-          <header className="page-header">
-            <div>
-              <h1 className="desktop-title font-bold">{headline}</h1>
-              <h1 className="mobile-title font-bold">Slop Blast</h1>
+        <main
+          className={cn(
+            "ml-56 max-w-384 px-10 pt-9 pb-6 max-xl:ml-48 max-xl:px-6 max-xl:py-7",
+            "compact:ml-0 compact:flex compact:min-h-0 compact:w-full compact:max-w-none compact:flex-1 compact:touch-none compact:flex-col compact:items-center compact:justify-center compact:overflow-hidden compact:px-2.5 compact:pt-2 compact:pb-0 compact:landscape:flex-row compact:landscape:p-2",
+            // A page replaces the board and scrolls inside the main pane.
+            !onGame &&
+              "flex h-(--app-height) min-h-0 flex-col overflow-hidden compact:h-auto",
+          )}
+        >
+          <header
+            className={cn(
+              "mx-auto mb-7 flex max-w-240 items-center justify-between gap-4 compact:m-0 compact:h-11 compact:shrink-0",
+              "compact:portrait:w-full compact:portrait:max-w-118 compact:portrait:px-1",
+              "compact:landscape:absolute compact:landscape:top-[env(safe-area-inset-top)] compact:landscape:right-[env(safe-area-inset-right)] compact:landscape:z-2 compact:landscape:w-22",
+              // Account joins the header actions here and wraps them to two rows.
+              accountsEnabled && "compact:landscape:h-22",
+              !onGame && "w-full shrink-0",
+            )}
+          >
+            <div className="compact:landscape:hidden">
+              <h1 className="desktop-title mt-2.5 mb-2 font-display text-3xl font-bold tracking-tight compact:portrait:hidden">
+                {headline}
+              </h1>
+              <h1 className="hidden font-display text-xl/6 font-bold tracking-tight compact:portrait:block">
+                Slop Blast
+              </h1>
             </div>
-            <div className="header-actions">
+            <div
+              className={cn(
+                "flex items-center gap-1.5 compact:portrait:gap-0 compact:landscape:gap-0",
+                accountsEnabled &&
+                  "compact:landscape:w-22 compact:landscape:flex-wrap compact:landscape:justify-end",
+              )}
+            >
               {/* The sidebar holds Account and Settings wherever it is shown. */}
               {accountsEnabled && (
                 <HeaderPageLink
                   to="/account"
                   label="Account"
                   icon={UserRound}
-                  className="social-profile-button hidden max-[700px]:inline-flex short-landscape:inline-flex"
+                  className="hidden compact:inline-flex compact:landscape:inline-flex"
                 >
                   {attention()}
                 </HeaderPageLink>
@@ -828,25 +901,42 @@ export default function App() {
                 to="/settings"
                 label="Settings"
                 icon={Settings2}
-                className="hidden max-[700px]:inline-flex short-landscape:inline-flex"
+                className="hidden compact:inline-flex compact:landscape:inline-flex"
               />
             </div>
           </header>
-          <div className="play-layout" hidden={!onGame}>
-            <section className="game-card" aria-label="Block puzzle game">
-              <div className="game-topline">
-                <div className="mode-label">
-                  <span className="live-dot" />
+          <div
+            className={cn(
+              // The board column also shrinks to keep the board on short screens.
+              "mx-auto grid max-w-240 grid-cols-[minmax(18rem,min(35rem,calc(var(--app-height)-15.5rem)))_minmax(13rem,16rem)] items-start justify-center gap-7 max-xl:gap-5 max-lg:grid-cols-[minmax(0,32.5rem)]",
+              "compact:m-0 compact:flex compact:min-h-0 compact:w-full compact:max-w-118 compact:flex-1 compact:items-center compact:justify-center compact:gap-0 compact:landscape:h-full compact:landscape:max-w-190",
+            )}
+            hidden={!onGame}
+          >
+            <section
+              className={cn(
+                "game-card relative min-w-0 overflow-hidden rounded-2xl border border-border bg-linear-145 from-game to-navy px-6 pt-4 text-foreground shadow-xl",
+                "compact:m-0 compact:w-[min(100%,calc(var(--app-height)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_16.5rem))] compact:shrink-0 compact:px-2.5 compact:pt-2 compact:shadow-none compact:portrait:w-[min(100%,28rem)]",
+                landscapeBoard,
+                "compact:landscape:grid compact:landscape:h-full compact:landscape:w-auto compact:landscape:grid-cols-[var(--land-board)_minmax(11rem,14rem)] compact:landscape:grid-rows-[1.5rem_4rem_1fr_3rem] compact:landscape:gap-x-4 compact:landscape:rounded-xl compact:landscape:p-2.5",
+              )}
+              aria-label="Block puzzle game"
+            >
+              <div className="game-topline flex min-h-6 items-center justify-between compact:min-h-4.5 compact:px-0.5 compact:landscape:col-start-2 compact:landscape:row-start-1">
+                <div className="mode-label flex items-center gap-2 text-2xs font-semibold tracking-widest text-muted-foreground compact:leading-4.5 compact:tracking-wider">
+                  <span className="size-1.5 shrink-0 rounded-full bg-accent" />
                   {mode === "classic"
                     ? "CLASSIC"
                     : mode === "daily"
                       ? "DAILY CHALLENGE"
                       : "FRIEND CHALLENGE"}
                 </div>
-                {mode === "daily" && <DailyCountdown className="daily-reset" />}
+                {mode === "daily" && (
+                  <DailyCountdown className="text-2xs text-muted-foreground" />
+                )}
               </div>
-              <div className="score-row">
-                <div className="best-score">
+              <div className="grid grid-cols-[1fr_1.3fr_1fr] items-center px-0.5 pt-2 pb-4 compact:h-16 compact:grid-cols-[1fr_1.2fr_1fr] compact:pt-1 compact:pb-2 compact:landscape:col-start-2 compact:landscape:row-start-2">
+                <div className={cn(scoreSide, "text-gold")}>
                   <Crown size={18} />
                   <span>
                     BEST
@@ -855,20 +945,37 @@ export default function App() {
                     </strong>
                   </span>
                 </div>
-                <div className="current-score">
-                  <span>SCORE</span>
-                  <Score value={game.score} />
+                <div className="current-score relative text-center">
+                  <span className="flex justify-center text-2xs tracking-widest text-muted-foreground compact:leading-3 compact:tracking-wider">
+                    SCORE
+                  </span>
+                  <Score
+                    value={game.score}
+                    className="font-display text-5xl/tight font-bold compact:text-4xl/10"
+                  />
                 </div>
-                <div className={`combo-score ${game.combo ? "lit" : ""}`}>
+                <div
+                  className={cn(
+                    scoreSide,
+                    "combo-score justify-end",
+                    game.combo ? "text-gold" : "text-muted-foreground",
+                  )}
+                >
                   <Flame size={19} />
                   <span>
                     COMBO<strong>{game.combo ? `×${game.combo}` : "—"}</strong>
                   </span>
                 </div>
               </div>
-              <div className="board-wrap">
+              <div
+                className={cn(
+                  "relative min-h-0 min-w-0",
+                  "compact:portrait:mx-auto compact:portrait:w-[min(100%,calc(var(--app-height)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_21rem))]",
+                  "compact:landscape:col-start-1 compact:landscape:row-span-full compact:landscape:w-(--land-board) compact:landscape:self-center",
+                )}
+              >
                 <div
-                  className="board"
+                  className="grid aspect-square w-full touch-none grid-rows-8 gap-1 rounded-lg border border-black/20 bg-board p-1.5 inset-shadow-sm inset-shadow-black/15 compact:p-1"
                   inert={game.over}
                   ref={boardRef}
                   role="grid"
@@ -878,7 +985,11 @@ export default function App() {
                   }}
                 >
                   {game.board.map((row, r) => (
-                    <div className="board-row" role="row" key={r}>
+                    <div
+                      className="grid min-h-0 grid-cols-8 gap-1"
+                      role="row"
+                      key={r}
+                    >
                       {row.map((value, c) => {
                         const ghost =
                           validHover &&
@@ -898,7 +1009,12 @@ export default function App() {
                             tabIndex={focusCell === r * 8 + c ? 0 : -1}
                             aria-label={`Row ${r + 1}, column ${c + 1}, ${value ? "occupied" : "empty"}`}
                             aria-selected={!!ghost}
-                            className={`cell ${value ? `filled block color-${value}` : ""} ${ghost && activePiece ? `ghost color-${activePiece.color}` : ""} ${line ? "line-preview" : ""} ${cleared ? "just-cleared" : ""}`}
+                            className={cellClass(
+                              value,
+                              ghost && activePiece ? activePiece.color : 0,
+                              line,
+                              !!cleared,
+                            )}
                             onFocus={() => {
                               setFocusCell(r * 8 + c);
                               if (selected !== null)
@@ -945,14 +1061,17 @@ export default function App() {
                 </div>
                 {effect && (
                   <div
-                    className="clear-fragments"
+                    className="clear-fragments pointer-events-none absolute inset-0 z-3"
                     aria-hidden="true"
                     key={`fragments-${effect.id}`}
                   >
                     {effect.fragments.map((fragment, i) => (
                       <i
                         key={i}
-                        className={`clear-fragment block color-${fragment.color}`}
+                        className={cn(
+                          "clear-fragment pointer-events-none absolute z-3 block size-[calc(12.5%-0.25rem)] animate-fragment-scatter rounded-sm bg-(--block-color) shadow-[inset_0_2px_0_#fff6,0_0_12px_var(--block-color)] motion-reduce:hidden",
+                          blockColor[fragment.color],
+                        )}
                         style={
                           {
                             "--row": fragment.row,
@@ -970,11 +1089,11 @@ export default function App() {
                 )}
                 {effect && (
                   <div
-                    className="clear-celebration"
+                    className="clear-celebration pointer-events-none absolute inset-0 z-4 flex animate-celebrate flex-col items-center justify-center text-shadow-lg text-shadow-indigo-950 motion-reduce:animate-none!"
                     key={effect.id}
                     aria-hidden="true"
                   >
-                    <span>
+                    <span className="-rotate-5 font-display text-2xl font-extrabold text-yellow-100">
                       {effect.allClear
                         ? "Clean sweep!"
                         : effect.lines > 1
@@ -984,17 +1103,34 @@ export default function App() {
                             : "Nice & clear!"}
                     </span>
                     {Array.from({ length: 12 }, (_, i) => (
-                      <i key={i} style={{ "--i": i } as CSSProperties} />
+                      <i
+                        key={i}
+                        className={cn(
+                          "absolute top-1/2 left-1/2 size-2 animate-particle rounded-xs motion-reduce:hidden",
+                          ["bg-(--color2)", "bg-(--color3)", "bg-(--color1)"][
+                            (i + 1) % 3
+                          ],
+                        )}
+                        style={{ "--i": i } as CSSProperties}
+                      />
                     ))}
                   </div>
                 )}
               </div>
-              <div className="tray" aria-label="Available pieces">
+              <div
+                className="tray grid min-h-25 touch-none grid-cols-3 gap-1.5 pt-3 pb-1.5 compact:h-20 compact:min-h-20 compact:gap-1 compact:py-1 compact:landscape:col-start-2 compact:landscape:row-start-3 compact:landscape:h-full compact:landscape:min-h-18 compact:landscape:items-center"
+                aria-label="Available pieces"
+              >
                 {game.tray.map((piece, index) => (
                   <button
                     type="button"
                     key={piece?.id ?? `empty-${index}`}
-                    className={`tray-slot ${selected === index ? "selected" : ""} ${drag?.index === index && drag.moved ? "dragging" : ""}`}
+                    className={cn(
+                      "flex h-20 min-w-0 cursor-grab touch-none items-center justify-center rounded-lg border border-transparent py-1 transition-colors select-none hover:not-disabled:bg-foreground/5 disabled:cursor-default disabled:opacity-50",
+                      "compact:h-18 compact:min-h-11 compact:overflow-hidden compact:p-0 compact:landscape:h-full compact:landscape:min-h-16",
+                      selected === index && "border-accent bg-foreground/5",
+                      drag?.index === index && drag.moved && "opacity-20",
+                    )}
                     disabled={!piece || game.over}
                     aria-label={
                       piece
@@ -1013,6 +1149,7 @@ export default function App() {
                     {piece ? (
                       <PieceView
                         piece={piece}
+                        className="compact:scale-85 compact:landscape:scale-70"
                         cell={Math.min(
                           23,
                           Math.floor(
@@ -1026,14 +1163,14 @@ export default function App() {
                         )}
                       />
                     ) : (
-                      <span className="used-piece">
+                      <span className="flex size-9 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground">
                         <Check size={18} />
                       </span>
                     )}
                   </button>
                 ))}
               </div>
-              <div className="game-toolbar">
+              <div className="game-toolbar -mx-6 flex min-h-12 items-center gap-2 border-t border-border px-3 py-1 compact:-mx-2.5 compact:h-12 compact:gap-0 compact:px-1 compact:py-0.5 compact:landscape:col-start-2 compact:landscape:row-start-4 compact:landscape:mx-0 compact:landscape:px-0">
                 <Button
                   variant="ghost"
                   size="lg"
@@ -1043,7 +1180,7 @@ export default function App() {
                   <RotateCcw />
                   <span>New game</span>
                 </Button>
-                <span className="toolbar-divider" />
+                <span className="h-3 w-px bg-border compact:hidden" />
                 <Button
                   variant="ghost"
                   size="lg"
@@ -1069,7 +1206,7 @@ export default function App() {
                 >
                   <Palette />
                 </Link>
-                <span className="toolbar-spacer" />
+                <span className="flex-1" />
                 <Button
                   variant="ghost"
                   size="lg"
@@ -1077,36 +1214,43 @@ export default function App() {
                   onClick={() => void share()}
                 >
                   <Share2 />
-                  <span className="max-lg:max-w-16 max-lg:text-left max-lg:leading-3.5 max-lg:whitespace-normal short-landscape:max-w-12">
+                  <span className="max-lg:max-w-16 max-lg:text-left max-lg:leading-3.5 max-lg:whitespace-normal compact:landscape:max-w-12">
                     Challenge a friend
                   </span>
                 </Button>
               </div>
               {game.over && (
                 <div
-                  className="game-over"
+                  className="absolute inset-x-0 top-0 bottom-12 z-8 flex touch-pan-y items-center justify-center overflow-auto overscroll-contain bg-navy/95 p-5 text-foreground backdrop-blur-sm compact:landscape:bottom-0"
                   role="region"
                   aria-labelledby="game-over-title"
                 >
-                  <div className="game-over-inner">
-                    <div className="over-icon">
+                  <div className="game-over-inner m-auto max-w-75 text-center compact:landscape:max-w-100">
+                    <div className="mb-4 flex justify-center text-gold compact:landscape:mb-1">
                       <Sparkles size={30} />
                     </div>
-                    <h2 id="game-over-title" className="font-bold">
+                    <h2
+                      id="game-over-title"
+                      className="my-3 font-display text-3xl font-bold tracking-tight"
+                    >
                       That's a wrap.
                     </h2>
-                    <p>No pieces fit.</p>
+                    <p className="text-xs/relaxed text-muted-foreground">
+                      No pieces fit.
+                    </p>
                     {newBest === game.score && (
                       <p
-                        className="mt-1.5 font-bold text-(--gold)"
+                        className="mt-1.5 text-xs/relaxed font-bold text-gold"
                         role="status"
                       >
                         New high score!
                       </p>
                     )}
-                    <strong>
+                    <strong className="my-4 flex flex-col font-display text-5xl compact:landscape:my-2 compact:landscape:text-3xl">
                       {format(game.score)}
-                      <small>FINAL SCORE</small>
+                      <small className="mt-2 text-2xs tracking-widest text-muted-foreground">
+                        FINAL SCORE
+                      </small>
                     </strong>
                     <Button
                       size="lg"
@@ -1131,7 +1275,16 @@ export default function App() {
             <GameRail leaderboards={accountsEnabled} />
           </div>
           <Outlet />
-          <nav className="mobile-nav" aria-label="Mobile navigation">
+          <nav
+            className={cn(
+              "hidden compact:mx-auto compact:flex compact:h-13 compact:w-full compact:max-w-118 compact:shrink-0 compact:items-center compact:justify-around compact:px-1.5 compact:py-0.5",
+              "compact:landscape:mt-11 compact:landscape:h-[calc(100%-2.75rem)] compact:landscape:w-18 compact:landscape:flex-col compact:landscape:justify-center compact:landscape:gap-1.5 compact:landscape:px-0.5 compact:landscape:py-1.5",
+              // Clear the taller header that Account adds in landscape.
+              accountsEnabled &&
+                "compact:landscape:mt-22 compact:landscape:h-[calc(100%-5.5rem)] compact:landscape:gap-0",
+            )}
+            aria-label="Mobile navigation"
+          >
             <NavLink layout="mobile" to="/" icon={Grid2X2} label="Classic" />
             <NavLink layout="mobile" to="/daily" icon={Sun} label="Daily" />
             {accountsEnabled && (
@@ -1161,14 +1314,18 @@ export default function App() {
 
         {drag && draggedPiece && (
           <div
-            className="floating-piece"
+            className="floating-piece pointer-events-none fixed z-40 drop-shadow-xl drop-shadow-black/35"
             style={{
               left: drag.x,
               top: drag.y - drag.lift,
               transform: "translate(-50%, -50%)",
             }}
           >
-            <PieceView piece={draggedPiece} cell={drag.cell - 3} />
+            <PieceView
+              piece={draggedPiece}
+              cell={drag.cell - 4}
+              className="gap-1 opacity-95"
+            />
           </div>
         )}
         <div className="sr-only" role="status" aria-live="polite">
@@ -1179,7 +1336,13 @@ export default function App() {
           {game.over ? "Game over. No pieces fit." : ""}
         </div>
         {toast && (
-          <div className="toast" role="status">
+          <div
+            className={cn(
+              notice,
+              "bottom-6 compact:bottom-[max(0.75rem,env(safe-area-inset-bottom))]",
+            )}
+            role="status"
+          >
             <Check size={17} />
             {toast}
             <Button
@@ -1203,7 +1366,13 @@ export default function App() {
           }
         />
         {storageWarning && (
-          <div className="storage-warning" role="alert">
+          <div
+            className={cn(
+              notice,
+              "top-[max(0.75rem,env(safe-area-inset-top))]",
+            )}
+            role="alert"
+          >
             Storage is unavailable. This run won't survive closing the app.
             <Button
               variant="ghost"
@@ -1232,7 +1401,7 @@ export default function App() {
             {panel === "help" && <HelpPanel onPlay={closePanel} />}
             {panel === "restart" && (
               <>
-                <p className="modal-intro">
+                <p className="mb-6 text-sm/relaxed text-muted-foreground">
                   Your current {format(game.score)}-point run will be replaced.
                   Your records stay right here.
                 </p>
@@ -1254,11 +1423,11 @@ export default function App() {
             )}
             {panel === "install" && (
               <>
-                <p className="modal-intro">
+                <p className="mb-6 text-sm/relaxed text-muted-foreground">
                   Put Slop Blast on your home screen. Full-screen play, even
                   without a connection after the first load.
                 </p>
-                <ol className="rules my-[13px] list-decimal">
+                <ol className="my-3 list-decimal pl-6 text-sm/relaxed text-muted-foreground *:mb-4 *:pl-1.5 [&_strong]:block [&_strong]:text-foreground">
                   <li>
                     <strong>iPhone or iPad</strong>Open in Safari, tap Share,
                     then “Add to Home Screen” and turn on “Open as Web App” if
@@ -1273,7 +1442,7 @@ export default function App() {
                     browser's address bar, or use its app installation menu.
                   </li>
                 </ol>
-                <p className="fine-print">
+                <p className="my-5 text-xs/relaxed text-muted-foreground">
                   Installation needs HTTPS (or localhost). Your saved game
                   belongs to this browser/device. Opening an installed app in a
                   different browser may use a different save.
@@ -1282,7 +1451,7 @@ export default function App() {
             )}
             {panel === "share" && (
               <>
-                <p className="modal-intro">
+                <p className="mb-6 text-sm/relaxed text-muted-foreground">
                   I scored {format(game.score)}. Can you find a little more
                   room? Copy this link to start the same seed. Later sets follow
                   your board, with a solution in every new tray.
@@ -1293,7 +1462,7 @@ export default function App() {
                   readOnly
                   onFocus={(e) => e.target.select()}
                 />
-                <p className="fine-print">
+                <p className="my-5 text-xs/relaxed text-muted-foreground">
                   No account needed for challenge links. Challenge scores stay
                   local. Eligible signed-in games join leaderboards
                   automatically.

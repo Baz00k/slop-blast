@@ -10,9 +10,9 @@ export default function UpdateNotice({
 }: AppContextValue["update"]) {
   if (!needRefresh && !offlineReady) return null;
   return (
-    <div className="update-box">
-      <WifiOff size={16} />
-      <span>
+    <div className="mt-5 flex items-center gap-2 rounded-lg bg-accent-soft p-3 text-xs/relaxed text-muted-foreground">
+      <WifiOff size={16} className="shrink-0" />
+      <span className="min-w-0 flex-1">
         {needRefresh
           ? "A fresh version is ready. Your game is saved."
           : "Ready for offline play."}

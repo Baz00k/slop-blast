@@ -10,7 +10,10 @@ export default function Screen({
   children: ReactNode;
 }) {
   return (
-    <section className="social-screen" aria-label={label}>
+    <section
+      className="social-screen compact:mt-2 compact:landscape:mt-0 compact:landscape:h-full"
+      aria-label={label}
+    >
       <div className="social-screen-inner">{children}</div>
     </section>
   );
