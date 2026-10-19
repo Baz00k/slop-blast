@@ -146,6 +146,8 @@ function NavLink({
   return (
     <Link
       to={to}
+      // Keep a status badge out of the link's name.
+      aria-label={label}
       // Filters and share-link seeds stay within the same place.
       activeOptions={{ exact: true, includeSearch: false }}
       className={cn(
@@ -820,7 +822,7 @@ export default function App() {
               />
             </div>
           </header>
-          <div className="play-layout" hidden={!onGame} inert={!onGame}>
+          <div className="play-layout" hidden={!onGame}>
             <section className="game-card" aria-label="Block puzzle game">
               <div className="game-topline">
                 <div className="mode-label">
