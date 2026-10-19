@@ -1,10 +1,78 @@
-import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { VitePWA } from "vite-plugin-pwa";
-import { workboxOptions } from "./runtime/workbox.mjs";
+import { generateSW, type GenerateSWOptions } from "workbox-build";
+
+const workboxOptions = {
+  globDirectory: "dist/client",
+  globPatterns: ["**/*.{js,css,html,svg,png,woff2,webmanifest}"],
+  navigateFallback: "/offline.html",
+  navigateFallbackAllowlist: [/^\/(?:\?.*)?$/],
+  cleanupOutdatedCaches: true,
+  runtimeCaching: [],
+} satisfies Partial<GenerateSWOptions>;
+
+function offlineShell(): Plugin {
+  return {
+    name: "slop-offline-shell",
+    apply: "build",
+    buildApp: {
+      order: "post",
+      async handler() {
+        const server = pathToFileURL("dist/server/server.js").href;
+        const { default: start, contentSecurityPolicy } = (await import(
+          server
+        )) as typeof import("./src/server");
+        const response = await start.fetch(new Request("http://localhost/"));
+        if (response.status !== 200)
+          throw new Error(
+            `Offline shell rendering failed: HTTP ${response.status}`,
+          );
+        let html = await response.text();
+        if (
+          !html.includes('id="root"') ||
+          !html.includes('data-game-shell=""') ||
+          !html.includes('id="slop-theme"') ||
+          /class="[^"]*\bapp-shell\b|role="grid"/.test(html)
+        )
+          throw new Error(
+            "Expected anonymous Start document with client-only game shell",
+          );
+        const policy = contentSecurityPolicy(html, { meta: true });
+        html = html.replace(
+          /<head>/i,
+          `<head><meta http-equiv="Content-Security-Policy" content="${policy.replaceAll('"', "&quot;")}">`,
+        );
+        await writeFile("dist/client/offline.html", html);
+
+        const { count, size, warnings } = await generateSW({
+          ...workboxOptions,
+          swDest: "dist/client/sw.js",
+          globIgnores: ["**/sw.js", "**/workbox-*.js"],
+          skipWaiting: false,
+          clientsClaim: false,
+          mode: "production",
+        });
+        for (const warning of warnings) this.warn(warning);
+        const worker = await readFile("dist/client/sw.js", "utf8");
+        if (
+          !worker.includes("offline.html") ||
+          !worker.includes("game.client-")
+        )
+          throw new Error(
+            "Offline precache is missing the shell or lazy game bundle",
+          );
+        this.info(
+          `Offline shell and ${count} precached assets (${size} bytes) ready.`,
+        );
+      },
+    },
+  };
+}
 
 export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
@@ -42,9 +110,8 @@ export default defineConfig({
           },
         ],
       },
-      // nub run build generates the worker AFTER both Start environments build
-      // and the anonymous offline shell is rendered (runtime/build-offline.mjs).
       workbox: workboxOptions,
     }),
+    offlineShell(),
   ],
 });

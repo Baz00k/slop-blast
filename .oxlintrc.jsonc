@@ -33,7 +33,7 @@
       "rules": { "react/rules-of-hooks": "off" },
     },
     {
-      "files": ["server/*.test.mjs", "scripts/*.test.mjs"],
+      "files": ["scripts/*.test.mjs"],
       // node:test owns and awaits these top-level test promises.
       "rules": { "typescript/no-floating-promises": "off" },
     },

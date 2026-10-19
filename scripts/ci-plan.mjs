@@ -30,8 +30,7 @@ export function planChanges(paths, { full = false } = {}) {
     } else if (path === "Dockerfile" || path === ".dockerignore") {
       plan.container = true;
     } else if (path.startsWith("scripts/")) {
-      plan.checks = true;
-      if (path === "scripts/smoke-container.sh") plan.container = true;
+      plan.checks = plan.container = true;
     } else if (path.startsWith("e2e/") || /^playwright.*\.ts$/.test(path)) {
       plan.checks = plan.browser = true;
     } else {

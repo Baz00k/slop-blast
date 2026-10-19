@@ -24,9 +24,7 @@ COPY package.json ./
 COPY --from=production-dependencies /app/node_modules ./node_modules
 RUN mkdir /data && chown node:node /data && chmod 700 /data
 COPY --from=build /app/dist ./dist
-COPY server/http.mjs server/index.mjs server/options.mjs ./server/
-COPY server/backup.mjs server/restore.mjs ./server/
-COPY server/convert-legacy.mjs ./server/
+COPY scripts/backup.mjs scripts/restore.mjs scripts/convert-legacy.mjs ./scripts/
 COPY drizzle ./drizzle
 ARG VERSION=2.1.0
 ARG REVISION=unknown
@@ -38,4 +36,4 @@ USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
-CMD ["node", "server/index.mjs"]
+CMD ["node", "dist/server/server.js"]

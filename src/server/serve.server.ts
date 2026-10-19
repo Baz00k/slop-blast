@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { serve, type ServerOptions } from "srvx";
+import { initializeSocial } from "./social.server";
 
-const mimeTypes = {
+type Handler = (request: Request) => Response | Promise<Response>;
+
+const mimeTypes: Record<string, string> = {
   css: "text/css; charset=utf-8",
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
@@ -15,24 +20,21 @@ const mimeTypes = {
   woff2: "font/woff2",
 };
 
-const apiPath = (path) => /^\/(?:api|_serverFn)(?:\/|$)/.test(path);
-const isHtml = (response) =>
+const apiPath = (path: string) => /^\/(?:api|_serverFn)(?:\/|$)/.test(path);
+const isHtml = (response: Response) =>
   !!response.headers.get("content-type")?.includes("text/html");
 const missing = () => new Response("Not found\n", { status: 404 });
+const onlyGet = () =>
+  new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
 
-/** Hash the actual inline bootstrap scripts instead of allowing arbitrary inline JS.
- * HTML is intentionally buffered here. Keep this policy in sync if streaming SSR is
- * introduced later; a per-request nonce is preferable for a streaming document.
- * Browsers ignore frame-ancestors in a <meta> policy, so the offline shell omits it.
- */
 export function contentSecurityPolicy(html = "", { meta = false } = {}) {
-  const hashes = new Set();
-  for (const match of html.matchAll(
+  const hashes = new Set<string>();
+  for (const [, attributes, body] of html.matchAll(
     /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,
   )) {
-    if (/\bsrc\s*=/i.test(match[1]) || !match[2].trim()) continue;
+    if (/\bsrc\s*=/i.test(attributes) || !body.trim()) continue;
     hashes.add(
-      `'sha256-${createHash("sha256").update(match[2]).digest("base64")}'`,
+      `'sha256-${createHash("sha256").update(body).digest("base64")}'`,
     );
   }
   return [
@@ -50,11 +52,14 @@ export function contentSecurityPolicy(html = "", { meta = false } = {}) {
   ].join("; ");
 }
 
-// Always copy headers: Response.redirect() and fetch() responses are immutable.
-export async function secureResponse(response, method = "GET", cacheControl) {
+export async function secureResponse(
+  response: Response,
+  method = "GET",
+  cacheControl?: string,
+) {
   const headers = new Headers(response.headers);
-  let body = response.body;
-  let html;
+  let body: BodyInit | null = response.body;
+  let html: string | undefined;
   if (isHtml(response)) {
     html = await response.text();
     body = html;
@@ -75,17 +80,31 @@ export async function secureResponse(response, method = "GET", cacheControl) {
   });
 }
 
-/** Only known build files can be served. Never resolve a URL to a filesystem path.
- * This also prevents source, dotfiles, or traversal paths from escaping the build.
- */
-export async function createAppHandler({ clientDirectory, startHandler }) {
+function cacheControl(path: string) {
+  if (/^\/assets\/.+-[\w-]{8,}\.[a-z0-9]+$/i.test(path))
+    return "public, max-age=31536000, immutable";
+  if (
+    /(?:\.html|\.webmanifest|^\/sw\.js|^\/workbox-[^/]+\.js|^\/registerSW\.js)$/.test(
+      path,
+    )
+  )
+    return "no-store";
+  return "no-cache";
+}
+
+export async function createAppHandler({
+  clientDirectory,
+  startHandler,
+}: {
+  clientDirectory: string;
+  startHandler: Handler;
+}): Promise<Handler> {
   const directory = resolve(clientDirectory);
-  const entries = await readdir(directory, {
+  const files = new Map<string, string>();
+  for (const entry of await readdir(directory, {
     recursive: true,
     withFileTypes: true,
-  });
-  const files = new Map();
-  for (const entry of entries) {
+  })) {
     if (!entry.isFile()) continue;
     const absolute = resolve(entry.parentPath, entry.name);
     const relative = absolute.slice(directory.length + 1);
@@ -96,7 +115,7 @@ export async function createAppHandler({ clientDirectory, startHandler }) {
   }
 
   return async function fetch(request) {
-    let path;
+    let path: string;
     try {
       path = decodeURIComponent(new URL(request.url).pathname);
     } catch {
@@ -105,43 +124,29 @@ export async function createAppHandler({ clientDirectory, startHandler }) {
         request.method,
       );
     }
-    let response;
+    const readable = request.method === "GET" || request.method === "HEAD";
+    let response: Response;
     if (
       path.split("/").some((segment) => segment.startsWith(".")) ||
       path.includes("\\")
     ) {
       response = missing();
     } else if (path === "/healthz") {
-      response =
-        request.method === "GET" || request.method === "HEAD"
-          ? new Response("ok\n", {
-              headers: { "content-type": "text/plain; charset=utf-8" },
-            })
-          : new Response(null, {
-              status: 405,
-              headers: { Allow: "GET, HEAD" },
-            });
+      response = readable
+        ? new Response("ok\n", {
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          })
+        : onlyGet();
     } else if (files.has(path) && !apiPath(path)) {
-      if (request.method !== "GET" && request.method !== "HEAD") {
-        response = new Response(null, {
-          status: 405,
-          headers: { Allow: "GET, HEAD" },
-        });
-      } else {
-        const extension = path.split(".").pop();
-        response = new Response(await readFile(files.get(path)), {
-          headers: {
-            "Content-Type": mimeTypes[extension] ?? "application/octet-stream",
-            "Cache-Control": /^\/assets\/.+-[\w-]{8,}\.[a-z0-9]+$/i.test(path)
-              ? "public, max-age=31536000, immutable"
-              : /(?:\.html|\.webmanifest|^\/sw\.js|^\/workbox-[^/]+\.js|^\/registerSW\.js)$/.test(
-                    path,
-                  )
-                ? "no-store"
-                : "no-cache",
-          },
-        });
-      }
+      response = readable
+        ? new Response(await readFile(files.get(path)!), {
+            headers: {
+              "Content-Type":
+                mimeTypes[path.split(".").pop()!] ?? "application/octet-stream",
+              "Cache-Control": cacheControl(path),
+            },
+          })
+        : onlyGet();
     } else if (
       !apiPath(path) &&
       (path.startsWith("/assets/") || /\.[a-z0-9]+$/i.test(path))
@@ -149,10 +154,6 @@ export async function createAppHandler({ clientDirectory, startHandler }) {
       response = missing();
     } else {
       response = await startHandler(request);
-      // Unknown API/RPC routes must not masquerade as an HTML game document.
-      // Start also renders the document when a server route exists but has no
-      // handler for the request method (POST /api/health), so a successful HTML
-      // response is never a legitimate API result here.
       if (
         apiPath(path) &&
         isHtml(response) &&
@@ -165,4 +166,46 @@ export async function createAppHandler({ clientDirectory, startHandler }) {
     }
     return secureResponse(response, request.method);
   };
+}
+
+export function serverOptions(
+  options: Omit<ServerOptions, "error" | "gracefulShutdown">,
+): ServerOptions {
+  return {
+    ...options,
+    gracefulShutdown: { gracefulTimeout: 5 },
+    error(error) {
+      console.error("Request failed", error);
+      return secureResponse(
+        new Response("Internal server error\n", {
+          status: 500,
+          headers: {
+            "Cache-Control": "no-store",
+            "Content-Type": "text/plain; charset=utf-8",
+          },
+        }),
+      );
+    },
+  };
+}
+
+export async function serveApp(
+  start: { fetch: Handler },
+  clientDirectory: URL,
+) {
+  process.umask(0o077);
+  initializeSocial();
+  const fetch = await createAppHandler({
+    clientDirectory: fileURLToPath(clientDirectory),
+    startHandler: (request) => start.fetch(request),
+  });
+  const server = serve(
+    serverOptions({
+      hostname: process.env.HOST ?? "0.0.0.0",
+      port: Number(process.env.PORT ?? 8080),
+      fetch,
+    }),
+  );
+  await server.ready();
+  console.log(`Slop Blast listening at ${server.url}`);
 }

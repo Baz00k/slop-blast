@@ -4,7 +4,7 @@
 
 Review database and browser-save compatibility using the [upgrade guidance](deployment.md#persistence-and-upgrades).
 
-Update `package.json`, both `ARG VERSION` defaults in `Dockerfile`, the `APP_VERSION` default in `compose.build.yaml` and its `.env.example` example together. Validate with `node scripts/check-release.mjs vX.Y.Z`. Release validation and CI do not check these defaults; stale build defaults can fail local source builds even when CI passes.
+Update `package.json`, both `ARG VERSION` defaults in `Dockerfile`, the `APP_VERSION` default in `compose.build.yaml` and its `.env.example` example together. `nub version` prints the version the release tag must match. Release validation and CI do not check these defaults; stale build defaults can fail local source builds even when CI passes.
 
 Pushing the stable version tag initiates publication; branch pushes and manual check-workflow runs do not. Publication automation lives in the [workflow](../.github/workflows/ci.yaml).
 

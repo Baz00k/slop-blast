@@ -30,10 +30,8 @@ export default defineConfig({
     // CI downloads the exact build from this run; local runs still build first.
     command:
       process.env.PLAYWRIGHT_SKIP_BUILD === "1"
-        ? "nub run start"
-        : "nub run build && nub run start",
-    // Nub forwards SIGTERM to its script's process group. Playwright's default
-    // SIGKILL cannot be forwarded, so request bounded graceful shutdown first.
+        ? "node dist/server/server.js"
+        : "nub run build && node dist/server/server.js",
     // Leave margin beyond srvx's own five-second graceful drain period.
     gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
     env: {

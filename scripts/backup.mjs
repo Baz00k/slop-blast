@@ -8,7 +8,7 @@ if (process.env.DB_PATH === "") throw new Error("DB_PATH cannot be empty.");
 const source = resolve(process.env.DB_PATH ?? "data/slop.sqlite");
 const argument = process.argv[2];
 if (!argument)
-  throw new Error("Usage: node server/backup.mjs /data/backups/NAME.sqlite");
+  throw new Error("Usage: node scripts/backup.mjs /data/backups/NAME.sqlite");
 const target = resolve(argument);
 if (source === target)
   throw new Error("Backup destination must differ from source.");

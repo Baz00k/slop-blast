@@ -10,7 +10,7 @@ Record the running image digest or local image ID alongside each snapshot and re
 
 ```sh
 umask 077
-docker compose exec slop-blast node server/backup.mjs /data/backups/pre-update.sqlite
+docker compose exec slop-blast node scripts/backup.mjs /data/backups/pre-update.sqlite
 docker compose cp slop-blast:/data/backups/pre-update.sqlite ./pre-update.sqlite
 ```
 
@@ -33,7 +33,7 @@ docker run --rm --user 1000:1000 --read-only --cap-drop ALL \
   --mount "type=bind,source=$(pwd)/restore-input,target=/restore,readonly" \
   --mount "type=volume,source=$RESTORE_VOLUME,target=/data" \
   "$RESTORE_IMAGE" \
-  node server/restore.mjs /restore/pre-update.sqlite /data/slop.sqlite
+  node scripts/restore.mjs /restore/pre-update.sqlite /data/slop.sqlite
 ```
 
 Create a deployment-host `compose.restore.yaml`:

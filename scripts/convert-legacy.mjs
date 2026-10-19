@@ -12,7 +12,7 @@ const [input, output] = process.argv
   .map((path) => path && resolve(path));
 if (!input || !output)
   throw new Error(
-    "Usage: node server/convert-legacy.mjs OLD.sqlite NEW.sqlite",
+    "Usage: node scripts/convert-legacy.mjs OLD.sqlite NEW.sqlite",
   );
 process.umask(0o077);
 closeSync(openSync(output, "wx", 0o600));

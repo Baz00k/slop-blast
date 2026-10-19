@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 // creates an isolated copy and invalidates restored sessions before use.
 const [input, output] = process.argv.slice(2);
 if (!input || !output)
-  throw new Error("Usage: node server/restore.mjs SNAPSHOT.sqlite NEW.sqlite");
+  throw new Error("Usage: node scripts/restore.mjs SNAPSHOT.sqlite NEW.sqlite");
 const source = resolve(input);
 const target = resolve(output);
 if (source === target)
