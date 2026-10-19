@@ -1,24 +1,33 @@
+import { eq, isNotNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SocialDatabase } from "./db.server";
+import { openDatabase } from "./db/client";
+import {
+  challenges,
+  credentials,
+  rateLimits,
+  sessions,
+  users,
+} from "./db/schema";
+import { Store } from "./db/store";
 import { readSocialConfig } from "./config.server";
 import { SocialApi } from "./social.server";
 import { TestActor, TestPasskey } from "./test-helpers";
 
-let db: SocialDatabase;
+let store: Store;
 let api: SocialApi;
 let actor: TestActor;
 let now: number;
 beforeEach(() => {
   now = Date.UTC(2026, 9, 16, 10);
-  db = new SocialDatabase(":memory:");
+  store = new Store(openDatabase(":memory:"));
   api = new SocialApi(
     readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
-    db,
+    store,
     () => now,
   );
   actor = new TestActor(api);
 });
-afterEach(() => db.close());
+afterEach(() => store.close());
 
 async function error(response: Response, status: number, code?: string) {
   expect(response.status, await response.clone().text()).toBe(status);
@@ -74,7 +83,7 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
       userVerification: "required",
       requireResidentKey: true,
     });
-    expect(db.get<{ n: number }>("SELECT count(*) AS n FROM users")!.n).toBe(0);
+    expect(store.db.$count(users).sync()).toBe(0);
   });
   it("registers using the actual library, rotates tokens and signs a verified login", async () => {
     const initial = await actor.init();
@@ -88,14 +97,13 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
     expect(actor.user?.username).toBe("Alice");
     expect(actor.cookie).not.toBe(oldCookie);
     expect(actor.csrfToken).not.toBe(oldCsrf);
-    expect(db.get<{ n: number }>("SELECT count(*) AS n FROM sessions")!.n).toBe(
-      1,
-    );
-    const stored = db.get<{ token_hash: string }>(
-      "SELECT token_hash FROM sessions",
-    )!;
-    expect(stored.token_hash).toMatch(/^[a-f0-9]{64}$/);
-    expect(actor.cookie).not.toContain(stored.token_hash);
+    expect(store.db.$count(sessions).sync()).toBe(1);
+    const stored = store.db
+      .select({ tokenHash: sessions.tokenHash })
+      .from(sessions)
+      .get()!;
+    expect(stored.tokenHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(actor.cookie).not.toContain(stored.tokenHash);
     await error(
       await actor.request(
         "POST",
@@ -114,7 +122,8 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
     expect(result.status, await result.clone().text()).toBe(200);
     expect((await result.json()).user.username).toBe("Alice");
     expect(
-      db.get<{ counter: number }>("SELECT counter FROM credentials")!.counter,
+      store.db.select({ counter: credentials.counter }).from(credentials).get()!
+        .counter,
     ).toBe(1);
   });
   it("consumes failed, expired and wrong-ceremony challenges exactly once", async () => {
@@ -136,7 +145,7 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
       400,
       "CHALLENGE_INVALID",
     );
-    expect(db.get<{ n: number }>("SELECT count(*) AS n FROM users")!.n).toBe(0);
+    expect(store.db.$count(users).sync()).toBe(0);
     await actor.request("POST", "login/options");
     await error(
       await actor.request("POST", "register/verify", {}),
@@ -180,7 +189,7 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
     expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([
       200, 429,
     ]);
-    expect(db.get<{ n: number }>("SELECT count(*) AS n FROM users")!.n).toBe(1);
+    expect(store.db.$count(users).sync()).toBe(1);
   });
   it("rejects missing UV, wrong RP binding and credential id mismatches", async () => {
     await actor.init();
@@ -205,7 +214,7 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
         "PASSKEY_INVALID",
       );
     }
-    expect(db.get<{ n: number }>("SELECT count(*) AS n FROM users")!.n).toBe(0);
+    expect(store.db.$count(users).sync()).toBe(0);
   });
   it("has case-insensitive username uniqueness and reserved official names", async () => {
     await actor.register("Alice");
@@ -289,7 +298,7 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
       status: 401,
       code: "AUTH_REQUIRED",
     });
-    expect(db.get<{ n: number }>("SELECT count(*) AS n FROM users")!.n).toBe(0);
+    expect(store.db.$count(users).sync()).toBe(0);
   });
   it("atomically rejects concurrent reuse of a nonzero authenticator signature counter", async () => {
     const key = await actor.register("Alice");
@@ -315,7 +324,8 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
       responses.map((response) => response.status).sort((a, b) => a - b),
     ).toEqual([200, 400]);
     expect(
-      db.get<{ counter: number }>("SELECT counter FROM credentials")!.counter,
+      store.db.select({ counter: credentials.counter }).from(credentials).get()!
+        .counter,
     ).toBe(1);
   });
 });
@@ -335,11 +345,13 @@ describe("session and passkey lifecycle", () => {
       expect(await response.json()).toEqual(empty);
       expect(response.headers.getSetCookie()).toEqual([]);
     }
-    expect(db.get<{ n: number }>("SELECT count(*) AS n FROM sessions")!.n).toBe(
-      0,
-    );
+    expect(store.db.$count(sessions).sync()).toBe(0);
     expect(
-      db.get("SELECT key FROM rate_limits WHERE key='global:preauth'"),
+      store.db
+        .select()
+        .from(rateLimits)
+        .where(eq(rateLimits.key, "global:preauth"))
+        .get(),
     ).toBeUndefined();
 
     await actor.init();
@@ -534,17 +546,12 @@ describe("session and passkey lifecycle", () => {
       },
       true,
     );
-    db.run(
-      "UPDATE users SET auth_generation=auth_generation+1 WHERE id=?",
-      actor.user!.id,
-    );
+    store.users.bumpAuthGeneration(actor.user!.id);
     await expect(pending).rejects.toMatchObject({
       status: 401,
       code: "AUTH_REQUIRED",
     });
-    expect(
-      db.get<{ n: number }>("SELECT count(*) AS n FROM credentials")!.n,
-    ).toBe(1);
+    expect(store.db.$count(credentials).sync()).toBe(1);
   });
   it("supports up to five passkeys, rejects foreign/last-key deletes and logs out other devices", async () => {
     const firstKey = await actor.register("Alice");
@@ -615,12 +622,12 @@ describe("session and passkey lifecycle", () => {
       403,
       "CSRF_INVALID",
     );
+    expect(store.db.$count(challenges).sync()).toBe(0);
     expect(
-      db.get<{ n: number }>("SELECT count(*) AS n FROM challenges")!.n,
-    ).toBe(0);
-    expect(
-      db.get<{ auth_generation: number }>("SELECT auth_generation FROM users")!
-        .auth_generation,
+      store.db
+        .select({ authGeneration: users.authGeneration })
+        .from(users)
+        .get()!.authGeneration,
     ).toBe(1);
   });
   it("bounds active sessions and rejects duplicate cookies", async () => {
@@ -630,11 +637,9 @@ describe("session and passkey lifecycle", () => {
       await device.init();
       expect((await device.login(key)).status).toBe(200);
     }
-    expect(
-      db.get<{ n: number }>(
-        "SELECT count(*) AS n FROM sessions WHERE user_id IS NOT NULL",
-      )!.n,
-    ).toBe(10);
+    expect(store.db.$count(sessions, isNotNull(sessions.userId)).sync()).toBe(
+      10,
+    );
     await error(await actor.request("GET", "save"), 401, "AUTH_REQUIRED");
     const signed = new TestActor(api);
     await signed.init();

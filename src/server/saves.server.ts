@@ -2,7 +2,7 @@ import type { CloudSave, SaveSnapshot } from "../social-types";
 import { validateGameState } from "../game/engine";
 import { validateReplayMoves } from "../game/replay";
 import type { AuthService, Session } from "./auth.server";
-import { RANKED_RULES, type SocialDatabase } from "./db.server";
+import type { Store } from "./db/store";
 import { canonical, fail, hash, object, uuid } from "./http.server";
 
 const GAME_FIELDS = [
@@ -54,7 +54,7 @@ export function validateSnapshot(
   }
 }
 
-function saveMode(params: URLSearchParams): string | null {
+function saveMode(params: URLSearchParams): SaveSnapshot["mode"] | null {
   if (
     [...params.keys()].some((key) => key !== "mode") ||
     params.getAll("mode").length > 1 ||
@@ -62,53 +62,39 @@ function saveMode(params: URLSearchParams): string | null {
       !["classic", "daily", "challenge"].includes(params.get("mode")!))
   )
     fail(400, "Invalid save query.", "INVALID_QUERY");
-  return params.get("mode");
+  return params.get("mode") as SaveSnapshot["mode"] | null;
 }
 
 export class SavesService {
   constructor(
-    readonly db: SocialDatabase,
+    readonly store: Store,
     readonly auth: AuthService,
     readonly now = Date.now,
   ) {}
   get(session: Session, params = new URLSearchParams()): CloudSave {
     const mode = saveMode(params);
     const user = this.auth.requireUser(session);
-    const row = this.db.get<{
-      revision: number;
-      snapshot_json: string;
-      updated_at: number;
-    }>(
-      mode
-        ? "SELECT * FROM save_slots WHERE user_id=? AND mode=?"
-        : "SELECT * FROM saves WHERE user_id=?",
-      user.user_id,
-      ...(mode ? [mode] : []),
-    );
+    const row = mode
+      ? this.store.saves.slot(user.userId, mode)
+      : this.store.saves.active(user.userId);
     if (!row) return { revision: 0, snapshot: null, updatedAt: null };
-    const snapshot = JSON.parse(row.snapshot_json) as SaveSnapshot;
+    const { snapshot } = row;
     // Expired ranked eligibility must not make an ordinary cloud game unusable.
     if (
       snapshot.proof &&
-      !this.db.get(
-        "SELECT id FROM runs WHERE id=? AND user_id=? AND expires_at>?",
-        snapshot.proof.runId,
-        user.user_id,
-        this.now(),
-      )
+      !this.store.runs.isLive(snapshot.proof.runId, user.userId, this.now())
     )
       delete snapshot.proof;
     if (
       snapshot.checkpoint &&
-      !this.db.get(
-        "SELECT r.id FROM runs r JOIN run_checkpoints c ON c.run_id=r.id WHERE r.id=? AND r.user_id=? AND c.expires_at>?",
+      !this.store.runs.isCheckpointLive(
         snapshot.checkpoint.runId,
-        user.user_id,
+        user.userId,
         this.now(),
       )
     )
       delete snapshot.checkpoint;
-    return { revision: row.revision, snapshot, updatedAt: row.updated_at };
+    return { revision: row.revision, snapshot, updatedAt: row.updatedAt };
   }
   put(
     session: Session,
@@ -130,25 +116,17 @@ export class SavesService {
     if (mode && mode !== snapshot.mode)
       fail(400, "Save mode does not match its snapshot.", "SAVE_INVALID");
     const fingerprint = hash(canonical({ revision, snapshot }));
-    return this.db.transaction(() => {
+    return this.store.transaction(() => {
       const user = this.auth.requireUser(session);
-      const prior = this.db.get<{ request_hash: string; result_json: string }>(
-        "SELECT request_hash,result_json FROM save_mutations WHERE user_id=? AND id=?",
-        user.user_id,
-        mutationId,
-      );
+      const prior = this.store.saves.receipt(user.userId, mutationId);
       if (prior) {
-        if (prior.request_hash !== fingerprint)
+        if (prior.requestHash !== fingerprint)
           fail(
             409,
             "Mutation identifier was already used for different data.",
             "MUTATION_REUSED",
           );
-        const receipt = JSON.parse(prior.result_json) as {
-          revision: number;
-          updatedAt: number;
-          proofStripped: boolean;
-        };
+        const receipt = prior.result;
         const replay = { ...snapshot };
         if (receipt.proofStripped) delete replay.proof;
         return {
@@ -158,22 +136,13 @@ export class SavesService {
         };
       }
       if (snapshot.proof) {
-        const run = this.db.get<{
-          user_id: string;
-          seed: number;
-          mode: string;
-          rules_version: number;
-          expires_at: number;
-        }>(
-          `SELECT user_id,seed,mode,rules_version,expires_at FROM runs WHERE id=? AND ${RANKED_RULES}`,
-          snapshot.proof.runId,
-        );
+        const run = this.store.runs.findRanked(snapshot.proof.runId);
         if (
           run &&
-          (run.user_id !== user.user_id ||
+          (run.userId !== user.userId ||
             run.mode !== snapshot.mode ||
             run.seed !== snapshot.game.seed ||
-            run.rules_version !== snapshot.game.rulesVersion ||
+            run.rulesVersion !== snapshot.game.rulesVersion ||
             snapshot.game.moves !== snapshot.proof.moves.length)
         )
           fail(
@@ -181,29 +150,18 @@ export class SavesService {
             "Ranked proof does not belong to this saved game.",
             "SAVE_INVALID",
           );
-        if (!run || run.expires_at <= this.now()) {
+        if (!run || run.expiresAt <= this.now()) {
           snapshot = { ...snapshot };
           delete snapshot.proof;
         }
       }
       if (snapshot.checkpoint) {
         const reference = snapshot.checkpoint;
-        const row = this.db.get<{
-          user_id: string;
-          seed: number;
-          mode: string;
-          revision: number;
-          state_json: string;
-          expires_at: number;
-        }>(
-          `SELECT r.user_id,r.seed,r.mode,c.revision,c.state_json,c.expires_at FROM runs r
-           JOIN run_checkpoints c ON c.run_id=r.id WHERE r.id=? AND r.${RANKED_RULES}`,
-          reference.runId,
-        );
+        const row = this.store.runs.findCheckpoint(reference.runId);
         if (
           !row ||
-          row.expires_at <= this.now() ||
-          row.user_id !== user.user_id ||
+          row.expiresAt <= this.now() ||
+          row.userId !== user.userId ||
           row.seed !== snapshot.game.seed ||
           row.mode !== snapshot.mode ||
           reference.moves !== snapshot.game.moves
@@ -219,7 +177,7 @@ export class SavesService {
             "The verified game checkpoint changed. Sync before saving.",
             "CHECKPOINT_STALE",
           );
-        if (canonical(JSON.parse(row.state_json)) !== canonical(snapshot.game))
+        if (canonical(row.state) !== canonical(snapshot.game))
           fail(
             400,
             "Saved game does not match its verified checkpoint.",
@@ -227,14 +185,10 @@ export class SavesService {
           );
       }
       if (!mode) {
-        const active = this.db.get<{ revision: number; snapshot_json: string }>(
-          "SELECT revision,snapshot_json FROM saves WHERE user_id=?",
-          user.user_id,
-        );
+        const active = this.store.saves.active(user.userId);
         if (
           active &&
-          ((JSON.parse(active.snapshot_json) as SaveSnapshot).mode !==
-            snapshot.mode ||
+          (active.snapshot.mode !== snapshot.mode ||
             active.revision !== revision)
         )
           fail(
@@ -244,57 +198,28 @@ export class SavesService {
           );
       }
       const current =
-        this.db.get<{ revision: number }>(
-          "SELECT revision FROM save_slots WHERE user_id=? AND mode=?",
-          user.user_id,
-          snapshot.mode,
-        )?.revision ?? 0;
+        this.store.saves.slot(user.userId, snapshot.mode)?.revision ?? 0;
       if (current !== revision)
         fail(
           409,
           "The cloud save changed. Choose which copy to keep.",
           "SAVE_CONFLICT",
         );
-      const result: CloudSave = {
-        revision: current + 1,
-        snapshot,
-        updatedAt: this.now(),
-      };
-      this.db.run(
-        `INSERT INTO save_slots(user_id,mode,revision,snapshot_json,updated_at) VALUES(?,?,?,?,?)
-        ON CONFLICT(user_id,mode) DO UPDATE SET revision=excluded.revision,snapshot_json=excluded.snapshot_json,updated_at=excluded.updated_at`,
-        user.user_id,
-        snapshot.mode,
-        result.revision,
-        JSON.stringify(snapshot),
-        result.updatedAt,
-      );
-      // Legacy GET without a mode remains the last-written active game.
-      this.db.run(
-        `INSERT INTO saves(user_id,revision,snapshot_json,updated_at) VALUES(?,?,?,?)
-        ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,snapshot_json=excluded.snapshot_json,updated_at=excluded.updated_at`,
-        user.user_id,
-        result.revision,
-        JSON.stringify(snapshot),
-        result.updatedAt,
-      );
-      this.db.run(
-        "INSERT INTO save_mutations(user_id,id,request_hash,result_json,created_at) VALUES(?,?,?,?,?)",
-        user.user_id,
+      const updatedAt = this.now();
+      const result = { revision: current + 1, snapshot, updatedAt };
+      this.store.saves.write(user.userId, snapshot, result.revision, updatedAt);
+      // Retries for the latest 20 acknowledged mutations are retained for <=30 days.
+      this.store.saves.addReceipt(
+        user.userId,
         mutationId,
         fingerprint,
-        JSON.stringify({
+        {
           revision: result.revision,
-          updatedAt: result.updatedAt,
+          updatedAt,
           proofStripped: !snapshot.proof,
-        }),
-        this.now(),
-      );
-      // Retries for the latest 20 acknowledged mutations are retained for <=30 days.
-      this.db.run(
-        "DELETE FROM save_mutations WHERE user_id=? AND id IN (SELECT id FROM save_mutations WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT -1 OFFSET 20)",
-        user.user_id,
-        user.user_id,
+        },
+        updatedAt,
+        20,
       );
       return result;
     });

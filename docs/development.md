@@ -18,6 +18,16 @@ Browser downloads follow [Playwright's uncached-install recommendation](https://
 
 For publication changes or partial-publication retries, read [Releases](releases.md).
 
+## Schema changes
+
+[`src/server/db/schema.ts`](../src/server/db/schema.ts) is the source of truth for the social database; services reach it only through [the repositories](../src/server/db/repositories/). After editing the schema, generate a migration and commit the `drizzle/` folder with it:
+
+```sh
+nub exec drizzle-kit generate --name <change>
+```
+
+Treat generated migrations as read-only: on a clean checkout, `generate` reports no schema changes. Startup applies migrations with foreign keys off, so table rebuilds do not trigger cascading deletes, then runs `foreign_key_check` before serving.
+
 ## Server-only configuration
 
 Keep account configuration server-side; reserve `VITE_*` variables for intentionally public build metadata. Keep private account identifiers and credential/session material out of frontend environment variables, URLs and logs.

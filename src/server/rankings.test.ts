@@ -8,27 +8,48 @@ import {
   type RulesVersion,
 } from "../game/engine";
 import { MAX_REPLAY_MOVES, type ReplayMove } from "../game/replay";
-import { SocialDatabase } from "./db.server";
+import { eq, type Logger } from "drizzle-orm";
 import { readSocialConfig } from "./config.server";
+import { openDatabase } from "./db/client";
+import { friendships, rankedBests, runs } from "./db/schema";
+import { Store } from "./db/store";
 import { SocialApi } from "./social.server";
-import { UPDATE_RANKED_BEST } from "./rankings.server";
 import { replayRankedRun } from "./replay.server";
 import { TestActor } from "./test-helpers";
 
-let db: SocialDatabase, api: SocialApi, actor: TestActor;
+let store: Store, api: SocialApi, actor: TestActor;
 let now: number;
+let queries: { sql: string; params: unknown[] }[] | null = null;
+const logger: Logger = {
+  logQuery: (sql, params) => void queries?.push({ sql, params }),
+};
 beforeEach(async () => {
   now = Date.UTC(2026, 9, 16, 23, 59);
-  db = new SocialDatabase(":memory:");
+  store = new Store(openDatabase(":memory:", { logger }));
   api = new SocialApi(
     readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
-    db,
+    store,
     () => now,
   );
   actor = new TestActor(api);
   await actor.register("Alice");
 });
-afterEach(() => db.close());
+afterEach(() => store.close());
+const findRun = (id: string) =>
+  store.db.select().from(runs).where(eq(runs.id, id)).get();
+const best = (userId: string) =>
+  store.db
+    .select()
+    .from(rankedBests)
+    .where(eq(rankedBests.userId, userId))
+    .get();
+function plan(sql: string, params: unknown[]) {
+  return store.db.$client
+    .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+    .all(...(params as string[]))
+    .map((row) => row.detail)
+    .join("\n");
+}
 function terminal(seed: number, rulesVersion: RulesVersion = RULES_VERSION) {
   let game = newGame(seed, rulesVersion);
   const moves: ReplayMove[] = [];
@@ -53,20 +74,29 @@ function fixtureScore(
   userId: string,
   score: number,
   submittedAt: number,
-  mode = "classic",
+  mode: "classic" | "daily" = "classic",
   day: string | null = null,
 ) {
   const id = randomUUID();
-  db.run(
-    "INSERT INTO runs(id,user_id,seed,mode,day,rules_version,created_at,expires_at,proof_hash,score,lines,moves,submitted_at) VALUES(?,?,1,?,?,3,1,9999999999999,'verified-fixture',?,2,3,?)",
-    id,
-    userId,
-    mode,
-    day,
-    score,
-    submittedAt,
-  );
-  db.run(UPDATE_RANKED_BEST, id);
+  store.db
+    .insert(runs)
+    .values({
+      id,
+      userId,
+      seed: 1,
+      mode,
+      day,
+      rulesVersion: 3,
+      createdAt: 1,
+      expiresAt: 9999999999999,
+      proofHash: "verified-fixture",
+      score,
+      lines: 2,
+      moves: 3,
+      submittedAt,
+    })
+    .run();
+  store.runs.recordRankedBest(id);
   return id;
 }
 
@@ -89,15 +119,10 @@ describe("issued seeds and authoritative scores", () => {
       await actor.request("POST", "runs", { mode: "daily" })
     ).json();
     expect(daily.seed).toBe(20261016);
-    expect(
-      db.get<{ user_id: string; day: string }>(
-        "SELECT user_id,day,rules_version FROM runs WHERE id=?",
-        daily.id,
-      ),
-    ).toMatchObject({
-      user_id: actor.user!.id,
+    expect(findRun(daily.id)).toMatchObject({
+      userId: actor.user!.id,
       day: "2026-10-16",
-      rules_version: RULES_VERSION,
+      rulesVersion: RULES_VERSION,
     });
     expect(
       (await actor.request("POST", "runs", { mode: "challenge" })).status,
@@ -131,12 +156,9 @@ describe("issued seeds and authoritative scores", () => {
     });
     expect(result.status, await result.clone().text()).toBe(200);
     expect(await result.json()).toEqual({ ok: true, score: game.score });
-    const best = db.get(
-      "SELECT * FROM ranked_bests WHERE user_id=?",
-      actor.user!.id,
-    );
-    expect(best).toMatchObject({
-      run_id: run.id,
+    const stored = best(actor.user!.id);
+    expect(stored).toMatchObject({
+      runId: run.id,
       score: game.score,
       day: "",
       lines: game.lines,
@@ -147,21 +169,18 @@ describe("issued seeds and authoritative scores", () => {
         await actor.request("POST", "scores", { runId: run.id, moves })
       ).json(),
     ).toEqual({ ok: true, score: game.score });
-    expect(
-      db.get("SELECT * FROM ranked_bests WHERE user_id=?", actor.user!.id),
-    ).toEqual(best);
+    expect(best(actor.user!.id)).toEqual(stored);
     const changed = await actor.request("POST", "scores", {
       runId: run.id,
       moves: moves.slice(0, -1),
     });
     expect(changed.status).toBe(409);
     expect((await changed.json()).code).toBe("RUN_SUBMITTED");
-    expect(
-      db.get<{ score: number; moves: number; lines: number }>(
-        "SELECT score,moves,lines FROM runs WHERE id=?",
-        run.id,
-      ),
-    ).toEqual({ score: game.score, moves: game.moves, lines: game.lines });
+    expect(findRun(run.id)).toMatchObject({
+      score: game.score,
+      moves: game.moves,
+      lines: game.lines,
+    });
   });
   it("rejects foreign, expired, illegal and overlong proofs without assigning any score", async () => {
     const run = await (
@@ -208,9 +227,7 @@ describe("issued seeds and authoritative scores", () => {
       moves: proof.moves,
     });
     expect([404, 410]).toContain(expired.status);
-    expect(
-      db.get("SELECT score FROM runs WHERE id=?", run.id)?.score ?? null,
-    ).toBeNull();
+    expect(findRun(run.id)?.score ?? null).toBeNull();
   });
   it("indexes late Daily submissions under the issued UTC day and bounds run creation", async () => {
     const run = await (
@@ -231,15 +248,11 @@ describe("issued seeds and authoritative scores", () => {
     ).json();
     expect(today.day).toBe("2026-10-17");
     expect(today.entries).toEqual([]);
-    expect(db.get("SELECT day FROM runs WHERE id=?", run.id)?.day).toBe(
-      "2026-10-16",
-    );
-    expect(
-      db.get(
-        "SELECT day,run_id FROM ranked_bests WHERE user_id=?",
-        actor.user!.id,
-      ),
-    ).toEqual({ day: "2026-10-16", run_id: run.id });
+    expect(findRun(run.id)?.day).toBe("2026-10-16");
+    expect(best(actor.user!.id)).toMatchObject({
+      day: "2026-10-16",
+      runId: run.id,
+    });
     for (let index = 0; index < 9; index++)
       expect(
         (await actor.request("POST", "runs", { mode: "classic" })).status,
@@ -254,14 +267,16 @@ describe("issued seeds and authoritative scores", () => {
     while (proof.moves.length < 25 && seed < 100) proof = terminal(++seed, 3);
     expect(proof.moves.length).toBeGreaterThanOrEqual(25);
     const id = randomUUID();
-    db.run(
-      "INSERT INTO runs(id,user_id,seed,mode,day,rules_version,created_at,expires_at) VALUES(?,?,?,'classic',NULL,3,?,?)",
+    store.runs.create({
       id,
-      actor.user!.id,
+      userId: actor.user!.id,
       seed,
-      now,
-      now + 86_400_000,
-    );
+      mode: "classic",
+      day: null,
+      rulesVersion: 3,
+      createdAt: now,
+      expiresAt: now + 86_400_000,
+    });
     const session = api.auth.session(
       new Request(api.config.origin, { headers: { Cookie: actor.cookie } }),
     )!;
@@ -276,7 +291,7 @@ describe("issued seeds and authoritative scores", () => {
       status: 401,
       code: "AUTH_REQUIRED",
     });
-    expect(db.get("SELECT score FROM runs WHERE id=?", id)?.score).toBeNull();
+    expect(findRun(id)?.score).toBeNull();
   });
 });
 
@@ -287,11 +302,7 @@ describe("deterministic global/friends leaderboards", () => {
     fixtureScore(actor.user!.id, 2000, 50);
     for (let i = 0; i < 60; i++) {
       const id = randomUUID();
-      db.run(
-        "INSERT INTO users(id,username,created_at) VALUES(?,?,1)",
-        id,
-        `Ranked_${i}`,
-      );
+      store.users.create({ id, username: `Ranked_${i}`, createdAt: 1 });
       fixtureScore(id, i === 0 ? 2000 : 1500 - i, i === 0 ? 20 : 100 + i);
     }
     const guest = new TestActor(api);
@@ -315,57 +326,46 @@ describe("deterministic global/friends leaderboards", () => {
   it("updates materialized bests deterministically including run-id ties, with score and best committed atomically", async () => {
     const first = fixtureScore(actor.user!.id, 200, 10);
     const lower = fixtureScore(actor.user!.id, 100, 5);
-    expect(
-      db.get("SELECT run_id FROM ranked_bests WHERE user_id=?", actor.user!.id)
-        ?.run_id,
-    ).toBe(first);
+    expect(best(actor.user!.id)?.runId).toBe(first);
     const tied = fixtureScore(actor.user!.id, 200, 10);
-    expect(
-      db.get("SELECT run_id FROM ranked_bests WHERE user_id=?", actor.user!.id)
-        ?.run_id,
-    ).toBe([first, tied].sort()[0]);
+    expect(best(actor.user!.id)?.runId).toBe([first, tied].sort()[0]);
     const earliest = fixtureScore(actor.user!.id, 200, 9);
-    expect(
-      db.get("SELECT run_id FROM ranked_bests WHERE user_id=?", actor.user!.id)
-        ?.run_id,
-    ).toBe(earliest);
-    const best = db.get(
-      "SELECT * FROM ranked_bests WHERE user_id=?",
-      actor.user!.id,
-    );
+    expect(best(actor.user!.id)?.runId).toBe(earliest);
+    const stored = best(actor.user!.id);
     expect(() =>
-      db.transaction(() => {
-        db.run("UPDATE runs SET score=999 WHERE id=?", lower);
-        db.run(UPDATE_RANKED_BEST, lower);
+      store.transaction(() => {
+        store.db
+          .update(runs)
+          .set({ score: 999 })
+          .where(eq(runs.id, lower))
+          .run();
+        store.runs.recordRankedBest(lower);
         throw new Error("rollback");
       }),
     ).toThrow("rollback");
-    expect(db.get("SELECT score FROM runs WHERE id=?", lower)?.score).toBe(100);
-    expect(
-      db.get("SELECT * FROM ranked_bests WHERE user_id=?", actor.user!.id),
-    ).toEqual(best);
+    expect(findRun(lower)?.score).toBe(100);
+    expect(best(actor.user!.id)).toEqual(stored);
     // Also exercise the actual submit path's rollback boundary.
-    const run = await (
+    const issued = await (
       await actor.request("POST", "runs", { mode: "classic" })
     ).json();
-    db.sqlite.exec(
+    store.db.$client.exec(
       "CREATE TRIGGER reject_best BEFORE INSERT ON ranked_bests BEGIN SELECT RAISE(ABORT,'test rollback'); END",
     );
     const response = await actor.request("POST", "scores", {
-      runId: run.id,
-      moves: terminal(run.seed).moves,
+      runId: issued.id,
+      moves: terminal(issued.seed).moves,
     });
     expect(response.status).toBe(503);
-    expect(
-      db.get("SELECT proof_hash,submitted_at FROM runs WHERE id=?", run.id),
-    ).toEqual({ proof_hash: null, submitted_at: null });
-    expect(
-      db.get("SELECT * FROM ranked_bests WHERE user_id=?", actor.user!.id),
-    ).toEqual(best);
+    expect(findRun(issued.id)).toMatchObject({
+      proofHash: null,
+      submittedAt: null,
+    });
+    expect(best(actor.user!.id)).toEqual(stored);
   });
   it("reads 100k-run histories through indexed bests, with bounded friend candidates", () => {
-    db.transaction(() => {
-      db.sqlite.exec(`
+    store.transaction(() => {
+      store.db.$client.exec(`
         WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000)
         INSERT INTO users(id,username,created_at) SELECT 'bench-'||i,'Bench_'||i,1 FROM n;
         WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<99)
@@ -378,22 +378,21 @@ describe("deterministic global/friends leaderboards", () => {
     });
     fixtureScore(actor.user!.id, 200, 100);
     const [a, b] = [actor.user!.id, "bench-1"].sort();
-    db.run(
-      "INSERT INTO friendships(id,user_a,user_b,requester_id,status,created_at) VALUES(?,?,?,?,'accepted',1)",
-      randomUUID(),
-      a!,
-      b!,
-      actor.user!.id,
-    );
+    store.db
+      .insert(friendships)
+      .values({
+        id: randomUUID(),
+        userA: a!,
+        userB: b!,
+        requesterId: actor.user!.id,
+        status: "accepted",
+        createdAt: 1,
+      })
+      .run();
     const session = api.auth.session(
       new Request(api.config.origin, { headers: { Cookie: actor.cookie } }),
     )!;
-    const queries: { sql: string; params: unknown[] }[] = [];
-    const all = db.all.bind(db);
-    db.all = (sql, ...params) => {
-      queries.push({ sql, params });
-      return all(sql, ...params) as never;
-    };
+    queries = [];
     expect(
       api.rankings.leaderboard(undefined, new URLSearchParams()).entries,
     ).toHaveLength(50);
@@ -405,33 +404,21 @@ describe("deterministic global/friends leaderboards", () => {
         .leaderboard(session, new URLSearchParams({ scope: "friends" }))
         .entries.map((entry) => entry.user.username),
     ).toEqual(["Alice", "Bench_1"]);
-    db.all = all;
-    expect(queries).toHaveLength(3);
-    for (const { sql } of queries) {
-      expect(sql).not.toMatch(/\bFROM runs\b|ROW_NUMBER/i);
-      expect(sql).toContain("ranked_bests");
+    // Session lookups are logged too; keep only the leaderboard reads.
+    const leaderboards = queries.filter(({ sql }) =>
+      sql.includes("ranked_bests"),
+    );
+    queries = null;
+    expect(leaderboards).toHaveLength(3);
+    for (const { sql } of leaderboards)
+      expect(sql).not.toMatch(/\bfrom "runs"|ROW_NUMBER/i);
+    for (const { sql, params } of leaderboards.slice(0, 2)) {
+      expect(plan(sql, params)).toContain("ranked_bests_ranking");
+      expect(plan(sql, params)).not.toContain("TEMP B-TREE FOR ORDER BY");
     }
-    for (const { sql, params } of queries.slice(0, 2)) {
-      const plan = db
-        .all<{ detail: string }>(
-          `EXPLAIN QUERY PLAN ${sql}`,
-          ...(params as (string | null)[]),
-        )
-        .map((row) => row.detail)
-        .join("\n");
-      expect(plan).toContain("ranked_bests_ranking");
-      expect(plan).not.toContain("TEMP B-TREE FOR ORDER BY");
-    }
-    const friends = queries[2]!;
-    const plan = db
-      .all<{ detail: string }>(
-        `EXPLAIN QUERY PLAN ${friends.sql}`,
-        ...(friends.params as (string | null)[]),
-      )
-      .map((row) => row.detail)
-      .join("\n");
-    expect(plan).toMatch(
-      /SEARCH b USING INDEX sqlite_autoindex_ranked_bests_\d+ \(user_id=\? AND mode=\? AND day=\?\)/,
+    const friends = leaderboards[2]!;
+    expect(plan(friends.sql, friends.params)).toMatch(
+      /SEARCH ranked_bests USING INDEX sqlite_autoindex_ranked_bests_\d+ \(user_id=\? AND mode=\? AND day=\?\)/,
     );
   });
   it("friends scope includes self/accepted friends only and excludes blocks in both directions", async () => {

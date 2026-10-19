@@ -10,7 +10,9 @@ import {
 import { decodeClientDataJSON } from "@simplewebauthn/server/helpers";
 import type { Profile, PasskeyEntry } from "../social-types";
 import type { SocialConfig } from "./config.server";
-import { SocialDatabase } from "./db.server";
+import type { Session } from "./db/repositories/sessions";
+import type { Challenge } from "./db/schema";
+import type { Store } from "./db/store";
 import {
   ApiError,
   equalSecret,
@@ -40,35 +42,10 @@ const TRANSPORTS = new Set([
 ]);
 let activeVerifications = 0;
 
-export type Session = {
-  token_hash: string;
-  csrf_token: string;
-  user_id: string | null;
-  auth_generation: number | null;
-  authenticated_at: number | null;
-  created_at: number;
-  expires_at: number;
-  username: string | null;
-};
-type Challenge = {
-  session_hash: string;
-  ceremony: "register" | "login" | "passkey";
-  challenge: string;
-  candidate_id: string | null;
-  username: string | null;
-  expires_at: number;
-};
-type Credential = {
-  id: string;
-  credential_id: string;
-  user_id: string;
-  public_key: Uint8Array;
-  counter: number;
-  transports: string;
-};
+export type { Session };
 function profile(session: Session): Profile | null {
-  return session.user_id && session.username
-    ? { id: session.user_id, username: session.username }
+  return session.userId && session.username
+    ? { id: session.userId, username: session.username }
     : null;
 }
 function credentialResponse(value: unknown, kind: "register" | "login") {
@@ -141,7 +118,7 @@ function label(value: unknown): string {
 
 export class AuthService {
   constructor(
-    readonly db: SocialDatabase,
+    readonly store: Store,
     readonly config: SocialConfig,
     readonly now = Date.now,
   ) {}
@@ -173,26 +150,21 @@ export class AuthService {
     });
     // A late bootstrap can only set the preauth cookie. It cannot replace an
     // authenticated session, even if its response arrives after verification.
-    if (sessions[0]?.user_id) return sessions[0];
-    if (sessions[1] && !sessions[1].user_id) return sessions[1];
+    if (sessions[0]?.userId) return sessions[0];
+    if (sessions[1] && !sessions[1].userId) return sessions[1];
   }
   active(tokenHash: string): Session | undefined {
-    return this.db.get<Session>(
-      `SELECT s.*, u.username FROM sessions s LEFT JOIN users u ON u.id=s.user_id
-      WHERE s.token_hash=? AND s.expires_at>? AND (s.user_id IS NULL OR s.auth_generation=u.auth_generation)`,
-      tokenHash,
-      this.now(),
-    );
+    return this.store.sessions.active(tokenHash, this.now());
   }
   requireActive(session: Session, recent = false): Session {
-    const current = this.active(session.token_hash);
-    if (!current || current.user_id !== session.user_id)
+    const current = this.active(session.tokenHash);
+    if (!current || current.userId !== session.userId)
       return fail(401, "Session expired. Sign in again.", "AUTH_REQUIRED");
     if (
       recent &&
-      (!current.user_id ||
-        current.authenticated_at === null ||
-        current.authenticated_at + RECENT_AUTH_MS <= this.now())
+      (!current.userId ||
+        current.authenticatedAt === null ||
+        current.authenticatedAt + RECENT_AUTH_MS <= this.now())
     )
       return fail(
         403,
@@ -204,10 +176,10 @@ export class AuthService {
   requireUser(
     session: Session | undefined,
     recent = false,
-  ): Session & { user_id: string } {
-    if (!session?.user_id)
+  ): Session & { userId: string } {
+    if (!session?.userId)
       return fail(401, "Sign in to use this feature.", "AUTH_REQUIRED");
-    return this.requireActive(session, recent) as Session & { user_id: string };
+    return this.requireActive(session, recent) as Session & { userId: string };
   }
   origin(request: Request) {
     if (request.headers.get("origin") !== this.config.origin)
@@ -220,51 +192,37 @@ export class AuthService {
     this.origin(request);
     if (
       !session ||
-      !equalSecret(request.headers.get("x-csrf-token"), session.csrf_token)
+      !equalSecret(request.headers.get("x-csrf-token"), session.csrfToken)
     )
       fail(403, "Invalid request origin or CSRF token.", "CSRF_INVALID");
   }
   /** Caller owns transaction, including any old-token revocation. */
   issue(userId: string | null): { session: Session; cookie: string } {
     const now = this.now();
-    if (
-      !userId &&
-      this.db.get<{ n: number }>(
-        "SELECT count(*) AS n FROM sessions WHERE user_id IS NULL",
-      )!.n >= 10_000
-    )
+    if (!userId && this.store.sessions.anonymousCount() >= 10_000)
       throw new ApiError(
         429,
         "Service is busy. Try again later.",
         "RATE_LIMITED",
       );
-    const user = userId
-      ? this.db.get<{ auth_generation: number }>(
-          "SELECT auth_generation FROM users WHERE id=?",
-          userId,
-        )
+    const authGeneration = userId
+      ? this.store.users.authGeneration(userId)
       : null;
-    if (userId && !user)
+    if (authGeneration === undefined)
       fail(401, "Account is no longer available.", "AUTH_REQUIRED");
     const token = secret();
     const tokenHash = hash(token);
     const lifetime = userId ? AUTH_LIFETIME : PREAUTH_LIFETIME;
-    this.db.run(
-      `INSERT INTO sessions(token_hash,csrf_token,user_id,auth_generation,authenticated_at,created_at,expires_at)
-      VALUES(?,?,?,?,?,?,?)`,
+    this.store.sessions.create({
       tokenHash,
-      secret(),
+      csrfToken: secret(),
       userId,
-      user?.auth_generation ?? null,
-      userId ? now : null,
-      now,
-      now + lifetime,
-    );
-    if (userId)
-      this.db.run(
-        "DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT -1 OFFSET 10)",
-        userId,
-      );
+      authGeneration,
+      authenticatedAt: userId ? now : null,
+      createdAt: now,
+      expiresAt: now + lifetime,
+    });
+    if (userId) this.store.sessions.keepNewest(userId, 10);
     return {
       session: this.active(tokenHash)!,
       cookie: this.cookie(
@@ -281,7 +239,7 @@ export class AuthService {
     return {
       body: {
         enabled: true,
-        csrfToken: existing?.csrf_token ?? "",
+        csrfToken: existing?.csrfToken ?? "",
         user: existing ? profile(existing) : null,
       },
       cookie: undefined,
@@ -290,19 +248,20 @@ export class AuthService {
   initializeSession(request: Request, body: unknown) {
     object(body);
     if (this.session(request)) return this.getSession(request);
-    this.db.quota("global:preauth", 240, MINUTE, this.now());
-    const issued = this.db.transaction(() => this.issue(null));
+    this.store.quotas.consume("global:preauth", 240, MINUTE, this.now());
+    const issued = this.store.transaction(() => this.issue(null));
     return {
-      body: { enabled: true, csrfToken: issued.session.csrf_token, user: null },
+      body: { enabled: true, csrfToken: issued.session.csrfToken, user: null },
       cookie: issued.cookie,
     };
   }
   ceremonyQuota(session: Session) {
-    this.db.quota(`ceremony:${session.token_hash}`, 12, MINUTE, this.now());
-    if (session.user_id)
-      this.db.quota(`auth-user:${session.user_id}`, 20, MINUTE, this.now());
-    this.db.quota(
-      session.user_id
+    const quotas = this.store.quotas;
+    quotas.consume(`ceremony:${session.tokenHash}`, 12, MINUTE, this.now());
+    if (session.userId)
+      quotas.consume(`auth-user:${session.userId}`, 20, MINUTE, this.now());
+    quotas.consume(
+      session.userId
         ? "global:ceremony:authenticated"
         : "global:ceremony:anonymous",
       240,
@@ -317,30 +276,25 @@ export class AuthService {
     candidate: string | null,
     userName: string | null,
   ) {
-    this.db.transaction(() => {
+    this.store.transaction(() => {
       this.requireActive(session, ceremony === "passkey");
-      this.db.run(
-        `INSERT INTO challenges(session_hash,ceremony,challenge,candidate_id,username,expires_at) VALUES(?,?,?,?,?,?)
-        ON CONFLICT(session_hash) DO UPDATE SET ceremony=excluded.ceremony,challenge=excluded.challenge,candidate_id=excluded.candidate_id,username=excluded.username,expires_at=excluded.expires_at`,
-        session.token_hash,
+      this.store.sessions.putChallenge({
+        sessionHash: session.tokenHash,
         ceremony,
         challenge,
-        candidate,
-        userName,
-        this.now() + CHALLENGE_LIFETIME,
-      );
+        candidateId: candidate,
+        username: userName,
+        expiresAt: this.now() + CHALLENGE_LIFETIME,
+      });
     });
   }
   consume(session: Session, ceremony: Challenge["ceremony"]): Challenge {
     // Consume before inspecting ANY response field, even failed verification.
-    const challenge = this.db.get<Challenge>(
-      "DELETE FROM challenges WHERE session_hash=? RETURNING *",
-      session.token_hash,
-    );
+    const challenge = this.store.sessions.consumeChallenge(session.tokenHash);
     if (
       !challenge ||
       challenge.ceremony !== ceremony ||
-      challenge.expires_at <= this.now()
+      challenge.expiresAt <= this.now()
     )
       return fail(
         400,
@@ -352,35 +306,23 @@ export class AuthService {
     this.requireActive(session);
     return challenge;
   }
-  passkeyCount(userId: string) {
-    return this.db.get<{ n: number }>(
-      "SELECT count(*) AS n FROM credentials WHERE user_id=?",
-      userId,
-    )!.n;
-  }
   async registrationOptions(session: Session, body: unknown, adding = false) {
     object(body, adding ? [] : ["username"]);
     this.ceremonyQuota(session);
     if (adding) {
       this.requireUser(session, true);
-      if (this.passkeyCount(session.user_id!) >= MAX_PASSKEYS)
+      if (this.store.users.credentialCount(session.userId!) >= MAX_PASSKEYS)
         fail(409, "At most five passkeys are allowed.", "PASSKEY_LIMIT");
-    } else if (session.user_id)
+    } else if (session.userId)
       fail(
         409,
         "Sign out before creating another account.",
         "ALREADY_SIGNED_IN",
       );
     const userName = adding ? session.username! : username(body.username);
-    if (
-      !adding &&
-      this.db.get(
-        "SELECT id FROM users WHERE username=? COLLATE NOCASE",
-        userName,
-      )
-    )
+    if (!adding && this.store.users.byUsername(userName))
       fail(409, "Username is unavailable.", "USERNAME_UNAVAILABLE");
-    const id = adding ? session.user_id! : randomUUID();
+    const id = adding ? session.userId! : randomUUID();
     const options = await generateRegistrationOptions({
       rpName: "Slop Blast",
       rpID: this.config.rpID,
@@ -397,12 +339,7 @@ export class AuthService {
       },
       extensions: { credProps: true },
       excludeCredentials: adding
-        ? this.db
-            .all<{ credential_id: string }>(
-              "SELECT credential_id FROM credentials WHERE user_id=?",
-              id,
-            )
-            .map((key) => ({ id: key.credential_id }))
+        ? this.store.users.credentialIds(id).map((key) => ({ id: key }))
         : [],
     });
     this.putChallenge(
@@ -420,7 +357,7 @@ export class AuthService {
     object(body, ["response"], ["label"]);
     const keyLabel = label(body.label);
     const response = credentialResponse(body.response, "register");
-    if (!adding && session.user_id)
+    if (!adding && session.userId)
       fail(409, "Sign out before creating another account.");
     if (adding) this.requireUser(session);
     if (activeVerifications >= 4)
@@ -470,63 +407,48 @@ export class AuthService {
       (extensions.credProps as { rk?: boolean }).rk === false
     )
       fail(400, "A discoverable passkey is required.", "PASSKEY_INVALID");
-    return this.db.transaction(() => {
+    return this.store.transaction(() => {
       this.requireActive(session);
-      const id = challenge.candidate_id!;
+      const id = challenge.candidateId!;
       if (
         adding &&
-        (id !== session.user_id || this.passkeyCount(id) >= MAX_PASSKEYS)
+        (id !== session.userId ||
+          this.store.users.credentialCount(id) >= MAX_PASSKEYS)
       )
         fail(409, "At most five passkeys are allowed.", "PASSKEY_LIMIT");
-      if (
-        this.db.get(
-          "SELECT id FROM credentials WHERE credential_id=?",
-          info.credential.id,
-        )
-      )
+      if (this.store.users.credentialRegistered(info.credential.id))
         fail(409, "This passkey is already registered.", "PASSKEY_EXISTS");
       if (!adding) {
-        if (
-          this.db.get(
-            "SELECT id FROM users WHERE username=? COLLATE NOCASE",
-            challenge.username!,
-          )
-        )
+        if (this.store.users.byUsername(challenge.username!))
           fail(409, "Username is unavailable.", "USERNAME_UNAVAILABLE");
-        this.db.run(
-          "INSERT INTO users(id,username,created_at) VALUES(?,?,?)",
+        this.store.users.create({
           id,
-          challenge.username!,
-          this.now(),
-        );
+          username: challenge.username!,
+          createdAt: this.now(),
+        });
       }
       const transports = (info.credential.transports ?? [])
         .filter((item) => TRANSPORTS.has(item))
         .slice(0, 8);
-      this.db.run(
-        `INSERT INTO credentials(id,credential_id,user_id,public_key,counter,transports,label,device_type,backed_up,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?)`,
-        randomUUID(),
-        info.credential.id,
-        id,
-        info.credential.publicKey,
-        info.credential.counter,
-        JSON.stringify(transports),
-        keyLabel,
-        info.credentialDeviceType,
-        +info.credentialBackedUp,
-        this.now(),
-      );
+      this.store.users.addCredential({
+        id: randomUUID(),
+        credentialId: info.credential.id,
+        userId: id,
+        publicKey: Buffer.from(info.credential.publicKey),
+        counter: info.credential.counter,
+        transports,
+        label: keyLabel,
+        deviceType: info.credentialDeviceType,
+        backedUp: info.credentialBackedUp,
+        createdAt: this.now(),
+      });
       if (adding) return { body: { ok: true }, cookie: undefined };
-      this.db.run(
-        "DELETE FROM sessions WHERE token_hash=?",
-        session.token_hash,
-      );
+      this.store.sessions.delete(session.tokenHash);
       const issued = this.issue(id);
       return {
         body: {
           user: profile(issued.session),
-          csrfToken: issued.session.csrf_token,
+          csrfToken: issued.session.csrfToken,
         },
         cookie: [
           issued.cookie,
@@ -551,11 +473,8 @@ export class AuthService {
     this.ceremonyQuota(session);
     object(body, ["response"]);
     const response = credentialResponse(body.response, "login");
-    const key = this.db.get<Credential>(
-      "SELECT * FROM credentials WHERE credential_id=?",
-      response.id as string,
-    );
-    if (!key || (session.user_id && session.user_id !== key.user_id))
+    const key = this.store.users.findCredential(response.id as string);
+    if (!key || (session.userId && session.userId !== key.userId))
       return fail(
         400,
         "Passkey verification failed. Sign out before changing accounts.",
@@ -565,17 +484,14 @@ export class AuthService {
       .userHandle;
     if (
       typeof userHandle !== "string" ||
-      userHandle !== Buffer.from(key.user_id, "utf8").toString("base64url")
+      userHandle !== Buffer.from(key.userId, "utf8").toString("base64url")
     )
       return fail(
         400,
         "Passkey user does not match this credential.",
         "PASSKEY_INVALID",
       );
-    const generation = this.db.get<{ auth_generation: number }>(
-      "SELECT auth_generation FROM users WHERE id=?",
-      key.user_id,
-    )!.auth_generation;
+    const generation = this.store.users.authGeneration(key.userId)!;
     if (activeVerifications >= 4)
       throw new ApiError(
         429,
@@ -591,8 +507,8 @@ export class AuthService {
         expectedOrigin: this.config.origin,
         expectedRPID: this.config.rpID,
         credential: {
-          id: key.credential_id,
-          publicKey: new Uint8Array(key.public_key),
+          id: key.credentialId,
+          publicKey: new Uint8Array(key.publicKey),
           counter: key.counter,
         },
         requireUserVerification: true,
@@ -612,21 +528,12 @@ export class AuthService {
         "Passkey verification failed. Start again.",
         "PASSKEY_INVALID",
       );
-    return this.db.transaction(() => {
+    return this.store.transaction(() => {
       this.requireActive(session);
-      const current = this.db.get<Credential>(
-        "SELECT * FROM credentials WHERE id=? AND user_id=?",
-        key.id,
-        key.user_id,
-      );
-      const user = this.db.get<{ auth_generation: number }>(
-        "SELECT auth_generation FROM users WHERE id=?",
-        key.user_id,
-      );
+      const current = this.store.users.findOwnedCredential(key.id, key.userId);
       if (
         !current ||
-        !user ||
-        user.auth_generation !== generation ||
+        this.store.users.authGeneration(key.userId) !== generation ||
         current.counter !== key.counter
       )
         fail(
@@ -635,22 +542,17 @@ export class AuthService {
           "PASSKEY_INVALID",
         );
       const info = verification.authenticationInfo;
-      this.db.run(
-        "UPDATE credentials SET counter=?,device_type=?,backed_up=? WHERE id=?",
-        info.newCounter,
-        info.credentialDeviceType,
-        +info.credentialBackedUp,
-        key.id,
-      );
-      this.db.run(
-        "DELETE FROM sessions WHERE token_hash=?",
-        session.token_hash,
-      );
-      const issued = this.issue(key.user_id);
+      this.store.users.recordAuthentication(key.id, {
+        counter: info.newCounter,
+        deviceType: info.credentialDeviceType,
+        backedUp: info.credentialBackedUp,
+      });
+      this.store.sessions.delete(session.tokenHash);
+      const issued = this.issue(key.userId);
       return {
         body: {
           user: profile(issued.session),
-          csrfToken: issued.session.csrf_token,
+          csrfToken: issued.session.csrfToken,
         },
         cookie: [
           issued.cookie,
@@ -662,60 +564,33 @@ export class AuthService {
   passkeys(session: Session): { passkeys: PasskeyEntry[] } {
     const user = this.requireUser(session);
     return {
-      passkeys: this.db.all<PasskeyEntry>(
-        "SELECT id,label,created_at AS createdAt FROM credentials WHERE user_id=? ORDER BY created_at,id",
-        user.user_id,
-      ),
+      passkeys: this.store.users.passkeys(user.userId),
     };
   }
   deletePasskey(session: Session, body: unknown) {
     object(body, ["id"]);
     const id = uuid(body.id);
-    return this.db.transaction(() => {
+    return this.store.transaction(() => {
       const user = this.requireUser(session, true);
-      if (
-        !this.db.get(
-          "SELECT id FROM credentials WHERE id=? AND user_id=?",
-          id,
-          user.user_id,
-        )
-      )
+      if (!this.store.users.findOwnedCredential(id, user.userId))
         fail(404, "Passkey not found.");
-      if (this.passkeyCount(user.user_id) <= 1)
+      if (this.store.users.credentialCount(user.userId) <= 1)
         fail(409, "You cannot remove your last passkey.", "LAST_PASSKEY");
-      this.db.run(
-        "DELETE FROM credentials WHERE id=? AND user_id=?",
-        id,
-        user.user_id,
-      );
+      this.store.users.deleteCredential(id, user.userId);
       // Removing a compromised key also invalidates other devices and pending ceremonies.
-      this.db.run(
-        "DELETE FROM sessions WHERE user_id=? AND token_hash<>?",
-        user.user_id,
-        session.token_hash,
-      );
-      this.db.run(
-        "DELETE FROM challenges WHERE session_hash=?",
-        session.token_hash,
-      );
+      this.store.sessions.deleteForUser(user.userId, session.tokenHash);
+      this.store.sessions.deleteChallenge(session.tokenHash);
       return { ok: true };
     });
   }
   logout(session: Session, body: unknown, all = false) {
     object(body);
-    this.db.transaction(() => {
+    this.store.transaction(() => {
       if (all) {
         const user = this.requireUser(session, true);
-        this.db.run(
-          "UPDATE users SET auth_generation=auth_generation+1 WHERE id=?",
-          user.user_id,
-        );
-        this.db.run("DELETE FROM sessions WHERE user_id=?", user.user_id);
-      } else
-        this.db.run(
-          "DELETE FROM sessions WHERE token_hash=?",
-          session.token_hash,
-        );
+        this.store.users.bumpAuthGeneration(user.userId);
+        this.store.sessions.deleteForUser(user.userId);
+      } else this.store.sessions.delete(session.tokenHash);
     });
     return {
       body: { ok: true },

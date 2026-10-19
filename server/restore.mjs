@@ -35,14 +35,6 @@ try {
     restored.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok"
   )
     throw new Error("Snapshot integrity check failed.");
-  if (
-    ![1, 2, 3, 4].includes(
-      restored.prepare("PRAGMA user_version").get()?.user_version,
-    )
-  )
-    throw new Error(
-      "Unsupported restore schema. Use tooling from the matching image.",
-    );
   if (restored.prepare("PRAGMA foreign_key_check").all().length)
     throw new Error("Snapshot contains broken account relationships.");
   restored.exec("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE;");

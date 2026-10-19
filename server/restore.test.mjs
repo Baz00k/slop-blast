@@ -16,7 +16,7 @@ test("restore creates a separate copy, keeps account data and invalidates sessio
   const source = join(directory, "snapshot.sqlite");
   const target = join(directory, "new.sqlite");
   const original = new DatabaseSync(source);
-  original.exec(`PRAGMA user_version=1;
+  original.exec(`
     CREATE TABLE users(id TEXT PRIMARY KEY,auth_generation INTEGER);
     CREATE TABLE sessions(id TEXT); CREATE TABLE challenges(id TEXT);
     CREATE TABLE saves(snapshot TEXT);
@@ -54,13 +54,16 @@ test("restore creates a separate copy, keeps account data and invalidates sessio
   assert.equal((await stat(target)).mode & 0o777, 0o600);
 });
 
-test("restore refuses unsupported schema and removes the unusable target", async (t) => {
+test("restore refuses broken relationships and removes the unusable target", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "slop-restore-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const source = join(directory, "future.sqlite");
+  const source = join(directory, "broken.sqlite");
   const target = join(directory, "new.sqlite");
-  const db = new DatabaseSync(source);
-  db.exec("PRAGMA user_version=99; CREATE TABLE future(value TEXT);");
+  const db = new DatabaseSync(source, { enableForeignKeyConstraints: false });
+  db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,auth_generation INTEGER);
+    CREATE TABLE sessions(user_id TEXT REFERENCES users(id));
+    CREATE TABLE challenges(id TEXT);
+    INSERT INTO sessions VALUES ('missing');`);
   db.close();
   await assert.rejects(
     exec(process.execPath, [script.pathname, source, target]),
@@ -80,7 +83,7 @@ test("legacy standalone WAL-mode snapshots restore without writing to their sour
   const source = join(readonly, "legacy.sqlite");
   const target = join(directory, "new.sqlite");
   const db = new DatabaseSync(staging);
-  db.exec(`PRAGMA journal_mode=WAL; PRAGMA user_version=1;
+  db.exec(`PRAGMA journal_mode=WAL; 
     CREATE TABLE users(id TEXT PRIMARY KEY,auth_generation INTEGER);
     CREATE TABLE sessions(id TEXT); CREATE TABLE challenges(id TEXT);
     INSERT INTO users VALUES ('player',0); INSERT INTO sessions VALUES ('old');`);
@@ -101,30 +104,3 @@ test("legacy standalone WAL-mode snapshots restore without writing to their sour
   restored.close();
   await assert.rejects(stat(`${source}-wal`), { code: "ENOENT" });
 });
-
-for (const version of [2, 3])
-  test(`schema ${version} restores retain the materialized ranking table`, async (t) => {
-    const directory = await mkdtemp(join(tmpdir(), "slop-restore-v2-"));
-    t.after(() => rm(directory, { recursive: true, force: true }));
-    const source = join(directory, "snapshot.sqlite");
-    const target = join(directory, "new.sqlite");
-    const db = new DatabaseSync(source);
-    db.exec(`PRAGMA user_version=${version};
-    CREATE TABLE users(id TEXT PRIMARY KEY,auth_generation INTEGER);
-    CREATE TABLE sessions(id TEXT); CREATE TABLE challenges(id TEXT);
-    CREATE TABLE ranked_bests(user_id TEXT,score INTEGER);
-    INSERT INTO users VALUES ('player',0);
-    INSERT INTO ranked_bests VALUES ('player',42);`);
-    db.close();
-    await exec(process.execPath, [script.pathname, source, target]);
-    const restored = new DatabaseSync(target, { readOnly: true });
-    assert.equal(
-      restored.prepare("PRAGMA user_version").get().user_version,
-      version,
-    );
-    assert.equal(
-      restored.prepare("SELECT score FROM ranked_bests").get().score,
-      42,
-    );
-    restored.close();
-  });
