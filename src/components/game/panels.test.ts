@@ -70,7 +70,6 @@ describe("game panels", () => {
         appearance: { skin: "jelly", autoSkins: true },
         onAppearanceChange: vi.fn(),
         rulesVersion: 3,
-        onHelp: vi.fn(),
         onInstall: installable ? vi.fn() : undefined,
       }),
     );

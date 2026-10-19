@@ -17,7 +17,7 @@ test("a rejected native install prompt falls back to installation instructions",
     window.dispatchEvent(event);
   });
   if (test.info().project.name.startsWith("phone"))
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page
     .getByRole("button", { name: "Install the app", exact: true })
     .first()
@@ -50,7 +50,7 @@ for (const installedMode of ["browser", "display-mode", "safari"] as const) {
     await page.goto("/");
     const onPhone = test.info().project.name.startsWith("phone");
     if (onPhone)
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("link", { name: "Settings", exact: true }).click();
     const install = page.getByRole("button", {
       name: /^Install(?: (?:the )?app)?$/,
     });
@@ -68,15 +68,12 @@ for (const installedMode of ["browser", "display-mode", "safari"] as const) {
       await page.evaluate(() =>
         window.dispatchEvent(new Event("appinstalled")),
       );
-      if (onPhone)
-        await page
-          .getByRole("button", { name: "Settings", exact: true })
-          .click();
       await expect(install).toHaveCount(0);
     }
     if (onPhone)
       await page
-        .getByRole("button", { name: "Close dialog", exact: true })
+        .getByRole("navigation", { name: "Mobile navigation" })
+        .getByRole("link", { name: "Classic", exact: true })
         .click();
     await expect(page.getByRole("grid")).toBeVisible();
   });
@@ -101,14 +98,14 @@ test("all-clear cycles block skin and manual skins preserve the entire run", asy
     .click();
   const expected = placePiece(initial, 0, 0, 0)!.state;
   await expect(page.locator("html")).toHaveAttribute("data-skin", "jelly");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   for (const [name, skin] of [
     ["Candy", "candy"],
     ["Pixels", "pixel"],
     ["Gems", "gem"],
   ]) {
     await page
-      .getByRole("dialog")
+      .getByRole("region", { name: "Settings", exact: true })
       .getByRole("button", { name, exact: true })
       .click();
     await expect(page.locator("html")).toHaveAttribute("data-skin", skin);
@@ -157,27 +154,26 @@ test("Settings contains appearance and play preferences, not account or backup m
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  const settings = page.getByRole("region", { name: "Settings", exact: true });
+  await expect(settings).toBeVisible();
   await expect(
-    dialog.getByRole("switch", { name: "Fresh look on a clean sweep" }),
+    settings.getByRole("switch", { name: "Fresh look on a clean sweep" }),
   ).toBeVisible();
   await expect(
-    dialog.getByRole("switch", { name: "Little sounds" }),
+    settings.getByRole("switch", { name: "Little sounds" }),
   ).toBeVisible();
   await expect(
-    dialog.getByRole("button", {
+    settings.getByRole("button", {
       name: /export|import|backup|account|passkey/i,
     }),
   ).toHaveCount(0);
-  await expect(dialog.locator('input[type="file"]')).toHaveCount(0);
-  await expect(dialog).not.toContainText(
+  await expect(settings.locator('input[type="file"]')).toHaveCount(0);
+  await expect(settings).not.toContainText(
     /local backups|account management|export saves|import save/i,
   );
-  await dialog
-    .getByRole("button", { name: "Close dialog", exact: true })
-    .click();
+  await page.goBack();
   await expect(page.getByRole("grid")).toBeVisible();
 });
 
@@ -252,7 +248,7 @@ test("phone game and touch controls fit without document scrolling, including la
       page.locator(".tray"),
       page.locator(".game-toolbar"),
       page.getByRole("navigation", { name: "Mobile navigation" }),
-      page.getByRole("button", { name: "Settings", exact: true }),
+      page.getByRole("link", { name: "Settings", exact: true }),
       page.getByRole("button", { name: "How to play", exact: true }),
     ]) {
       const box = await locator.boundingBox();
@@ -284,29 +280,33 @@ test("phone game and touch controls fit without document scrolling, including la
       expect(
         (await page.locator(selector).boundingBox())!.height,
       ).toBeGreaterThan(8);
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const sizes = await page
-      .locator('[data-slot="dialog-content"]')
-      .evaluate((el) => ({ client: el.clientWidth, scroll: el.scrollWidth }));
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("region", {
+      name: "Settings",
+      exact: true,
+    });
+    const sizes = await settings.evaluate((el) => ({
+      client: el.clientWidth,
+      scroll: el.scrollWidth,
+    }));
     expect(
       sizes.scroll,
       `Settings content overflows at ${width}px`,
     ).toBeLessThanOrEqual(sizes.client);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     for (const locator of [
-      page.locator('[data-slot="dialog-content"]'),
-      page.getByRole("button", { name: "Close dialog", exact: true }),
+      settings,
+      page.getByRole("navigation", { name: "Mobile navigation" }),
     ]) {
       const box = (await locator.boundingBox())!;
       expect(
         box.y,
-        `Dialog clipped at ${width}x${height}`,
+        `Settings clipped at ${width}x${height}`,
       ).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
     }
-    await page
-      .getByRole("button", { name: "Close dialog", exact: true })
-      .click();
+    await page.goBack();
+    await expect(page.getByRole("grid")).toBeVisible();
   }
 });
 
@@ -314,7 +314,8 @@ test("skin previews retain their own materials regardless of selected global ski
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page.locator(".skin-option").first()).toBeVisible();
   const materials = () =>
     page
       .locator(".skin-option")
@@ -337,9 +338,12 @@ test("short phone daily keeps every toolbar button reachable without scrolling",
 }) => {
   test.skip(!test.info().project.name.startsWith("phone"));
   await page.setViewportSize({ width: 320, height: 480 });
-  await page.goto("/?seed=20261016&daily=1");
+  await page.goto("/daily?seed=20261016");
+  await expect(page.locator(".mode-label")).toHaveText("DAILY CHALLENGE");
   const card = await page.locator(".game-card").boundingBox();
-  for (const button of await page.locator(".game-toolbar button").all()) {
+  for (const button of await page
+    .locator(".game-toolbar :is(button, a)")
+    .all()) {
     const box = await button.boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(card!.x);
     expect(box!.x + box!.width).toBeLessThanOrEqual(card!.x + card!.width + 1);
@@ -348,8 +352,8 @@ test("short phone daily keeps every toolbar button reachable without scrolling",
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(
     480,
   );
-  await page
-    .getByRole("button", { name: "Choose a theme", exact: true })
-    .click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("link", { name: "Choose a theme", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Settings", exact: true }),
+  ).toBeVisible();
 });

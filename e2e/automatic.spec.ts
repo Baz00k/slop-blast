@@ -339,35 +339,32 @@ async function assertNoStoredSecrets(actor: Actor) {
   ).toEqual([]);
 }
 
-// Account is only a passkey/settings dialog. Friends and rankings live on
-// their own screens, so there is intentionally no accountView/tab helper.
-async function openAccount(actor: Actor) {
-  await actor.page
-    .locator(".header-actions")
-    .getByRole("button", { name: "Account", exact: true })
-    .click();
-  const dialog = actor.page.getByRole("dialog", {
-    name: "Account",
-    exact: true,
-  });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("tab")).toHaveCount(0);
-  await expect(
-    dialog.getByRole("navigation", { name: "Account sections" }),
-  ).toHaveCount(0);
-  return dialog;
+// Account is only a passkey/save page. Friends and rankings live on their own
+// pages, so there is intentionally no accountView/tab helper.
+function accountPage(actor: Actor) {
+  return actor.page.getByRole("region", { name: "Account", exact: true });
 }
 
+async function openAccount(actor: Actor) {
+  await actor.page.getByRole("link", { name: "Account", exact: true }).click();
+  await expect(actor.page).toHaveURL(/\/account$/);
+  const account = accountPage(actor);
+  await expect(account).toBeVisible();
+  await expect(account.getByRole("tab")).toHaveCount(0);
+  await expect(
+    account.getByRole("navigation", { name: "Account sections" }),
+  ).toHaveCount(0);
+  return account;
+}
+
+/** Back returns to whatever Account was opened from. */
 async function closeAccount(actor: Actor) {
-  await actor.page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Close dialog", exact: true })
-    .click();
-  await expect(actor.page.getByRole("dialog")).toHaveCount(0);
+  await actor.page.goBack();
+  await expect(accountPage(actor)).toHaveCount(0);
 }
 
 async function registerThroughUI(actor: Actor, name = username()) {
-  const dialog = actor.page.getByRole("dialog");
+  const dialog = accountPage(actor);
   await dialog
     .getByRole("textbox", { name: "Public username", exact: true })
     .fill(name);
@@ -410,7 +407,7 @@ async function savedCloud(actor: Actor) {
 }
 
 async function expectCloudSaved(actor: Actor) {
-  const dialog = actor.page.getByRole("dialog");
+  const dialog = accountPage(actor);
   await expect(
     dialog.getByRole("status").filter({
       hasText: "Your current game is saved to your account.",
@@ -453,7 +450,7 @@ async function requireRecentPasskey(
 async function addPasskeyWithReauthentication(actor: Actor) {
   const previous = success(await read<SocialSession>(actor, "session"));
   await actor.page.bringToFront();
-  const dialog = actor.page.getByRole("dialog");
+  const dialog = accountPage(actor);
   await requireRecentPasskey(actor, "passkeys/options", async () => {
     // Reauthentication uses the existing key, then the user chooses a different
     // provider for the NEW key. A virtual authenticator correctly refuses an
@@ -742,7 +739,7 @@ test("a normal signed-in New game saves, resumes after reload and ranks automati
     records,
   );
   await navigation(actor.page)
-    .getByRole("button", { name: "Records", exact: true })
+    .getByRole("link", { name: "Records", exact: true })
     .click();
   const recordScreen = actor.page.getByRole("region", {
     name: "Records",
@@ -774,9 +771,9 @@ test("Friends and Leaderboards are navigable full screens, keep independent Dail
   await openGame(actor, initial);
   const game = await playGameMove(actor.page, initial);
   await navigation(actor.page)
-    .getByRole("button", { name: "Friends", exact: true })
+    .getByRole("link", { name: "Friends", exact: true })
     .click();
-  await expect(actor.page).toHaveURL(/\bview=friends\b/);
+  await expect(actor.page).toHaveURL(/\/friends$/);
   await expect(
     actor.page.getByRole("region", { name: "Friends", exact: true }),
   ).toBeVisible();
@@ -788,9 +785,9 @@ test("Friends and Leaderboards are navigable full screens, keep independent Dail
   ).toBeVisible();
   expect(await localGame(actor.page)).toEqual(game);
   await navigation(actor.page)
-    .getByRole("button", { name: "Leaderboards", exact: true })
+    .getByRole("link", { name: "Leaderboards", exact: true })
     .click();
-  await expect(actor.page).toHaveURL(/\bview=leaderboards\b/);
+  await expect(actor.page).toHaveURL(/\/leaderboards$/);
   const board = actor.page.getByRole("region", {
     name: "Leaderboards",
     exact: true,
@@ -820,18 +817,18 @@ test("Friends and Leaderboards are navigable full screens, keep independent Dail
   await expect(actor.page.getByRole("grid")).toBeVisible();
   expect(await localGame(actor.page)).toEqual(game);
   await navigation(actor.page)
-    .getByRole("button", { name: "Daily", exact: true })
+    .getByRole("link", { name: "Daily", exact: true })
     .click();
-  await actor.page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Play today's challenge" })
-    .click();
-  const daily = await actor.page.evaluate(() =>
-    JSON.parse(localStorage.getItem("slop:alpha3:session")!),
-  );
-  expect(daily.mode).toBe("daily");
+  await expect(actor.page).toHaveURL(/\/daily$/);
+  await expect
+    .poll(() =>
+      actor.page.evaluate(
+        () => JSON.parse(localStorage.getItem("slop:alpha3:session")!).mode,
+      ),
+    )
+    .toBe("daily");
   await navigation(actor.page)
-    .getByRole("button", { name: "Leaderboards", exact: true })
+    .getByRole("link", { name: "Leaderboards", exact: true })
     .click();
   // A navbar visit starts at Classic, independent of the current game mode.
   await expect(
@@ -867,11 +864,7 @@ test("signed-in Daily and challenge choices are not replaced by older cloud seed
   await actor.page.goto("/");
   await expect(actor.page.getByRole("grid")).toBeVisible();
   await navigation(actor.page)
-    .getByRole("button", { name: "Daily", exact: true })
-    .click();
-  await actor.page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Play today's challenge", exact: true })
+    .getByRole("link", { name: "Daily", exact: true })
     .click();
   const today = dailySeed();
   await expect
@@ -895,7 +888,7 @@ test("signed-in Daily and challenge choices are not replaced by older cloud seed
     )
     .toBe(today);
   for (const seed of [711, 912]) {
-    await actor.page.goto(`/?seed=${seed}`);
+    await actor.page.goto(`/challenge/${seed}`);
     await expect(actor.page.getByRole("grid")).toBeVisible();
     await expect
       .poll(
@@ -905,7 +898,7 @@ test("signed-in Daily and challenge choices are not replaced by older cloud seed
         { timeout: 15_000 },
       )
       .toBe(seed);
-    await expect(actor.page).toHaveURL(new RegExp(`[?&]seed=${seed}(?:&|$)`));
+    await expect(actor.page).toHaveURL(new RegExp(`/challenge/${seed}$`));
     await expect(actor.page.locator(".mode-label")).toHaveText(
       "FRIEND CHALLENGE",
     );
@@ -933,7 +926,7 @@ test("a Classic tab cannot prune another tab's newer Daily journal or offline te
   const dailyPage = await actor.context.newPage();
   const seed = dailySeed();
   const key = `slop:alpha3:game:daily:${seed}`;
-  await dailyPage.goto(`/?seed=${seed}&daily=1`);
+  await dailyPage.goto(`/daily?seed=${seed}`);
   await expect(dailyPage.getByRole("grid")).toBeVisible();
   let game = newGame(seed);
   for (let i = 0; i < 3 && !game.over; i++)
@@ -1374,7 +1367,7 @@ test("same-user passkey re-verification in a second tab preserves the first tab'
   await copyPasskeys(first, second);
   // Use a different game mode in this tab: opening the same active save would
   // legitimately transfer its writer lock, which is not a session-rotation bug.
-  await second.page.goto("/?seed=711");
+  await second.page.goto("/challenge/711");
   await expect(second.page.getByRole("grid")).toBeVisible();
   await expect(second.page.locator(".mode-label")).toHaveText(
     "FRIEND CHALLENGE",
@@ -1573,7 +1566,7 @@ test("signed-in production PWA reloads and saves offline without caching account
       }),
     ).toBe(true);
     await navigation(actor.page)
-      .getByRole("button", { name: "Leaderboards", exact: true })
+      .getByRole("link", { name: "Leaderboards", exact: true })
       .click();
     const board = actor.page.getByRole("region", {
       name: "Leaderboards",
@@ -1591,7 +1584,7 @@ test("signed-in production PWA reloads and saves offline without caching account
       path: test.info().outputPath("offline-leaderboard.png"),
     });
     await navigation(actor.page)
-      .getByRole("button", { name: "Classic", exact: true })
+      .getByRole("link", { name: "Classic", exact: true })
       .click();
     await expect.poll(() => localGame(actor.page)).toEqual(game);
   } finally {

@@ -374,6 +374,10 @@
     letter-spacing: 1.5px;
     color: var(--game-muted);
   }
+  .daily-reset {
+    font-size: 11px;
+    color: var(--game-muted);
+  }
   .game-help {
     background: transparent;
     color: var(--game-muted);

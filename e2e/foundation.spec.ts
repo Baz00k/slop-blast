@@ -328,12 +328,12 @@ test("client hydration preserves existing classic and seeded saves, URL seed, an
     },
     { classic, seeded, classicKey, key: challengeKey(seed) },
   );
-  await page.goto(`/?seed=${seed}`);
-  await expect(page).toHaveURL(new RegExp(`\\?seed=${seed}$`));
+  await page.goto(`/challenge/${seed}`);
+  await expect(page).toHaveURL(new RegExp(`/challenge/${seed}$`));
   await expectSave(page, challengeKey(seed), seeded);
   const played = await playMove(page, seeded, challengeKey(seed));
   await page.reload();
-  await expect(page).toHaveURL(new RegExp(`\\?seed=${seed}$`));
+  await expect(page).toHaveURL(new RegExp(`/challenge/${seed}$`));
   await expectSave(page, challengeKey(seed), played);
   await page
     .getByRole("navigation", {
@@ -341,13 +341,13 @@ test("client hydration preserves existing classic and seeded saves, URL seed, an
         ? "Mobile navigation"
         : "Main navigation",
     })
-    .getByRole("button", { name: "Classic", exact: true })
+    .getByRole("link", { name: "Classic", exact: true })
     .click();
   await expectSave(page, classicKey, classic);
   const classicPlayed = await playMove(page, classic, classicKey);
   await page.reload();
   await expectSave(page, classicKey, classicPlayed);
-  await page.goto(`/?seed=${seed}`);
+  await page.goto(`/challenge/${seed}`);
   await expectSave(page, challengeKey(seed), played);
   expect(errors, "No browser-global crashes or hydration diagnostics").toEqual(
     [],
@@ -359,14 +359,14 @@ test("challenge links keep the rules their game was dealt with", async ({
 }) => {
   const errors = watchClientErrors(page);
   const legacy = newGame(711, 3);
-  await page.goto("/?seed=711&rules=3");
+  await page.goto("/challenge/711?rules=3");
   await expectSave(page, challengeKey(711), legacy);
   const played = await playMove(page, legacy, challengeKey(711));
   await page.reload();
-  await expect(page).toHaveURL(/\?seed=711&rules=3$/);
+  await expect(page).toHaveURL(/\/challenge\/711\?rules=3$/);
   await expectSave(page, challengeKey(711), played);
   // A current-rules link to the same seed is a different puzzle.
-  await page.goto("/?seed=711");
+  await page.goto("/challenge/711");
   await expectSave(page, challengeKey(711), newGame(711));
   expect(errors).toEqual([]);
 });
@@ -381,7 +381,7 @@ test("guest play and local saves work without the secure-context randomUUID API"
       value: undefined,
     });
   });
-  await page.goto("/?seed=711");
+  await page.goto("/challenge/711");
   expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe("undefined");
   const initial = newGame(711);
   await expectSave(page, challengeKey(711), initial);
@@ -389,13 +389,14 @@ test("guest play and local saves work without the secure-context randomUUID API"
   await page.reload();
   await expectSave(page, challengeKey(711), played);
   await page
-    .locator(".header-actions")
-    .getByRole("button", {
+    .getByRole("link", {
       name: "Account",
       exact: true,
     })
     .click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Account", exact: true }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -423,7 +424,7 @@ test("the warmed production worker opens offline seed links without caching API 
   const initial = newGame(seed);
   await context.setOffline(true);
   try {
-    await page.goto(`/?seed=${seed}`, { waitUntil: "domcontentloaded" });
+    await page.goto(`/challenge/${seed}`, { waitUntil: "domcontentloaded" });
     await expectSave(page, challengeKey(seed), initial);
     const played = await playMove(page, initial, challengeKey(seed));
     await page.reload({ waitUntil: "domcontentloaded" });
@@ -468,7 +469,9 @@ test("the warmed production worker opens offline seed links without caching API 
         );
       }
       await apiPage.close();
-      await page.goto(`/?seed=${seed}`, { waitUntil: "domcontentloaded" });
+      await page.goto(`/challenge/${seed}`, {
+        waitUntil: "domcontentloaded",
+      });
       await expectSave(page, challengeKey(seed), played);
     }
     await playMove(page, played, challengeKey(seed));
@@ -478,20 +481,26 @@ test("the warmed production worker opens offline seed links without caching API 
   }
 });
 
-test("portaled settings dialogs retain all three original theme palettes", async ({
+test("portaled dialogs retain all three original theme palettes", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(page.getByRole("grid")).toBeVisible();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("region", { name: "Settings", exact: true });
+  const dialog = page.getByRole("dialog", { name: "How to play" });
   for (const [name, theme, surface, text] of [
     ["Bloom", "bloom", "rgb(255, 249, 242)", "rgb(73, 60, 59)"],
     ["Midnight", "mono", "rgb(19, 37, 48)", "rgb(233, 243, 245)"],
     ["Arcade", "classic", "rgb(22, 34, 63)", "rgb(237, 242, 255)"],
   ]) {
-    await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await settings
+      .getByRole("button", { name: new RegExp(`^${name}`) })
+      .click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await page
+      .getByRole("button", { name: "How to play", exact: true })
+      .click();
     await expect(dialog).toHaveCSS("background-color", surface);
     await expect(dialog).toHaveCSS("color", text);
     const inheritance = await dialog.evaluate((element) => {
@@ -510,33 +519,26 @@ test("portaled settings dialogs retain all three original theme palettes", async
     ).toBe(true);
     expect(inheritance.root.every(Boolean)).toBe(true);
     expect(inheritance.modal).toEqual(inheritance.root);
+    await dialog
+      .getByRole("button", { name: "Close dialog", exact: true })
+      .click();
+    await expect(dialog).toHaveCount(0);
   }
-  await dialog
-    .getByRole("button", { name: "Close dialog", exact: true })
-    .click();
-  await page.getByRole("button", { name: "How to play", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCSS(
-    "background-color",
-    "rgb(22, 34, 63)",
-  );
-  await expect(page.getByRole("dialog")).toHaveCSS(
-    "color",
-    "rgb(237, 242, 255)",
-  );
 });
 
-test("account dialogs are opaque and stay in the foreground", async ({
+test("the Account page is opaque and stays in the foreground", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(page.getByRole("grid")).toBeVisible();
-  await page
-    .locator(".header-actions")
-    .getByRole("button", { name: "Account", exact: true })
-    .click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  const visual = await dialog.evaluate((element) => {
+  await page.getByRole("link", { name: "Account", exact: true }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  const account = page
+    .getByRole("region", { name: "Account", exact: true })
+    .locator(".social-screen-inner");
+  await expect(account).toBeVisible();
+  await expect(page.getByRole("grid")).toBeHidden();
+  const visual = await account.evaluate((element) => {
     const ancestors: { opacity: string; animation: string }[] = [];
     for (let node: Element | null = element; node; node = node.parentElement) {
       const style = getComputedStyle(node);
@@ -550,7 +552,7 @@ test("account dialogs are opaque and stay in the foreground", async ({
       ancestors,
       foreground: !!document
         .elementFromPoint(box.left + box.width / 2, box.top + 50)
-        ?.closest('[role="dialog"]'),
+        ?.closest(".social-screen-inner"),
       background: getComputedStyle(element).backgroundColor,
     };
   });

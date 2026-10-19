@@ -67,6 +67,12 @@ async function expectSaved(page: Page, state: GameState, key = classicKey) {
   await expect(score(page)).toHaveAccessibleName(`Score ${state.score}`);
 }
 
+/** Leave a page that covers the board and wait until the board is usable. */
+async function backToBoard(page: Page) {
+  await page.goBack();
+  await expect(page.getByRole("grid")).toBeVisible();
+}
+
 async function selectAndPlace(
   page: Page,
   index: number,
@@ -324,20 +330,26 @@ test("all skins and sound/haptic preferences persist", async ({ page }) => {
     }),
   );
   await loadFixture(page);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  const settings = page.getByRole("region", { name: "Settings", exact: true });
   for (const [name, theme] of [
     ["Bloom", "bloom"],
     ["Midnight", "mono"],
     ["Arcade", "classic"],
     ["Bloom", "bloom"],
   ]) {
-    await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await settings
+      .getByRole("button", { name: new RegExp(`^${name}`) })
+      .click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   }
-  await expect(dialog.locator(".skin-option")).toHaveCount(11);
+  await expect(settings.locator(".skin-option")).toHaveCount(11);
   for (const skin of skins) {
-    const option = dialog.getByRole("button", { name: skin.name, exact: true });
+    const option = settings.getByRole("button", {
+      name: skin.name,
+      exact: true,
+    });
     await option.click();
     await expect(option).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("html")).toHaveAttribute("data-skin", skin.id);
@@ -348,25 +360,26 @@ test("all skins and sound/haptic preferences persist", async ({ page }) => {
         ),
       )
       .toEqual({ skin: skin.id, autoSkins: true });
-    // The open modal deliberately hides the game from the accessibility tree.
-    // Its persisted board must still remain unchanged through every skin.
+    // The Settings page covers the board; its saved game must still remain
+    // unchanged through every skin.
     await expect.poll(() => saved(page)).toEqual(basicFixture());
   }
-  await dialog.getByRole("switch", { name: /Little sounds/ }).check();
-  await dialog.getByRole("switch", { name: "Haptics", exact: true }).uncheck();
+  await settings.getByRole("switch", { name: /Little sounds/ }).check();
+  await settings
+    .getByRole("switch", { name: "Haptics", exact: true })
+    .uncheck();
+  // Reloading keeps the Settings page open.
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "bloom");
   await expect(page.locator("html")).toHaveAttribute("data-skin", "leather");
-  await expectSaved(page, basicFixture());
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(
-    dialog.getByRole("button", { name: "Leather", exact: true }),
+    settings.getByRole("button", { name: "Leather", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(
-    dialog.getByRole("switch", { name: /Little sounds/ }),
+    settings.getByRole("switch", { name: /Little sounds/ }),
   ).toBeChecked();
   await expect(
-    dialog.getByRole("switch", { name: "Haptics", exact: true }),
+    settings.getByRole("switch", { name: "Haptics", exact: true }),
   ).not.toBeChecked();
   await expect
     .poll(() =>
@@ -375,6 +388,8 @@ test("all skins and sound/haptic preferences persist", async ({ page }) => {
       ),
     )
     .toEqual({ theme: "bloom", sound: true, haptics: false });
+  await backToBoard(page);
+  await expectSaved(page, basicFixture());
 });
 
 test("daily mode preserves Classic and resumes its own progress", async ({
@@ -390,17 +405,13 @@ test("daily mode preserves Classic and resumes its own progress", async ({
         ? "Mobile navigation"
         : "Main navigation",
     })
-    .getByRole("button", { name: "Daily", exact: true });
+    .getByRole("link", { name: "Daily", exact: true });
   await dailyButton.click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Play today's challenge" })
-    .click();
-  const dailyKey = await page.evaluate(() =>
-    Object.keys(localStorage).find((key) =>
-      key.startsWith("slop:alpha3:game:daily:"),
-    )!,
-  );
+  await expect(page).toHaveURL(/\/daily$/);
+  const dailyKey = `slop:alpha3:game:daily:${await page.evaluate(() =>
+    new Date().toISOString().slice(0, 10).replaceAll("-", ""),
+  )}`;
+  await expect.poll(() => saved(page, dailyKey)).not.toBeNull();
   const daily = await saved(page, dailyKey);
   const move = nextMove(daily);
   await selectAndPlace(page, move.index, move.row, move.col);
@@ -417,14 +428,11 @@ test("daily mode preserves Classic and resumes its own progress", async ({
         ? "Mobile navigation"
         : "Main navigation",
     })
-    .getByRole("button", { name: "Classic", exact: true });
+    .getByRole("link", { name: "Classic", exact: true });
   await classicButton.click();
+  await expect(page).toHaveURL(/\/$/);
   await expectSaved(page, classic);
   await dailyButton.click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Play today's challenge" })
-    .click();
   await expectSaved(page, expectedDaily, dailyKey);
   expect(await saved(page)).toEqual(classic);
 });
@@ -565,8 +573,8 @@ test("seeded challenge reproduces pieces across two deals and fresh sessions", a
   try {
     const other = await otherContext.newPage();
     await Promise.all([
-      page.goto(`/?seed=${seed}`),
-      other.goto(`/?seed=${seed}`),
+      page.goto(`/challenge/${seed}`),
+      other.goto(`/challenge/${seed}`),
     ]);
     let expected = initial;
     await expectSaved(page, expected, key);
@@ -651,8 +659,10 @@ test("phone widths keep the board, tray and dialogs inside the viewport", async 
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
     }
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const box = await page.getByRole("dialog").boundingBox();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    const box = await page
+      .getByRole("region", { name: "Settings", exact: true })
+      .boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
     expect(
@@ -660,7 +670,7 @@ test("phone widths keep the board, tray and dialogs inside the viewport", async 
         () => document.documentElement.scrollWidth - window.innerWidth,
       ),
     ).toBeLessThanOrEqual(1);
-    await page.getByRole("button", { name: "Close dialog" }).click();
+    await backToBoard(page);
   }
 });
 
@@ -675,17 +685,16 @@ test("Daily replays its original seed overnight and selects today on reload", as
         ? "Mobile navigation"
         : "Main navigation",
     })
-    .getByRole("button", {
+    .getByRole("link", {
       name: "Daily",
       exact: true,
     });
   await dailyButton.click();
-  await expect(page.getByRole("dialog")).toContainText("Resets in 1 minute");
-  await expect(page.getByRole("dialog")).not.toContainText("00:00 UTC");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Play today's challenge" })
-    .click();
+  await expect(page).toHaveURL(/\/daily$/);
+  await expect(page.locator(".game-topline")).toContainText(
+    "Resets in 1 minute",
+  );
+  await expect(page.locator(".game-topline")).not.toContainText("00:00 UTC");
   const key = "slop:alpha3:game:daily:20261015";
   await expectSaved(page, newGame(20261015), key);
   await expect(page.locator(".game-topline")).not.toContainText("20261015");
@@ -706,7 +715,7 @@ test("leaving a challenge clears its URL and restores Classic after reload", asy
   page,
   baseURL,
 }) => {
-  await page.goto("/?seed=711");
+  await page.goto("/challenge/711");
   await expect(page.locator(".mode-label")).toHaveText("FRIEND CHALLENGE");
   await page
     .getByRole("navigation", {
@@ -714,7 +723,7 @@ test("leaving a challenge clears its URL and restores Classic after reload", asy
         ? "Mobile navigation"
         : "Main navigation",
     })
-    .getByRole("button", { name: "Classic", exact: true })
+    .getByRole("link", { name: "Classic", exact: true })
     .click();
   await expect(page).toHaveURL(new URL("/", baseURL).href);
   await expect(page.locator(".mode-label")).toHaveText("CLASSIC");
@@ -772,7 +781,7 @@ test("Daily starts empty, refills after three uses and reproduces moves after re
       JSON.stringify({ mode: "daily", seed: 20261015 }),
     ),
   );
-  await page.goto("/");
+  await page.goto("/daily");
   const initial = newGame(seed);
   await expectSaved(page, initial, key);
   await expect(page.getByRole("gridcell", { name: /occupied$/ })).toHaveCount(
@@ -835,11 +844,11 @@ test("enabled haptic preference calls the Vibration API and disabled preference 
           .__vibrationCalls,
     );
   await expect.poll(calls).toEqual([8, [15, 25, 25]]);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   const feedback = page.getByRole("switch", { name: "Haptics", exact: true });
   await expect(feedback).toBeEnabled();
   await feedback.uncheck();
-  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await backToBoard(page);
   await selectAndPlace(page, 2, 4, 4);
   await expectSaved(
     page,
@@ -863,13 +872,13 @@ test("haptic preference is disabled and unchecked when vibration is unavailable"
     }),
   );
   await loadFixture(page);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   const feedback = page.getByRole("switch", { name: "Haptics", exact: true });
   await expect(feedback).toBeDisabled();
   await expect(feedback).not.toBeChecked();
-  await expect(page.getByRole("dialog")).toContainText(
-    "Unavailable in this browser",
-  );
+  await expect(
+    page.getByRole("region", { name: "Settings", exact: true }),
+  ).toContainText("Unavailable in this browser");
 });
 
 test("enabled sound schedules Web Audio notes for preview, placement and clears; muted moves do not", async ({
@@ -964,10 +973,10 @@ test("enabled sound schedules Web Audio notes for preview, placement and clears;
           }
         ).__audioNotes,
     );
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("switch", { name: /Little sounds/ }).check();
   await expect.poll(async () => (await notes()).length).toBe(1);
-  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await backToBoard(page);
   await selectAndPlace(page, 1, 2, 2);
   await expect.poll(async () => (await notes()).length).toBe(2);
   await selectAndPlace(page, 0, 0, 0);
@@ -984,9 +993,9 @@ test("enabled sound schedules Web Audio notes for preview, placement and clears;
     expect(note.ramps).toEqual([0, 0.12, 0.001, 0]);
     expect(note.connected).toBe(true);
   }
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("switch", { name: /Little sounds/ }).uncheck();
-  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await backToBoard(page);
   await selectAndPlace(page, 2, 4, 4);
   await expectSaved(
     page,
@@ -1021,11 +1030,12 @@ for (const direction of ["row", "column", "intersection"] as const) {
         (direction !== "row" && index % 8 === 0),
     );
     for (const skin of skins) {
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("link", { name: "Settings", exact: true }).click();
       await page.getByRole("button", { name: skin.name, exact: true }).click();
-      await page
-        .getByRole("button", { name: "Close dialog", exact: true })
-        .click();
+      // The board reappears where the skin was clicked; a pointer resting over
+      // it would hover a cell and replace the keyboard preview.
+      if (!cdp) await page.mouse.move(0, 0);
+      await backToBoard(page);
       await pieceButton(page).focus();
       await page.keyboard.press("Enter");
       await cell(page, 0, 0).focus();
@@ -1214,16 +1224,14 @@ test("Daily explains the next UTC reset in hours and minutes without board seed 
       ? "Mobile navigation"
       : "Main navigation",
   });
-  await navigation.getByRole("button", { name: "Daily", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("Resets in 2 hours");
-  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  const topline = page.locator(".game-topline");
+  await navigation.getByRole("link", { name: "Daily", exact: true }).click();
+  await expect(topline).toContainText("Resets in 2 hours");
+  await navigation.getByRole("link", { name: "Classic", exact: true }).click();
+  await expect(topline).not.toContainText("Resets in");
   await page.clock.setFixedTime(new Date("2026-10-16T23:41:00Z"));
-  await navigation.getByRole("button", { name: "Daily", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("Resets in 19 minutes");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Play today's challenge" })
-    .click();
+  await navigation.getByRole("link", { name: "Daily", exact: true }).click();
+  await expect(topline).toContainText("Resets in 19 minutes");
   await expectSaved(page, newGame(20261016), "slop:alpha3:game:daily:20261016");
   await expect(page.locator(".game-topline")).not.toContainText(
     /20261016|UTC|ranked|submit/i,

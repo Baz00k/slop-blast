@@ -84,20 +84,23 @@ test("board, score animation, themed dialogs and switches work across engines", 
     Number(await nextUnits.getAttribute("data-transition-travel")),
   ).toBeCloseTo(1, 2);
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("region", { name: "Settings", exact: true });
+  const panel = settings.locator(".social-screen-inner");
   for (const [name, background] of [
     ["Bloom", "rgb(255, 249, 242)"],
     ["Midnight", "rgb(19, 37, 48)"],
     ["Arcade", "rgb(22, 34, 63)"],
   ]) {
-    await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
-    await expect(dialog).toHaveCSS("background-color", background);
+    await settings
+      .getByRole("button", { name: new RegExp(`^${name}`) })
+      .click();
+    await expect(panel).toHaveCSS("background-color", background);
   }
-  const automaticSkins = dialog.getByRole("switch", {
+  const automaticSkins = settings.getByRole("switch", {
     name: "Fresh look on a clean sweep",
   });
-  const settingRow = dialog.locator("label").filter({
+  const settingRow = settings.locator("label").filter({
     has: page.getByRole("switch", { name: "Fresh look on a clean sweep" }),
   });
   await expect(settingRow).toHaveCSS("border-top-width", "1px");
@@ -105,7 +108,7 @@ test("board, score animation, themed dialogs and switches work across engines", 
     await expect(settingRow).toHaveCSS(`border-${side}-width`, "0px");
   await automaticSkins.uncheck();
   await expect(automaticSkins).not.toBeChecked();
-  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await page.goBack();
   await expect(board).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -123,7 +126,7 @@ test("a failed background session refresh offers an in-app retry", async ({
       });
     return route.continue();
   });
-  await page.goto("/?view=leaderboards");
+  await page.goto("/leaderboards");
   const refresh = page.getByRole("button", { name: "Refresh leaderboard" });
   await expect(refresh).toBeEnabled();
   fail = true;
@@ -166,7 +169,7 @@ test("background identity checks preserve loaded results without refetching", as
     await waitForRefresh;
     await route.continue();
   });
-  await page.goto("/?view=leaderboards");
+  await page.goto("/leaderboards");
   const results = page.getByRole("list", { name: "Top 50 scores" });
   await expect(results).toBeVisible();
   await expect(
@@ -250,7 +253,7 @@ test("switching Classic to Daily and back does not resurrect a previous result",
     if (reads > 1) await held;
     await route.fulfill({ json: { entries: [], day: null } }).catch(() => {});
   });
-  await page.goto("/?view=leaderboards");
+  await page.goto("/leaderboards");
   const empty = page.getByText("No scores yet.", { exact: true });
   const loading = page.getByText("Loading leaderboard…", { exact: true });
   await expect(empty).toBeVisible();
@@ -289,7 +292,7 @@ test("cross-tab invalidation hides old results and retries cancelled same-identi
     await holdSession;
     await route.continue();
   });
-  await page.goto("/?view=leaderboards");
+  await page.goto("/leaderboards");
   const empty = page.getByText("No scores yet.", { exact: true });
   const refresh = page.getByRole("button", { name: "Refresh leaderboard" });
   await expect(empty).toBeVisible();

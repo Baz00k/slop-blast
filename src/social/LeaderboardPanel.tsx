@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { RefreshCw, Trophy } from "lucide-react";
 import { Button } from "../components/ui/button";
 import {
@@ -7,6 +6,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "../components/ui/tabs";
+import type { LeaderboardSearch } from "../navigation";
 import type { LeaderboardEntry } from "../social-types";
 import type { AccountController } from "./useAccount";
 import DailyCountdown from "./DailyCountdown";
@@ -14,26 +14,15 @@ import { useSocialQuery } from "./useSocialQuery";
 
 export default function LeaderboardPanel({
   account,
-  initialMode = "classic",
-  initialScope = "global",
-}: {
+  mode = "classic",
+  scope: selectedScope = "global",
+  onChange,
+}: LeaderboardSearch & {
   account: AccountController;
-  initialMode?: "classic" | "daily";
-  initialScope?: "global" | "friends";
+  onChange?: (view: LeaderboardSearch) => void;
 }) {
   const user = account.session?.user;
-  const [mode, setMode] = useState(initialMode);
-  const [selectedScope, setScope] = useState(initialScope);
   const scope = user ? selectedScope : "global";
-  const [previous, setPrevious] = useState({ initialMode, initialScope });
-  if (
-    previous.initialMode !== initialMode ||
-    previous.initialScope !== initialScope
-  ) {
-    setPrevious({ initialMode, initialScope });
-    if (previous.initialMode !== initialMode) setMode(initialMode);
-    if (previous.initialScope !== initialScope) setScope(initialScope);
-  }
   const disabled = !account.online || !account.ready || !!account.busy;
   const query = useSocialQuery<{
     entries: LeaderboardEntry[];
@@ -52,7 +41,8 @@ export default function LeaderboardPanel({
       <Tabs
         value={mode}
         onValueChange={(value) => {
-          if (value === "classic" || value === "daily") setMode(value);
+          if (value === "classic" || value === "daily")
+            onChange?.({ mode: value });
         }}
       >
         <TabsList
@@ -75,7 +65,7 @@ export default function LeaderboardPanel({
                 variant={scope === value ? "secondary" : "ghost"}
                 aria-pressed={scope === value}
                 disabled={value === "friends" && !user}
-                onClick={() => setScope(value)}
+                onClick={() => onChange?.({ scope: value })}
               >
                 {value === "global" ? "Everyone" : "Friends"}
               </Button>
