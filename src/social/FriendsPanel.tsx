@@ -154,7 +154,7 @@ export default function FriendsPanel({
             <h4 className="font-bold">Connections & requests</h4>
             <Button
               variant="outline"
-              disabled={disabled || query.loading}
+              disabled={disabled || query.loading || query.refreshing}
               onClick={query.refresh}
             >
               Refresh

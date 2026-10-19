@@ -201,7 +201,7 @@ export default function AccountPanel({
             <Button
               variant="ghost"
 
-              disabled={disabled || query.loading}
+              disabled={disabled || query.loading || query.refreshing}
               onClick={query.refresh}
             >
               <RefreshCw size={14} aria-hidden="true" /> Refresh
