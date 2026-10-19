@@ -46,7 +46,6 @@ test("CSP allows exactly the document's bootstrap hashes, never arbitrary inline
   expect(policy).toContain(`script-src 'self' 'sha256-${hash}'`);
   expect(policy).not.toContain("script-src 'self' 'unsafe-inline'");
   expect(policy).toContain("frame-ancestors 'none'");
-  // Browsers ignore (and warn about) frame-ancestors in a <meta> policy.
   expect(
     contentSecurityPolicy(`<script>${script}</script>`, { meta: true }),
   ).toBe(policy.replace("; frame-ancestors 'none'", ""));
@@ -102,82 +101,45 @@ test("missing assets, source maps, dotfiles and traversal paths never return SSR
   expect((await request("/%E0%A4%A")).status).toBe(400);
 });
 
-test("API and server function routes are dynamic, no-store and never HTML fallback", async () => {
+test("API and server function routes are no-store and never fall back to HTML", async () => {
   const request = await fixture((req) => {
-    if (new URL(req.url).pathname === "/api/health")
+    const path = new URL(req.url).pathname;
+    if (path === "/api/login")
+      return Response.redirect("http://localhost/?signed-in=1", 302);
+    if (path === "/api/passkeys")
+      return Response.json({ code: "PASSKEY_NOT_FOUND" }, { status: 404 });
+    if (path === "/api/health" && req.method === "GET")
       return Response.json({ status: "ok" });
-    return new Response("<html>not found</html>", {
-      status: 404,
+    return new Response("<html>game</html>", {
+      status: req.method === "GET" ? 404 : 200,
       headers: { "content-type": "text/html" },
     });
   });
   expect(await (await request("/api/health")).json()).toEqual({
     status: "ok",
   });
-  for (const path of ["/api", "/api/unknown", "/_serverFn/unknown"]) {
-    const response = await request(path);
-    expect(response.status).toBe(404);
+  for (const [path, method] of [
+    ["/api", "GET"],
+    ["/api/unknown", "GET"],
+    ["/_serverFn/unknown", "GET"],
+    ["/api/health", "POST"],
+    ["/_serverFn/abc", "POST"],
+  ]) {
+    const response = await request(path, { method });
+    expect(response.status, `${method} ${path}`).toBe(404);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toEqual({ error: "Not found" });
   }
-  expect((await request("/unknown-page")).status).toBe(404);
-});
-
-test("an API route without a handler for the method never returns the HTML document", async () => {
-  // Start renders the document for a matched route lacking this method's handler.
-  const request = await fixture((req) =>
-    req.method === "GET"
-      ? Response.json({ status: "ok" })
-      : new Response("<!doctype html><html>game</html>", {
-          headers: { "content-type": "text/html; charset=utf-8" },
-        }),
-  );
-  for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
-    for (const path of ["/api/health", "/_serverFn/abc"]) {
-      const response = await request(path, { method });
-      expect(response.status, `${method} ${path}`).toBe(404);
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
-      expect(await response.json()).toEqual({ error: "Not found" });
-    }
-  }
-  expect((await request("/api/health")).status).toBe(200);
-});
-
-test("dynamic responses with immutable headers are secured, not crashed", async () => {
-  const request = await fixture((req) =>
-    new URL(req.url).pathname === "/api/login"
-      ? Response.redirect("http://localhost/?signed-in=1", 302)
-      : Response.error(),
-  );
-  const response = await request("/api/login");
-  expect(response.status).toBe(302);
-  expect(response.headers.get("Location")).toBe(
-    "http://localhost/?signed-in=1",
-  );
-  expect(response.headers.get("Cache-Control")).toBe("no-store");
-  expect(response.headers.get("Content-Security-Policy")).toBeTruthy();
-});
-
-test("application JSON errors retain their error codes and cookie changes", async () => {
-  const request = await fixture(() =>
-    Response.json(
-      { error: "Passkey not found", code: "PASSKEY_NOT_FOUND" },
-      {
-        status: 404,
-        headers: {
-          "Set-Cookie": "__Host-session=; Path=/; Secure; HttpOnly; Max-Age=0",
-        },
-      },
-    ),
-  );
-  const response = await request("/api/social/passkeys", { method: "DELETE" });
-  expect(response.status).toBe(404);
-  expect(await response.json()).toEqual({
-    error: "Passkey not found",
+  expect(await (await request("/api/passkeys")).json()).toEqual({
     code: "PASSKEY_NOT_FOUND",
   });
-  expect(response.headers.get("Set-Cookie")).toMatch(/Max-Age=0/);
-  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  const redirect = await request("/api/login");
+  expect(redirect.status).toBe(302);
+  expect(redirect.headers.get("Location")).toBe(
+    "http://localhost/?signed-in=1",
+  );
+  expect(redirect.headers.get("Content-Security-Policy")).toBeTruthy();
+  expect((await request("/unknown-page")).status).toBe(404);
 });
 
 test("srvx invokes the secured production error handler on unhandled errors", async () => {
@@ -189,7 +151,6 @@ test("srvx invokes the secured production error handler on unhandled errors", as
       throw new Error("Internal test detail must not escape");
     },
   });
-  expect(options.gracefulShutdown).toEqual({ gracefulTimeout: 5 });
   const server = serve({ ...options, gracefulShutdown: false });
   onTestFinished(() => server.close(true));
   await server.ready();

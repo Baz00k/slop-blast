@@ -27,11 +27,6 @@ const missing = () => new Response("Not found\n", { status: 404 });
 const onlyGet = () =>
   new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
 
-/** Hash the actual inline bootstrap scripts instead of allowing arbitrary inline JS.
- * HTML is intentionally buffered here. Keep this policy in sync if streaming SSR is
- * introduced later; a per-request nonce is preferable for a streaming document.
- * Browsers ignore frame-ancestors in a <meta> policy, so the offline shell omits it.
- */
 export function contentSecurityPolicy(html = "", { meta = false } = {}) {
   const hashes = new Set<string>();
   for (const [, attributes, body] of html.matchAll(
@@ -57,7 +52,6 @@ export function contentSecurityPolicy(html = "", { meta = false } = {}) {
   ].join("; ");
 }
 
-// Always copy headers: Response.redirect() and fetch() responses are immutable.
 export async function secureResponse(
   response: Response,
   method = "GET",
@@ -98,9 +92,6 @@ function cacheControl(path: string) {
   return "no-cache";
 }
 
-/** Only known build files can be served. Never resolve a URL to a filesystem path.
- * This also prevents source, dotfiles, or traversal paths from escaping the build.
- */
 export async function createAppHandler({
   clientDirectory,
   startHandler,
@@ -163,10 +154,6 @@ export async function createAppHandler({
       response = missing();
     } else {
       response = await startHandler(request);
-      // Unknown API/RPC routes must not masquerade as an HTML game document.
-      // Start also renders the document when a server route exists but has no
-      // handler for the request method (POST /api/health), so a successful HTML
-      // response is never a legitimate API result here.
       if (
         apiPath(path) &&
         isHtml(response) &&
@@ -186,7 +173,6 @@ export function serverOptions(
 ): ServerOptions {
   return {
     ...options,
-    // srvx interprets this value in seconds, not milliseconds.
     gracefulShutdown: { gracefulTimeout: 5 },
     error(error) {
       console.error("Request failed", error);
@@ -203,13 +189,10 @@ export function serverOptions(
   };
 }
 
-/** The production Node server: built client files plus Start's fetch handler. */
 export async function serveApp(
   start: { fetch: Handler },
   clientDirectory: URL,
 ) {
-  // New database/WAL files contain credentials and saves. Restrict their default
-  // permissions before the application opens them.
   process.umask(0o077);
   initializeSocial();
   const fetch = await createAppHandler({

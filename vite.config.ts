@@ -7,9 +7,6 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { generateSW, type GenerateSWOptions } from "workbox-build";
 
-// The service worker's caching boundary. No runtime caching: API, RPC, future
-// account pages and their responses remain network-only, and only `/` (with
-// any seed query string) falls back offline.
 const workboxOptions = {
   globDirectory: "dist/client",
   globPatterns: ["**/*.{js,css,html,svg,png,woff2,webmanifest}"],
@@ -19,9 +16,6 @@ const workboxOptions = {
   runtimeCaching: [],
 } satisfies Partial<GenerateSWOptions>;
 
-/** Render the offline shell and generate the worker after both Start
- * environments build: the shell comes from the built server, never a captured
- * user's SSR page. */
 function offlineShell(): Plugin {
   return {
     name: "slop-offline-shell",
@@ -33,8 +27,6 @@ function offlineShell(): Plugin {
         const { default: start, contentSecurityPolicy } = (await import(
           server
         )) as typeof import("./src/server");
-        // App is compiler-isolated to the browser; this render must work
-        // without DOM or localStorage globals.
         const response = await start.fetch(new Request("http://localhost/"));
         if (response.status !== 200)
           throw new Error(
@@ -50,8 +42,6 @@ function offlineShell(): Plugin {
           throw new Error(
             "Expected anonymous Start document with client-only game shell",
           );
-        // Workbox serves this static shell without an HTTP CSP header, so embed
-        // the production server's exact-hash script policy.
         const policy = contentSecurityPolicy(html, { meta: true });
         html = html.replace(
           /<head>/i,
@@ -59,8 +49,6 @@ function offlineShell(): Plugin {
         );
         await writeFile("dist/client/offline.html", html);
 
-        // Precache offline.html, every lazy browser game chunk, fonts, CSS,
-        // icons and the manifest.
         const { count, size, warnings } = await generateSW({
           ...workboxOptions,
           swDest: "dist/client/sw.js",
@@ -70,7 +58,6 @@ function offlineShell(): Plugin {
           mode: "production",
         });
         for (const warning of warnings) this.warn(warning);
-        // Fail rather than silently publishing an installable but non-offline build.
         const worker = await readFile("dist/client/sw.js", "utf8");
         if (
           !worker.includes("offline.html") ||
@@ -123,7 +110,6 @@ export default defineConfig({
           },
         ],
       },
-      // offlineShell() regenerates the worker once the offline shell exists.
       workbox: workboxOptions,
     }),
     offlineShell(),

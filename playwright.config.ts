@@ -28,8 +28,6 @@ export default defineConfig({
   ],
   webServer: {
     // CI downloads the exact build from this run; local runs still build first.
-    // Run Node directly: a Nub script wrapper starts its own process group,
-    // which Playwright's teardown would not reach.
     command:
       process.env.PLAYWRIGHT_SKIP_BUILD === "1"
         ? "node dist/server/server.js"
