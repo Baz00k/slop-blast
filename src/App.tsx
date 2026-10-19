@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
@@ -34,6 +35,8 @@ import { cn } from "@/lib/utils";
 import {
   Link,
   Outlet,
+  useCanGoBack,
+  useMatchRoute,
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
@@ -125,11 +128,13 @@ function NavLink({
   to,
   icon: Icon,
   label,
+  badge,
 }: {
   layout: NavLayout;
   to: "/" | "/daily" | "/leaderboards" | "/friends" | "/records" | "/account";
   icon: LucideIcon;
   label: string;
+  badge?: ReactNode;
 }) {
   return (
     <Link
@@ -146,13 +151,61 @@ function NavLink({
     >
       {({ isActive }) => (
         <>
-          <Icon className={layout === "sidebar" ? "size-5" : "size-4.5"} />
+          <span className="relative">
+            <Icon className={layout === "sidebar" ? "size-5" : "size-4.5"} />
+            {badge}
+          </span>
           <span>{label}</span>
           {layout === "sidebar" && isActive && (
             <span className="ml-auto size-1.5 rounded-full bg-accent" />
           )}
         </>
       )}
+    </Link>
+  );
+}
+
+/** A header shortcut to a page. On its page it closes it again: an installed
+ * app has no browser Back button. */
+function HeaderPageLink({
+  to,
+  label,
+  icon: Icon,
+  className,
+  children,
+}: {
+  to: "/account" | "/settings";
+  label: string;
+  icon: LucideIcon;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const open = !!useMatchRoute()({ to });
+  const classes = cn(
+    buttonVariants({ variant: "ghost", size: "icon-lg" }),
+    "relative",
+    className,
+  );
+  return open ? (
+    <Button
+      variant="ghost"
+      size="icon-lg"
+      className={cn(classes, "text-accent")}
+      aria-label={`Close ${label}`}
+      onClick={() => {
+        if (canGoBack) router.history.back();
+        else void router.navigate({ to: "/" });
+      }}
+    >
+      <Icon size={20} />
+      {children}
+    </Button>
+  ) : (
+    <Link to={to} className={classes} aria-label={label}>
+      <Icon size={20} />
+      {children}
     </Link>
   );
 }
@@ -277,6 +330,14 @@ export default function App() {
   const social = useGameSocial(account, mode, game, replaceSocialGame);
   const records = account.session?.user ? social.records : stats;
   const syncNeedsAttention = !!social.conflict || social.syncState === "error";
+  const attention = (className?: string) =>
+    syncNeedsAttention && (
+      <span
+        className={cn("account-attention", className)}
+        role="status"
+        aria-label="Save needs attention"
+      />
+    );
   const activePiece = selected === null ? null : game.tray[selected];
   const draggedPiece = drag?.moved ? game.tray[drag.index] : null;
   const validHover = !!(
@@ -699,6 +760,7 @@ export default function App() {
               to="/account"
               icon={UserRound}
               label="Account"
+              badge={attention("-top-0.5 -right-0.5")}
             />
           </nav>
           <div className="sidebar-bottom">
@@ -727,23 +789,15 @@ export default function App() {
               <h1 className="mobile-title font-bold">Slop Blast</h1>
             </div>
             <div className="header-actions">
-              <Link
+              {/* The sidebar holds Account wherever it is shown. */}
+              <HeaderPageLink
                 to="/account"
-                className={cn(
-                  buttonVariants({ variant: "ghost", size: "icon-lg" }),
-                  "social-profile-button relative aria-[current=page]:text-accent",
-                )}
-                aria-label="Account"
+                label="Account"
+                icon={UserRound}
+                className="social-profile-button hidden max-[700px]:inline-flex short-landscape:inline-flex"
               >
-                <UserRound size={20} />
-                {syncNeedsAttention && (
-                  <span
-                    className="account-attention"
-                    role="status"
-                    aria-label="Save needs attention"
-                  />
-                )}
-              </Link>
+                {attention()}
+              </HeaderPageLink>
               <Button
                 variant="ghost"
                 size="icon-lg"
@@ -752,16 +806,11 @@ export default function App() {
               >
                 <CircleHelp size={20} />
               </Button>
-              <Link
+              <HeaderPageLink
                 to="/settings"
-                className={cn(
-                  buttonVariants({ variant: "ghost", size: "icon-lg" }),
-                  "aria-[current=page]:text-accent",
-                )}
-                aria-label="Settings"
-              >
-                <Settings2 size={20} />
-              </Link>
+                label="Settings"
+                icon={Settings2}
+              />
             </div>
           </header>
           <div className="play-layout" hidden={!onGame} inert={!onGame}>

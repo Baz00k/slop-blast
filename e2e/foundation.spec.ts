@@ -389,7 +389,6 @@ test("guest play and local saves work without the secure-context randomUUID API"
   await page.reload();
   await expectSave(page, challengeKey(711), played);
   await page
-    .locator(".header-actions")
     .getByRole("link", {
       name: "Account",
       exact: true,
@@ -530,10 +529,7 @@ test("the Account page is opaque and stays in the foreground", async ({
 }) => {
   await page.goto("/");
   await expect(page.getByRole("grid")).toBeVisible();
-  await page
-    .locator(".header-actions")
-    .getByRole("link", { name: "Account", exact: true })
-    .click();
+  await page.getByRole("link", { name: "Account", exact: true }).click();
   await expect(page).toHaveURL(/\/account$/);
   const account = page
     .getByRole("region", { name: "Account", exact: true })

@@ -346,10 +346,7 @@ function accountPage(actor: Actor) {
 }
 
 async function openAccount(actor: Actor) {
-  await actor.page
-    .locator(".header-actions")
-    .getByRole("link", { name: "Account", exact: true })
-    .click();
+  await actor.page.getByRole("link", { name: "Account", exact: true }).click();
   await expect(actor.page).toHaveURL(/\/account$/);
   const account = accountPage(actor);
   await expect(account).toBeVisible();
