@@ -90,12 +90,8 @@ export function useAccount() {
   const authenticate = useCallback(
     (username?: string, label?: string) =>
       run(username ? "Creating account…" : "Waiting for passkey…", async () => {
-        const transport = access.current!;
-        const existing = transport.session?.user;
-        await authenticateAccount(transport, ceremonies, username, label);
+        await authenticateAccount(access.current!, ceremonies, username, label);
         writeSocial("session-event", clientId());
-        if (!existing)
-          setNotice(`Signed in as ${transport.session!.user!.username}.`);
       }),
     [run],
   );

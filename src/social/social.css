@@ -51,7 +51,7 @@
     font-weight: 600;
     font-size: 12px;
   }
-  .social-field > span {
+  .social-field > div > span {
     color: var(--muted);
     font-weight: 400;
   }

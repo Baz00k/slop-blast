@@ -129,8 +129,7 @@ export default function SettingsPanel({
         }
       />
       <p className="fine-print">
-        Animations follow your device's reduced-motion preference. Games save
-        automatically. Sign in to keep progress across devices.
+        Animations follow your device's reduced-motion preference.
       </p>
       <div className="version-label">
         Slop Blast {version} · Rules {rulesVersion}
