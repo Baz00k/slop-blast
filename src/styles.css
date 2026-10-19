@@ -143,24 +143,14 @@
     background: var(--page);
     color: var(--text);
   }
-  button,
-  input {
+  button {
     font: inherit;
-  }
-  button,
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
     -webkit-appearance: none;
     appearance: none;
-  }
-  button {
     margin: 0;
   }
-  input {
-    min-width: 0;
-  }
   button,
-  a,
-  input {
+  a {
     -webkit-tap-highlight-color: transparent;
   }
   button {
@@ -187,8 +177,7 @@
     text-decoration: none;
   }
   button:focus-visible,
-  a:focus-visible,
-  input:focus-visible {
+  a:focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 3px;
   }
