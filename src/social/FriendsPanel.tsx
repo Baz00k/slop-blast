@@ -111,7 +111,6 @@ export default function FriendsPanel({
               />
             </label>
             <Button
-              variant="secondary"
               size="lg"
               className="mt-2.5 w-full"
               type="submit"
@@ -120,7 +119,7 @@ export default function FriendsPanel({
               Send friend request
             </Button>
             <Button
-              variant="outline"
+              variant="destructive"
               size="lg"
               className="mt-2.5 w-full"
               disabled={disabled || !validName}
@@ -274,7 +273,7 @@ export default function FriendsPanel({
                               Remove
                             </Button>
                             <Button
-                              variant="outline"
+                              variant="destructive"
                               aria-label={`Block ${name}`}
                               disabled={disabled}
                               onClick={() => setConfirm(`block:${entry.id}`)}
