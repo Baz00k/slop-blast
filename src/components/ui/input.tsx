@@ -2,9 +2,6 @@ import * as React from "react";
 import { Input as InputPrimitive } from "@base-ui/react/input";
 import { cn } from "cn";
 
-// Height is raised from the registry default to the app's 44px touch target.
-// Inputs sit inside bold field labels, so the weight is reset, and the iOS
-// native field chrome and tap flash are removed here rather than globally.
 function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   return (
     <InputPrimitive
