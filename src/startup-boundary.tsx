@@ -21,7 +21,7 @@ export class StartupBoundary extends Component<
           <meta charSet="utf-8" />
           <meta
             name="viewport"
-            content="width=device-width, initial-scale=1, viewport-fit=cover"
+            content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
           />
           <title>Slop Blast — Try again</title>
           <style dangerouslySetInnerHTML={{ __html: startupStyles }} />

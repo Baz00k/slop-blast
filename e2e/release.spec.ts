@@ -197,11 +197,13 @@ test("phone game and touch controls fit without document scrolling, including la
     await page.setViewportSize({ width, height });
     await expect
       .poll(() =>
-        page.evaluate(() =>
-          document.documentElement.style.getPropertyValue("--app-height"),
+        page.evaluate(
+          () =>
+            document.querySelector(".app-shell")?.getBoundingClientRect()
+              .height,
         ),
       )
-      .toBe(`${height}px`);
+      .toBe(height);
     await page.evaluate(
       () =>
         new Promise<void>((resolve) =>
@@ -291,6 +293,17 @@ test("phone game and touch controls fit without document scrolling, including la
       `Settings content overflows at ${width}px`,
     ).toBeLessThanOrEqual(sizes.client);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    for (const locator of [
+      page.locator('[data-slot="dialog-content"]'),
+      page.getByRole("button", { name: "Close dialog", exact: true }),
+    ]) {
+      const box = (await locator.boundingBox())!;
+      expect(
+        box.y,
+        `Dialog clipped at ${width}x${height}`,
+      ).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
+    }
     await page
       .getByRole("button", { name: "Close dialog", exact: true })
       .click();
