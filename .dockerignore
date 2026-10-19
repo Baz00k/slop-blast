@@ -14,7 +14,10 @@ test-results
 docs
 README.md
 .DS_Store
-scripts
+scripts/*
+!scripts/backup.mjs
+!scripts/restore.mjs
+!scripts/convert-legacy.mjs
 e2e
 compose*.yaml
 data

@@ -86,8 +86,8 @@ endpoint
 ready
 curl --fail --silent --header "Cookie: $cookie" "$base/api/social/session" > "$scratch/session-replaced.json"
 cmp "$scratch/session-before.json" "$scratch/session-replaced.json"
-docker exec "$name" node server/backup.mjs /data/backups/smoke.sqlite
-docker exec "$name" node server/restore.mjs /data/backups/smoke.sqlite /data/backups/restored.sqlite
+docker exec "$name" node scripts/backup.mjs /data/backups/smoke.sqlite
+docker exec "$name" node scripts/restore.mjs /data/backups/smoke.sqlite /data/backups/restored.sqlite
 probe=$(docker run --detach --read-only \
   --tmpfs /tmp:rw,size=32m,mode=1777 --cap-drop ALL \
   --security-opt no-new-privileges:true \

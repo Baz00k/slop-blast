@@ -38,15 +38,12 @@ test("select narrow checks for known isolated inputs", () => {
     ...none,
     container: true,
   });
-  assert.deepEqual(planChanges(["scripts/check-release.mjs"]), {
-    ...none,
-    checks: true,
-  });
-  assert.deepEqual(planChanges(["scripts/smoke-container.sh"]), {
-    ...none,
-    checks: true,
-    container: true,
-  });
+  for (const path of ["scripts/backup.mjs", "scripts/smoke-container.sh"])
+    assert.deepEqual(planChanges([path]), {
+      ...none,
+      checks: true,
+      container: true,
+    });
   assert.deepEqual(
     planChanges(["e2e/social.spec.ts", "playwright.config.ts"]),
     { ...none, checks: true, browser: true },
@@ -56,8 +53,7 @@ test("select narrow checks for known isolated inputs", () => {
 test("runtime, dependency, workflow and unknown inputs fail closed", () => {
   for (const path of [
     "src/main.tsx",
-    "server/index.mjs",
-    "runtime/build-offline.mjs",
+    "src/server.ts",
     "public/sw.js",
     "assets/icon.svg",
     "package.json",

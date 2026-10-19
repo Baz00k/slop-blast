@@ -56,8 +56,8 @@ Earlier releases tracked the schema in `PRAGMA user_version`, ending at version 
 2. Pull or build the new image, then back up the database and convert the backup into a new file:
 
    ```sh
-   docker compose run --rm slop-blast node server/backup.mjs /data/backups/pre-drizzle.sqlite
-   docker compose run --rm slop-blast node server/convert-legacy.mjs /data/backups/pre-drizzle.sqlite /data/slop.next.sqlite
+   docker compose run --rm slop-blast node scripts/backup.mjs /data/backups/pre-drizzle.sqlite
+   docker compose run --rm slop-blast node scripts/convert-legacy.mjs /data/backups/pre-drizzle.sqlite /data/slop.next.sqlite
    ```
 
 3. Move the old database files aside, swap the converted file in and start the app:

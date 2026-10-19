@@ -8,12 +8,10 @@
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "vite build && node runtime/build-offline.mjs && tsc -b",
-    "preview": "nub run start",
+    "build": "vite build && tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "test:server": "node --test server/*.test.mjs",
     "test:e2e": "playwright test",
     "test:cross-browser": "playwright test --config playwright.cross-browser.config.ts",
     "format": "oxfmt --write .",
@@ -21,8 +19,8 @@
     "lint": "oxlint --deny-warnings .",
     "lint:fix": "oxlint --fix --deny-warnings .",
     "test:scripts": "node --test scripts/*.test.mjs",
-    "check": "nub run format:check && nub run lint && nub run test && nub run test:server && nub run test:scripts && nub run build",
-    "start": "node server/index.mjs"
+    "check": "nub run format:check && nub run lint && nub run test && nub run test:scripts && nub run build",
+    "start": "node dist/server/server.js"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
