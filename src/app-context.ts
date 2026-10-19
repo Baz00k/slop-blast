@@ -8,6 +8,8 @@ import type { GameSocialController } from "./social/useGameSocial";
 /** What the persistent game shell lends the pages rendered in its outlet. */
 export type AppContextValue = {
   account: AccountController;
+  /** False once the server says it has no accounts. */
+  accountsEnabled: boolean;
   social: GameSocialController;
   records: Stats | null;
   recordsUnavailable: "offline" | "sync" | null;
@@ -16,7 +18,6 @@ export type AppContextValue = {
   appearance: Appearance;
   setAppearance: (appearance: Appearance) => void;
   rulesVersion: RulesVersion;
-  openHelp: () => void;
   install?: () => void;
   update: {
     needRefresh: boolean;

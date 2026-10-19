@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useApp } from "../../app-context";
 import Screen from "../../components/Screen";
 import { FriendsScreen } from "../../social/SocialScreens";
@@ -9,8 +9,9 @@ export const Route = createFileRoute("/_app/friends")({
 });
 
 function FriendsPage() {
-  const { account } = useApp();
+  const { account, accountsEnabled } = useApp();
   const navigate = Route.useNavigate();
+  if (!accountsEnabled) return <Navigate to="/" replace />;
   return (
     <Screen label="Friends">
       <FriendsScreen

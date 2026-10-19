@@ -498,7 +498,9 @@ test("portaled dialogs retain all three original theme palettes", async ({
       .getByRole("button", { name: new RegExp(`^${name}`) })
       .click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await settings.getByRole("button", { name: "How to play" }).click();
+    await page
+      .getByRole("button", { name: "How to play", exact: true })
+      .click();
     await expect(dialog).toHaveCSS("background-color", surface);
     await expect(dialog).toHaveCSS("color", text);
     const inheritance = await dialog.evaluate((element) => {

@@ -20,7 +20,6 @@ function SettingsPage() {
         appearance={app.appearance}
         onAppearanceChange={app.setAppearance}
         rulesVersion={app.rulesVersion}
-        onHelp={app.openHelp}
         onInstall={app.install}
       />
       <UpdateNotice {...app.update} />

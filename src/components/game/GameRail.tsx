@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "../ui/button";
 import DailyCountdown from "../../social/DailyCountdown";
 
-export default function GameRail() {
+export default function GameRail({ leaderboards }: { leaderboards: boolean }) {
   return (
     <aside className="right-rail">
       <div className="daily-card">
@@ -19,16 +19,18 @@ export default function GameRail() {
         >
           Play the daily challenge <ArrowRight size={17} />
         </Link>
-        <Link
-          to="/leaderboards"
-          search={{ mode: "daily" }}
-          className={cn(
-            buttonVariants({ variant: "secondary", size: "lg" }),
-            "mt-2.5 w-full",
-          )}
-        >
-          <Trophy size={16} /> Daily leaderboard
-        </Link>
+        {leaderboards && (
+          <Link
+            to="/leaderboards"
+            search={{ mode: "daily" }}
+            className={cn(
+              buttonVariants({ variant: "secondary", size: "lg" }),
+              "mt-2.5 w-full",
+            )}
+          >
+            <Trophy size={16} /> Daily leaderboard
+          </Link>
+        )}
         <DailyCountdown className="daily-date" />
       </div>
       <div className="how-card">

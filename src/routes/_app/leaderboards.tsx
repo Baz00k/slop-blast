@@ -1,4 +1,8 @@
-import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Navigate,
+  stripSearchParams,
+} from "@tanstack/react-router";
 import { useApp } from "../../app-context";
 import Screen from "../../components/Screen";
 import { validateLeaderboardSearch } from "../../navigation";
@@ -14,9 +18,10 @@ export const Route = createFileRoute("/_app/leaderboards")({
 });
 
 function LeaderboardsPage() {
-  const { account } = useApp();
+  const { account, accountsEnabled } = useApp();
   const { mode, scope } = Route.useSearch();
   const navigate = Route.useNavigate();
+  if (!accountsEnabled) return <Navigate to="/" replace />;
   return (
     <Screen label="Leaderboards">
       <LeaderboardsScreen

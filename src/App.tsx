@@ -332,6 +332,8 @@ export default function App() {
   const social = useGameSocial(account, mode, game, replaceSocialGame);
   const records = account.session?.user ? social.records : stats;
   const syncNeedsAttention = !!social.conflict || social.syncState === "error";
+  // Leaderboards, Friends and Account need accounts on the server.
+  const accountsEnabled = account.session?.enabled !== false;
   const attention = (className?: string) =>
     syncNeedsAttention && (
       <span
@@ -700,6 +702,7 @@ export default function App() {
   }
   const appContext: AppContextValue = {
     account,
+    accountsEnabled,
     social,
     records,
     recordsUnavailable: !account.online
@@ -712,7 +715,6 @@ export default function App() {
     appearance,
     setAppearance,
     rulesVersion: game.rulesVersion,
-    openHelp: () => setPanel("help"),
     install: installed ? undefined : () => void install(),
     update: {
       needRefresh,
@@ -739,31 +741,37 @@ export default function App() {
           <nav aria-label="Main navigation" className="flex flex-col gap-2">
             <NavLink layout="sidebar" to="/" icon={Grid2X2} label="Classic" />
             <NavLink layout="sidebar" to="/daily" icon={Sun} label="Daily" />
-            <NavLink
-              layout="sidebar"
-              to="/leaderboards"
-              icon={Trophy}
-              label="Leaderboards"
-            />
-            <NavLink
-              layout="sidebar"
-              to="/friends"
-              icon={Users}
-              label="Friends"
-            />
+            {accountsEnabled && (
+              <>
+                <NavLink
+                  layout="sidebar"
+                  to="/leaderboards"
+                  icon={Trophy}
+                  label="Leaderboards"
+                />
+                <NavLink
+                  layout="sidebar"
+                  to="/friends"
+                  icon={Users}
+                  label="Friends"
+                />
+              </>
+            )}
             <NavLink
               layout="sidebar"
               to="/records"
               icon={Crown}
               label="Records"
             />
-            <NavLink
-              layout="sidebar"
-              to="/account"
-              icon={UserRound}
-              label="Account"
-              badge={attention("-top-0.5 -right-0.5")}
-            />
+            {accountsEnabled && (
+              <NavLink
+                layout="sidebar"
+                to="/account"
+                icon={UserRound}
+                label="Account"
+                badge={attention("-top-0.5 -right-0.5")}
+              />
+            )}
             <NavLink
               layout="sidebar"
               to="/settings"
@@ -798,14 +806,16 @@ export default function App() {
             </div>
             <div className="header-actions">
               {/* The sidebar holds Account and Settings wherever it is shown. */}
-              <HeaderPageLink
-                to="/account"
-                label="Account"
-                icon={UserRound}
-                className="social-profile-button hidden max-[700px]:inline-flex short-landscape:inline-flex"
-              >
-                {attention()}
-              </HeaderPageLink>
+              {accountsEnabled && (
+                <HeaderPageLink
+                  to="/account"
+                  label="Account"
+                  icon={UserRound}
+                  className="social-profile-button hidden max-[700px]:inline-flex short-landscape:inline-flex"
+                >
+                  {attention()}
+                </HeaderPageLink>
+              )}
               <Button
                 variant="ghost"
                 size="icon-lg"
@@ -1118,24 +1128,28 @@ export default function App() {
               )}
             </section>
 
-            <GameRail />
+            <GameRail leaderboards={accountsEnabled} />
           </div>
           <Outlet />
           <nav className="mobile-nav" aria-label="Mobile navigation">
             <NavLink layout="mobile" to="/" icon={Grid2X2} label="Classic" />
             <NavLink layout="mobile" to="/daily" icon={Sun} label="Daily" />
-            <NavLink
-              layout="mobile"
-              to="/leaderboards"
-              icon={Trophy}
-              label="Leaderboards"
-            />
-            <NavLink
-              layout="mobile"
-              to="/friends"
-              icon={Users}
-              label="Friends"
-            />
+            {accountsEnabled && (
+              <>
+                <NavLink
+                  layout="mobile"
+                  to="/leaderboards"
+                  icon={Trophy}
+                  label="Leaderboards"
+                />
+                <NavLink
+                  layout="mobile"
+                  to="/friends"
+                  icon={Users}
+                  label="Friends"
+                />
+              </>
+            )}
             <NavLink
               layout="mobile"
               to="/records"

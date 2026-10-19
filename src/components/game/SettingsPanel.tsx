@@ -1,11 +1,4 @@
-import {
-  ArrowDownToLine,
-  Check,
-  CircleHelp,
-  Sparkles,
-  Volume2,
-  Zap,
-} from "lucide-react";
+import { ArrowDownToLine, Check, Sparkles, Volume2, Zap } from "lucide-react";
 import { Button } from "../ui/button";
 import { isHapticsSupported, playSound, unlockAudio } from "../../audio";
 import type { GameState } from "../../game/engine";
@@ -26,7 +19,6 @@ type SettingsPanelProps = {
   appearance: Appearance;
   onAppearanceChange: (appearance: Appearance) => void;
   rulesVersion: GameState["rulesVersion"];
-  onHelp: () => void;
   onInstall?: () => void;
 };
 
@@ -36,16 +28,12 @@ export default function SettingsPanel({
   appearance,
   onAppearanceChange,
   rulesVersion,
-  onHelp,
   onInstall,
 }: SettingsPanelProps) {
   const hapticsSupported = isHapticsSupported();
 
   return (
     <>
-      <Button variant="link" size="lg" onClick={onHelp}>
-        <CircleHelp size={17} /> How to play
-      </Button>
       <p className="modal-intro">
         Same satisfying puzzle. Your kind of atmosphere.
       </p>

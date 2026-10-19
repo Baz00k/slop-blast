@@ -1,4 +1,4 @@
-import { Check, ShieldCheck, WifiOff } from "lucide-react";
+import { Check, WifiOff } from "lucide-react";
 import { Button } from "../components/ui/button";
 import type { LeaderboardSearch } from "../navigation";
 import type { AccountController } from "./useAccount";
@@ -70,18 +70,6 @@ export default function SocialPanel({
             Retry
           </Button>
         </p>
-      )}
-      {account.session && !account.session.enabled && (
-        <div className="social-note">
-          <ShieldCheck size={22} aria-hidden="true" />
-          <div>
-            <strong>Accounts unavailable</strong>
-            <p>
-              Accounts are unavailable on this server. You can keep playing on
-              this device.
-            </p>
-          </div>
-        </div>
       )}
       {showFeedback && account.busy && (
         <p className="social-message" role="status" aria-live="polite">
