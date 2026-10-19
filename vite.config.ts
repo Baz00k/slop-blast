@@ -11,7 +11,11 @@ const workboxOptions = {
   globDirectory: "dist/client",
   globPatterns: ["**/*.{js,css,html,svg,png,woff2,webmanifest}"],
   navigateFallback: "/offline.html",
-  navigateFallbackAllowlist: [/^\/(?:\?.*)?$/],
+  // Every app page falls back to the offline shell; the client router then
+  // loads whichever page the shell was not rendered for.
+  navigateFallbackAllowlist: [
+    /^\/(?:daily|leaderboards|friends|records|account|settings|challenge\/\d{1,10})?(?:\?.*)?$/,
+  ],
   cleanupOutdatedCaches: true,
   runtimeCaching: [],
 } satisfies Partial<GenerateSWOptions>;

@@ -1,16 +1,10 @@
+import { Link } from "@tanstack/react-router";
 import { ArrowRight, Sparkles, Sun, Trophy } from "lucide-react";
-import { Button } from "../ui/button";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "../ui/button";
 import DailyCountdown from "../../social/DailyCountdown";
 
-type GameRailProps = {
-  onDaily: () => void;
-  onDailyLeaderboard: () => void;
-};
-
-export default function GameRail({
-  onDaily,
-  onDailyLeaderboard,
-}: GameRailProps) {
+export default function GameRail() {
   return (
     <aside className="right-rail">
       <div className="daily-card">
@@ -19,17 +13,22 @@ export default function GameRail({
         </div>
         <h2 className="font-bold">Daily challenge</h2>
         <p>One shared seed. How far can you go?</p>
-        <Button size="lg" className="w-full" onClick={onDaily}>
+        <Link
+          to="/daily"
+          className={cn(buttonVariants({ size: "lg" }), "w-full")}
+        >
           Play the daily challenge <ArrowRight size={17} />
-        </Button>
-        <Button
-          variant="secondary"
-          size="lg"
-          className="mt-2.5 w-full"
-          onClick={onDailyLeaderboard}
+        </Link>
+        <Link
+          to="/leaderboards"
+          search={{ mode: "daily" }}
+          className={cn(
+            buttonVariants({ variant: "secondary", size: "lg" }),
+            "mt-2.5 w-full",
+          )}
         >
           <Trophy size={16} /> Daily leaderboard
-        </Button>
+        </Link>
         <DailyCountdown className="daily-date" />
       </div>
       <div className="how-card">

@@ -1,5 +1,6 @@
 import { Check, ShieldCheck, WifiOff } from "lucide-react";
 import { Button } from "../components/ui/button";
+import type { LeaderboardSearch } from "../navigation";
 import type { AccountController } from "./useAccount";
 import type { GameSocialController } from "./useGameSocial";
 import AccountPanel from "./AccountPanel";
@@ -23,15 +24,15 @@ type Section = "account" | "friends" | "leaderboard";
 export default function SocialPanel({
   account,
   section = "account",
-  initialMode,
-  initialScope,
+  leaderboard,
+  onLeaderboardChange,
   onAccount,
   social,
 }: {
   account: AccountController;
   section?: Section;
-  initialMode?: "classic" | "daily";
-  initialScope?: "global" | "friends";
+  leaderboard?: LeaderboardSearch;
+  onLeaderboardChange?: (view: LeaderboardSearch) => void;
   onAccount?: () => void;
   social?: AccountSync;
 }) {
@@ -110,8 +111,8 @@ export default function SocialPanel({
         <LeaderboardPanel
           key={owner}
           account={account}
-          initialMode={initialMode}
-          initialScope={initialScope}
+          {...leaderboard}
+          onChange={onLeaderboardChange}
         />
       )}
     </div>

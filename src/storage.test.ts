@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newGame } from "./game/engine";
 import {
-  challengeRules,
-  challengeSeed,
   dailySeed,
   loadGame,
   loadSettings,
@@ -105,33 +103,5 @@ describe("challenge identity", () => {
     expect(dailySeed(new Date("2026-10-16T01:00:00+05:00"))).toBe(20261015);
     expect(dailySeed(new Date("2026-10-15T23:59:59Z"))).toBe(20261015);
     expect(dailySeed(new Date("2026-10-16T00:00:00Z"))).toBe(20261016);
-  });
-
-  it("accepts only positive uint32 challenge seeds", () => {
-    for (const [search, expected] of [
-      ["?seed=711", 711],
-      ["?seed=4294967295", 4294967295],
-      ["", null],
-      ["?seed=0", null],
-      ["?seed=-1", null],
-      ["?seed=1.5", null],
-      ["?seed=NaN", null],
-      ["?seed=4294967296", null],
-    ] as const) {
-      vi.stubGlobal("location", { search });
-      expect(challengeSeed()).toBe(expected);
-    }
-  });
-
-  it("reads older rules from challenge links and defaults to the current rules", () => {
-    for (const [search, expected] of [
-      ["?seed=711&rules=3", 3],
-      ["?seed=711&rules=4", 4],
-      ["?seed=711", 4],
-      ["?seed=711&rules=5", 4],
-    ] as const) {
-      vi.stubGlobal("location", { search });
-      expect(challengeRules()).toBe(expected);
-    }
   });
 });

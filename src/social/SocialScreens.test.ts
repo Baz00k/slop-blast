@@ -203,8 +203,8 @@ describe("scoped account feedback and offline views", () => {
       const markup = render(
         createElement(LeaderboardsScreen, {
           account: { ...account(), notice },
-          onAccount: vi.fn(),
-          initialMode: "classic",
+          onChange: vi.fn(),
+          mode: "classic",
         }),
       );
       expect(markup).not.toContain(notice);
@@ -322,12 +322,12 @@ describe("dedicated social screens", () => {
 
   it.each(["classic", "daily"] as const)(
     "opens the %s leaderboard directly",
-    (initialMode) => {
+    (mode) => {
       const markup = render(
         createElement(LeaderboardsScreen, {
           account: account(),
-          onAccount: vi.fn(),
-          initialMode,
+          onChange: vi.fn(),
+          mode,
         }),
       );
       const tabs = actions(markup).filter((button) =>
@@ -337,7 +337,7 @@ describe("dedicated social screens", () => {
       expect(
         tabs.find(
           (button) =>
-            button.text === (initialMode === "classic" ? "Classic" : "Daily"),
+            button.text === (mode === "classic" ? "Classic" : "Daily"),
         )?.attributes,
       ).toContain('aria-selected="true"');
       expect(markup).toContain("Everyone");
@@ -345,17 +345,17 @@ describe("dedicated social screens", () => {
       expect(markup).not.toMatch(
         /<select|Start ranked|Submit verified|Play a ranked|role="dialog"/,
       );
-      if (initialMode === "daily") expect(markup).toContain("Resets in ");
+      if (mode === "daily") expect(markup).toContain("Resets in ");
       expect(markup).not.toMatch(/Seed|midnight UTC/);
     },
   );
-  it("forwards the requested Friends leaderboard scope", () => {
+  it("shows the Friends scope from the address", () => {
     const markup = render(
       createElement(LeaderboardsScreen, {
         account: account(),
-        onAccount: vi.fn(),
-        initialMode: "daily",
-        initialScope: "friends",
+        onChange: vi.fn(),
+        mode: "daily",
+        scope: "friends",
       }),
     );
     expect(

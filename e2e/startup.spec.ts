@@ -47,7 +47,7 @@ for (const failure of ["network", "module"] as const) {
             })
         : route.continue(),
     );
-    await page.goto("/?seed=711");
+    await page.goto("/challenge/711");
     await page.evaluate(
       (saved) =>
         localStorage.setItem("slop:alpha3:game:classic", JSON.stringify(saved)),
@@ -63,7 +63,7 @@ for (const failure of ["network", "module"] as const) {
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     fail = false;
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page).toHaveURL(/\?seed=711$/);
+    await expect(page).toHaveURL(/\/challenge\/711$/);
     await expect(page.getByRole("grid")).toBeVisible();
     expect(
       await page.evaluate(() =>
