@@ -131,7 +131,14 @@ function NavLink({
   badge,
 }: {
   layout: NavLayout;
-  to: "/" | "/daily" | "/leaderboards" | "/friends" | "/records" | "/account";
+  to:
+    | "/"
+    | "/daily"
+    | "/leaderboards"
+    | "/friends"
+    | "/records"
+    | "/account"
+    | "/settings";
   icon: LucideIcon;
   label: string;
   badge?: ReactNode;
@@ -755,6 +762,12 @@ export default function App() {
               label="Account"
               badge={attention("-top-0.5 -right-0.5")}
             />
+            <NavLink
+              layout="sidebar"
+              to="/settings"
+              icon={Settings2}
+              label="Settings"
+            />
           </nav>
           <div className="sidebar-bottom">
             {!installed && (
@@ -782,7 +795,7 @@ export default function App() {
               <h1 className="mobile-title font-bold">Slop Blast</h1>
             </div>
             <div className="header-actions">
-              {/* The sidebar holds Account wherever it is shown. */}
+              {/* The sidebar holds Account and Settings wherever it is shown. */}
               <HeaderPageLink
                 to="/account"
                 label="Account"
@@ -803,6 +816,7 @@ export default function App() {
                 to="/settings"
                 label="Settings"
                 icon={Settings2}
+                className="hidden max-[700px]:inline-flex short-landscape:inline-flex"
               />
             </div>
           </header>
