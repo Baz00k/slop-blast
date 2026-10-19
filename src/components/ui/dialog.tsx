@@ -48,8 +48,6 @@ function DialogContent({
   return (
     <DialogPortal>
       <DialogOverlay />
-      {/* Centre inside the safe area so the popup never sits under the
-          status bar, notch or home indicator. */}
       <DialogPrimitive.Viewport
         data-slot="dialog-viewport"
         className="fixed inset-x-0 top-0 z-50 flex h-(--app-height) items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]"
