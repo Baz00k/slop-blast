@@ -68,8 +68,17 @@
     --color5: #58a6f2;
     --color6: #edcf61;
     --color7: #ad87df;
+    --app-height: 100dvh;
     color: var(--text);
     background: var(--page);
+  }
+  /* iOS 26 home-screen apps undercount 100dvh, 100% and innerHeight by the top
+     safe-area inset (WebKit 301108). lvh caps the correction once that is fixed;
+     Safari tabs keep plain dvh so content stays clear of the toolbar. */
+  @media (display-mode: standalone) {
+    :root {
+      --app-height: min(100lvh, calc(100dvh + env(safe-area-inset-top)));
+    }
   }
   [data-theme="bloom"] {
     color-scheme: light;
@@ -190,7 +199,7 @@
     background: var(--accent-soft);
   }
   .app-shell {
-    min-height: 100dvh;
+    min-height: var(--app-height);
     background: var(--page);
     color: var(--text);
   }
@@ -340,7 +349,7 @@
     display: none !important;
   }
   .showing-screen .main-content {
-    height: var(--app-height, 100dvh);
+    height: var(--app-height);
     min-height: 0;
     display: flex;
     flex-direction: column;
@@ -1275,7 +1284,7 @@
   @media (min-width: 901px) and (max-height: 850px) {
     .play-layout {
       grid-template-columns:
-        minmax(300px, min(510px, calc(100dvh - 245px)))
+        minmax(300px, min(510px, calc(var(--app-height) - 245px)))
         minmax(210px, 260px);
     }
     .game-topline {
@@ -1299,24 +1308,23 @@
       display: none;
     }
   }
-  /* Reserve actual controls first, then size the board. --app-height can be
-   supplied by visualViewport; 100dvh handles browsers without that hook. */
+  /* Reserve actual controls first, then size the board. */
   @media (max-width: 700px), (max-width: 1000px) and (max-height: 600px) {
     html,
     body,
     #root {
       width: 100%;
-      height: 100%;
+      height: var(--app-height);
       min-height: 0;
       overflow: hidden;
       overscroll-behavior: none;
     }
     body {
       position: fixed;
-      inset: 0;
+      inset: 0 0 auto;
     }
     .app-shell {
-      --mobile-height: var(--app-height, 100dvh);
+      --mobile-height: var(--app-height);
       height: var(--mobile-height);
       min-height: 0;
       width: 100%;

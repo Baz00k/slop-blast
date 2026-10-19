@@ -358,20 +358,6 @@ export default function App() {
     save("settings", settings);
   }, [settings]);
   useEffect(() => {
-    const resize = () =>
-      document.documentElement.style.setProperty(
-        "--app-height",
-        `${window.visualViewport?.height ?? window.innerHeight}px`,
-      );
-    resize();
-    window.visualViewport?.addEventListener("resize", resize);
-    window.addEventListener("resize", resize);
-    return () => {
-      window.visualViewport?.removeEventListener("resize", resize);
-      window.removeEventListener("resize", resize);
-    };
-  }, []);
-  useEffect(() => {
     document.documentElement.dataset.skin = appearance.skin;
     save("appearance", appearance);
   }, [appearance]);

@@ -24,7 +24,7 @@ export default function Modal({
       <DialogContent
         ref={popup}
         initialFocus={popup}
-        className="top-[calc(var(--app-height,100dvh)/2)] flex max-h-[calc(var(--app-height,100dvh)-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-5 shadow-[0_20px_80px_#0005] [overflow-wrap:anywhere] sm:max-w-125 sm:rounded-[20px] sm:p-7"
+        className="flex flex-col gap-0 overflow-hidden rounded-2xl p-5 shadow-[0_20px_80px_#0005] [overflow-wrap:anywhere] sm:max-w-125 sm:rounded-[20px] sm:p-7"
       >
         <DialogTitle className="mt-2 mr-10 mb-3 font-display text-[23px] leading-snug font-bold tracking-[-0.8px] sm:text-2xl">
           {title}
