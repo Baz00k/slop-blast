@@ -26,6 +26,8 @@ RUN mkdir /data && chown node:node /data && chmod 700 /data
 COPY --from=build /app/dist ./dist
 COPY server/http.mjs server/index.mjs server/options.mjs ./server/
 COPY server/backup.mjs server/restore.mjs ./server/
+COPY server/convert-legacy.mjs ./server/
+COPY drizzle ./drizzle
 ARG VERSION=2.1.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Slop Blast" \

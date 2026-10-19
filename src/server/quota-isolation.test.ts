@@ -1,27 +1,31 @@
 import { afterEach, expect, it } from "vitest";
 import { SocialApi } from "./social.server";
-import { SocialDatabase } from "./db.server";
+import { eq, like, or } from "drizzle-orm";
+import { openDatabase } from "./db/client";
+import { rateLimits } from "./db/schema";
+import { Store } from "./db/store";
 import { readSocialConfig } from "./config.server";
 import { TestActor } from "./test-helpers";
 
-const databases: SocialDatabase[] = [];
+const stores: Store[] = [];
 afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
+  for (const store of stores.splice(0)) store.close();
 });
 function service() {
-  const db = new SocialDatabase(":memory:");
-  databases.push(db);
+  const store = new Store(openDatabase(":memory:"));
+  stores.push(store);
   return new SocialApi(
     readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
-    db,
+    store,
   );
 }
 function counter(api: SocialApi, key: string) {
   return (
-    api.db.get<{ count: number }>(
-      "SELECT count FROM rate_limits WHERE key=?",
-      key,
-    )?.count ?? 0
+    api.store.db
+      .select({ count: rateLimits.count })
+      .from(rateLimits)
+      .where(eq(rateLimits.key, key))
+      .get()?.count ?? 0
   );
 }
 
@@ -63,9 +67,12 @@ it("a rate-limited account cannot consume other players' run-start or score budg
   const otherRun = await other.request("POST", "runs", { mode: "classic" });
   expect(otherRun.status).toBe(200);
   // Isolate endpoint quotas from the already exhausted generic request counter.
-  api.db.run(
-    "DELETE FROM rate_limits WHERE key LIKE 'session:%' OR key LIKE 'user:%'",
-  );
+  api.store.db
+    .delete(rateLimits)
+    .where(
+      or(like(rateLimits.key, "session:%"), like(rateLimits.key, "user:%")),
+    )
+    .run();
   for (let i = 0; i < 65; i++)
     await noisy.request("POST", "scores", { runId: run.id, moves: [] });
   expect(counter(api, "global:scores")).toBe(10);

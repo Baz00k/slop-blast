@@ -1,5 +1,6 @@
 import { readSocialConfig, type SocialConfig } from "./config.server";
-import { SocialDatabase } from "./db.server";
+import { openDatabase } from "./db/client";
+import { Store } from "./db/store";
 import { AuthService, type Session } from "./auth.server";
 import { FriendsService } from "./friends.server";
 import { SavesService } from "./saves.server";
@@ -54,14 +55,14 @@ export class SocialApi {
   private lastCleanup = -Infinity;
   constructor(
     readonly config: SocialConfig,
-    readonly db = new SocialDatabase(config.dbPath),
+    readonly store = new Store(openDatabase(config.dbPath)),
     readonly now = Date.now,
   ) {
-    this.auth = new AuthService(db, config, now);
-    this.friends = new FriendsService(db, this.auth, now);
-    this.saves = new SavesService(db, this.auth, now);
-    this.rankings = new RankingsService(db, this.auth, now);
-    this.play = new PlayService(db, this.auth, now);
+    this.auth = new AuthService(store, config, now);
+    this.friends = new FriendsService(store, this.auth, now);
+    this.saves = new SavesService(store, this.auth, now);
+    this.rankings = new RankingsService(store, this.auth, now);
+    this.play = new PlayService(store, this.auth, now);
   }
   async handle(request: Request): Promise<Response> {
     let counted = false;
@@ -88,15 +89,15 @@ export class SocialApi {
       // No account/business action shares this exception.
       if (bootstrap) this.auth.origin(request);
       if (inFlight >= 64) busy();
-      if (!session?.user_id && request.method !== "GET") {
+      if (!session?.userId && request.method !== "GET") {
         if (!bootstrap) this.auth.csrf(request, session);
         if (
           anonymousBodyReads >= 16 ||
-          (session && anonymousBodySessions.has(session.token_hash))
+          (session && anonymousBodySessions.has(session.tokenHash))
         )
           busy();
         if (session) {
-          anonymousBodySession = session.token_hash;
+          anonymousBodySession = session.tokenHash;
           anonymousBodySessions.add(anonymousBodySession);
         }
         anonymousBodyReads++;
@@ -105,27 +106,28 @@ export class SocialApi {
       inFlight++;
       counted = true;
       if (this.now() - this.lastCleanup >= 1000) {
-        this.db.cleanup(this.now());
+        this.store.maintenance.cleanup(this.now());
         this.lastCleanup = this.now();
       }
       // Reject an exhausted actor before spending shared capacity. Otherwise
       // even rejected requests let one cookie drain everyone else's allowance.
+      const quotas = this.store.quotas;
       if (session)
-        this.db.quota(
-          `session:${session.token_hash}`,
-          session.user_id ? 600 : 120,
+        quotas.consume(
+          `session:${session.tokenHash}`,
+          session.userId ? 600 : 120,
           60_000,
           this.now(),
         );
-      if (session?.user_id)
-        this.db.quota(`user:${session.user_id}`, 600, 60_000, this.now());
-      this.db.quota(
-        session?.user_id
+      if (session?.userId)
+        quotas.consume(`user:${session.userId}`, 600, 60_000, this.now());
+      quotas.consume(
+        session?.userId
           ? "global:requests:authenticated"
           : path === "leaderboard"
             ? "global:requests:anonymous:leaderboard"
             : "global:requests:anonymous",
-        session?.user_id ? 6000 : 1200,
+        session?.userId ? 6000 : 1200,
         60_000,
         this.now(),
       );

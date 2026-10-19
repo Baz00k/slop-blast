@@ -37,16 +37,38 @@ Private registry visibility does not protect the game's public URL; use proxy ac
 
 Run one app instance per SQLite directory. Keep the database, WAL and shared-memory files together. For bind mounts, provision ownership for UID/GID 1000 with directory mode 0700 and file mode 0600. Retain the same data volume across container replacements; `docker compose down -v` deletes it.
 
-Before updating, take an [online backup](backups.md) and record the database schema version alongside it. Read the running schema with:
+Before updating, take an [online backup](backups.md) and record the database's applied migrations alongside it. List them with:
 
 ```sh
 docker compose exec slop-blast node --input-type=module -e \
-  'import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.env.DB_PATH, { readOnly: true }); console.log(db.prepare("PRAGMA user_version").get()); db.close();'
+  'import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.env.DB_PATH, { readOnly: true }); console.table(db.prepare("SELECT name, applied_at FROM __drizzle_migrations ORDER BY id").all()); db.close();'
 ```
 
-Code rollback is not a database downgrade. Restore the pre-upgrade snapshot into a new volume with its matching image rather than pointing older code at an upgraded database. Even with unchanged schema, check release compatibility: older code may not understand newer browser saves.
+The app applies pending migrations from its image's `drizzle/` folder at startup and refuses to open a database that has a migration it does not know. Code rollback is not a database downgrade. Restore the pre-upgrade snapshot into a new volume with its matching image rather than pointing older code at an upgraded database. Even with unchanged schema, check release compatibility: older code may not understand newer browser saves.
 
 After deployment, check `/healthz` and `/api/health`, then real passkey sign-in and a known save. Health endpoints alone do not establish account or recovery readiness. Follow [physical-device validation](development.md#physical-device-validation) before shipping browser-facing changes.
+
+### One-off upgrade from schema version 4
+
+Earlier releases tracked the schema in `PRAGMA user_version`, ending at version 4; the first Drizzle release refuses to start on such a database. Convert it once, offline, with the new image:
+
+1. Stop the app, so the backup holds every write: `docker compose stop slop-blast`.
+2. Pull or build the new image, then back up the database and convert the backup into a new file:
+
+   ```sh
+   docker compose run --rm slop-blast node server/backup.mjs /data/backups/pre-drizzle.sqlite
+   docker compose run --rm slop-blast node server/convert-legacy.mjs /data/backups/pre-drizzle.sqlite /data/slop.next.sqlite
+   ```
+
+3. Move the old database files aside, swap the converted file in and start the app:
+
+   ```sh
+   docker compose run --rm --entrypoint sh slop-blast -c \
+     'cd /data && for f in slop.sqlite*; do mv "$f" "slop.v4${f#slop}"; done && mv slop.next.sqlite slop.sqlite'
+   docker compose up -d
+   ```
+
+Then check passkey sign-in, the leaderboard, friends and a known save. Keep `pre-drizzle.sqlite` off-host as the rollback point for the previous image. A later release removes `convert-legacy.mjs`.
 
 ## Abuse controls before public registration
 

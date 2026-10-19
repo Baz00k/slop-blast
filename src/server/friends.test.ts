@@ -1,20 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SocialDatabase } from "./db.server";
+import { openDatabase } from "./db/client";
+import { blocks, friendships, users } from "./db/schema";
+import { Store } from "./db/store";
 import { readSocialConfig } from "./config.server";
 import { SocialApi } from "./social.server";
 import { TestActor } from "./test-helpers";
 
-let db: SocialDatabase,
+let store: Store,
   api: SocialApi,
   alice: TestActor,
   bob: TestActor,
   eve: TestActor;
 beforeEach(async () => {
-  db = new SocialDatabase(":memory:");
+  store = new Store(openDatabase(":memory:"));
   api = new SocialApi(
     readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
-    db,
+    store,
   );
   alice = new TestActor(api);
   bob = new TestActor(api);
@@ -23,7 +25,7 @@ beforeEach(async () => {
   await bob.register("Bob");
   await eve.register("Eve");
 });
-afterEach(() => db.close());
+afterEach(() => store.close());
 const list = async (actor: TestActor) =>
   (await (await actor.request("GET", "friends")).json()).friends;
 
@@ -142,25 +144,31 @@ describe("explicit, private and bounded friends", () => {
   it("separately caps incoming requests and blocks without letting incoming requests block outgoing", async () => {
     for (let index = 0; index < 100; index++) {
       const userId = randomUUID();
-      db.run(
-        "INSERT INTO users(id,username,created_at) VALUES(?,?,1)",
-        userId,
-        `Fixture_${index}`,
-      );
+      store.db
+        .insert(users)
+        .values({ id: userId, username: `Fixture_${index}`, createdAt: 1 })
+        .run();
       const [a, b] = [alice.user!.id, userId].sort();
-      db.run(
-        "INSERT INTO friendships(id,user_a,user_b,requester_id,status,created_at) VALUES(?,?,?,?,'pending',1)",
-        randomUUID(),
-        a!,
-        b!,
-        userId,
-      );
-      db.run(
-        "INSERT INTO blocks(id,owner_id,target_id,created_at) VALUES(?,?,?,1)",
-        randomUUID(),
-        bob.user!.id,
-        userId,
-      );
+      store.db
+        .insert(friendships)
+        .values({
+          id: randomUUID(),
+          userA: a!,
+          userB: b!,
+          requesterId: userId,
+          status: "pending",
+          createdAt: 1,
+        })
+        .run();
+      store.db
+        .insert(blocks)
+        .values({
+          id: randomUUID(),
+          ownerId: bob.user!.id,
+          targetId: userId,
+          createdAt: 1,
+        })
+        .run();
     }
     expect(await list(alice)).toHaveLength(100);
     expect(await list(bob)).toHaveLength(100);
@@ -187,20 +195,22 @@ describe("explicit, private and bounded friends", () => {
   it("caps accepted + outgoing at 100, checks capacity on acceptance, and keeps limit errors private", async () => {
     for (let index = 0; index < 100; index++) {
       const id = randomUUID();
-      db.run(
-        "INSERT INTO users(id,username,created_at) VALUES(?,?,1)",
-        id,
-        `Owned_${index}`,
-      );
+      store.db
+        .insert(users)
+        .values({ id, username: `Owned_${index}`, createdAt: 1 })
+        .run();
       const [a, b] = [alice.user!.id, id].sort();
-      db.run(
-        "INSERT INTO friendships(id,user_a,user_b,requester_id,status,created_at) VALUES(?,?,?,?,?,1)",
-        randomUUID(),
-        a!,
-        b!,
-        alice.user!.id,
-        index % 2 ? "accepted" : "pending",
-      );
+      store.db
+        .insert(friendships)
+        .values({
+          id: randomUUID(),
+          userA: a!,
+          userB: b!,
+          requesterId: alice.user!.id,
+          status: index % 2 ? "accepted" : "pending",
+          createdAt: 1,
+        })
+        .run();
     }
     const full = await alice.request("POST", "friends", { username: "Bob" });
     expect(full.status).toBe(404);

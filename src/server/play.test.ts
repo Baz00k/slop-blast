@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { eq, sql, type Logger } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   RULES_VERSION,
@@ -11,26 +12,61 @@ import {
 import { MAX_PROGRESS_MOVES } from "../game/progress";
 import type { PlayCheckpoint, ReplayMove, SaveSnapshot } from "../social-types";
 import { readSocialConfig } from "./config.server";
-import { SocialDatabase } from "./db.server";
+import { openDatabase } from "./db/client";
+import {
+  playMutations,
+  rankedBests,
+  rateLimits,
+  runCheckpoints,
+  runs,
+  sessions,
+  userRecords,
+} from "./db/schema";
+import { Store } from "./db/store";
 import { CHECKPOINT_IDLE_MS, PLAY_RECEIPTS } from "./play.server";
 import { replayRankedRun, REPLAY_BUDGET_MS } from "./replay.server";
 import { SocialApi } from "./social.server";
 import { TestActor } from "./test-helpers";
 
-let db: SocialDatabase, api: SocialApi, actor: TestActor;
+let store: Store, api: SocialApi, actor: TestActor;
 let now: number;
+let queries: string[] | null = null;
+const logger: Logger = { logQuery: (sql) => void queries?.push(sql) };
 beforeEach(async () => {
   now = Date.UTC(2026, 9, 16, 23, 59);
-  db = new SocialDatabase(":memory:");
+  store = new Store(openDatabase(":memory:", { logger }));
   api = new SocialApi(
     readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
-    db,
+    store,
     () => now,
   );
   actor = new TestActor(api);
   await actor.register("Alice");
 });
-afterEach(() => db.close());
+afterEach(() => store.close());
+const findRun = (id: string) =>
+  store.db.select().from(runs).where(eq(runs.id, id)).get();
+const findCheckpoint = (runId: string) =>
+  store.db
+    .select()
+    .from(runCheckpoints)
+    .where(eq(runCheckpoints.runId, runId))
+    .get();
+const receiptCount = () => store.db.$count(playMutations).sync();
+const quotaCount = (key: string) =>
+  store.db
+    .select({ count: rateLimits.count })
+    .from(rateLimits)
+    .where(eq(rateLimits.key, key))
+    .get()?.count;
+/** Keeps the test's session alive independently of run lifetime. */
+function extendSessions(expiresAt: number) {
+  store.db
+    .update(sessions)
+    .set({ expiresAt })
+    .where(eq(sessions.userId, actor.user!.id))
+    .run();
+}
 function session(who = actor) {
   return api.auth.session(
     new Request(api.config.origin, { headers: { Cookie: who.cookie } }),
@@ -95,21 +131,26 @@ function mutation(cp: PlayCheckpoint, moves: ReplayMove[]) {
 it("starting another game evicts old verification state instead of imposing an unfinished-game cap", async () => {
   const first = await start(123);
   const userId = actor.user!.id;
-  db.run("UPDATE runs SET created_at=? WHERE id=?", now - 1, first.runId);
-  db.run(
-    "UPDATE run_checkpoints SET updated_at=? WHERE run_id=?",
-    now - 1,
-    first.runId,
-  );
+  store.db
+    .update(runs)
+    .set({ createdAt: now - 1 })
+    .where(eq(runs.id, first.runId))
+    .run();
+  store.db
+    .update(runCheckpoints)
+    .set({ updatedAt: now - 1 })
+    .where(eq(runCheckpoints.runId, first.runId))
+    .run();
   for (let index = 0; index < 99; index++)
-    db.run(
-      `INSERT INTO runs(id,user_id,seed,mode,rules_version,created_at,expires_at)
-      VALUES(?,?,1,'classic',3,?,?)`,
-      randomUUID(),
+    store.runs.create({
+      id: randomUUID(),
       userId,
-      now,
-      now + CHECKPOINT_IDLE_MS,
-    );
+      seed: 1,
+      mode: "classic",
+      rulesVersion: 3,
+      createdAt: now,
+      expiresAt: now + CHECKPOINT_IDLE_MS,
+    });
   const saved = {
     revision: 0,
     mutationId: randomUUID(),
@@ -125,15 +166,8 @@ it("starting another game evicts old verification state instead of imposing an u
   );
   const next = await start(456);
   expect(next.state.seed).toBe(456);
-  expect(
-    db.get("SELECT run_id FROM run_checkpoints WHERE run_id=?", first.runId),
-  ).toBeUndefined();
-  expect(
-    db.get<{ expires_at: number }>(
-      "SELECT expires_at FROM runs WHERE id=?",
-      first.runId,
-    )!.expires_at,
-  ).toBe(now);
+  expect(findCheckpoint(first.runId)).toBeUndefined();
+  expect(findRun(first.runId)!.expiresAt).toBe(now);
   const cloud = await actor.request("GET", "save?mode=classic");
   expect((await cloud.json()).snapshot.game).toEqual(first.state);
 });
@@ -248,9 +282,7 @@ describe("automatic verified normal play", () => {
     expect(legacy.status).toBe(200);
     let old = (await legacy.json()) as PlayCheckpoint;
     expect(old.state).toEqual(newGame(77, 3));
-    expect(
-      db.get("SELECT rules_version FROM runs WHERE id=?", old.runId),
-    ).toEqual({ rules_version: 3 });
+    expect(findRun(old.runId)?.rulesVersion).toBe(3);
     const legacyProof = terminal(77, 3);
     for (
       let offset = 0;
@@ -310,7 +342,11 @@ describe("automatic verified normal play", () => {
     expect((await notReady.json()).code).toBe("RUN_NOT_READY");
     expect(notReady.headers.get("Retry-After")).toBe("60");
     expect(
-      db.get("SELECT id FROM runs WHERE client_run_id=?", notReadyId),
+      store.db
+        .select()
+        .from(runs)
+        .where(eq(runs.clientRunId, notReadyId))
+        .get(),
     ).toBeUndefined();
     await start(20261009, "daily");
     const cp = await start(20261016, "daily");
@@ -327,11 +363,13 @@ describe("automatic verified normal play", () => {
         proof.moves.slice(offset, offset + MAX_PROGRESS_MOVES),
       );
     expect(ack.completed).toBe(true);
-    expect(db.get("SELECT day FROM runs WHERE id=?", cp.runId)?.day).toBe(
-      "2026-10-16",
-    );
+    expect(findRun(cp.runId)?.day).toBe("2026-10-16");
     expect(
-      db.get("SELECT day FROM ranked_bests WHERE run_id=?", cp.runId)?.day,
+      store.db
+        .select({ day: rankedBests.day })
+        .from(rankedBests)
+        .where(eq(rankedBests.runId, cp.runId))
+        .get()?.day,
     ).toBe("2026-10-16");
     expect(
       (await (await actor.request("GET", "leaderboard?mode=daily")).json())
@@ -350,17 +388,14 @@ describe("automatic verified normal play", () => {
     expect(cp.state.moves).toBe(2700);
     expect(cp.completed).toBe(false);
     expect(cp.revision).toBe(30);
-    expect(db.get("SELECT count(*) AS n FROM play_mutations")?.n).toBe(
-      PLAY_RECEIPTS,
-    );
+    expect(receiptCount()).toBe(PLAY_RECEIPTS);
     expect(
-      db.get("SELECT sum(length(result_json)) AS n FROM play_mutations")!
-        .n as number,
+      store.db
+        .select({ n: sql<number>`sum(length(${playMutations.resultJson}))` })
+        .from(playMutations)
+        .get()!.n,
     ).toBeLessThan(100_000);
-    expect(
-      db.get("SELECT submitted_at FROM runs WHERE id=?", cp.runId)
-        ?.submitted_at,
-    ).toBeNull();
+    expect(findRun(cp.runId)?.submittedAt).toBeNull();
     expect(await (await actor.request("GET", "records")).json()).toEqual({
       best: 0,
       games: 0,
@@ -492,16 +527,11 @@ describe("automatic verified normal play", () => {
       completed: true,
       state: proof.state,
     });
-    expect(
-      db.get(
-        "SELECT score,lines,moves,best_combo FROM runs WHERE id=?",
-        cp.runId,
-      ),
-    ).toEqual({
+    expect(findRun(cp.runId)).toMatchObject({
       score: proof.state.score,
       lines: proof.state.lines,
       moves: proof.state.moves,
-      best_combo: proof.state.bestCombo,
+      bestCombo: proof.state.bestCombo,
     });
     const records = {
       best: proof.state.score,
@@ -518,7 +548,7 @@ describe("automatic verified normal play", () => {
     expect(await (await actor.request("GET", "records")).json()).toEqual(
       records,
     );
-    expect(db.get("SELECT count(*) AS n FROM ranked_bests")?.n).toBe(1);
+    expect(store.db.$count(rankedBests).sync()).toBe(1);
     expect(
       (
         await actor.request(
@@ -564,13 +594,11 @@ describe("automatic verified normal play", () => {
       combo: Math.max(proof.state.bestCombo, old.state.bestCombo),
     });
     // Records reads must not scan growing run history.
-    const get = db.get.bind(db);
-    db.get = (sql, ...params) => {
-      expect(sql).not.toMatch(/\bFROM runs\b/i);
-      return get(sql, ...params) as never;
-    };
+    queries = [];
     api.play.records(session());
-    db.get = get;
+    expect(queries.some((sql) => sql.includes("user_records"))).toBe(true);
+    for (const sql of queries) expect(sql).not.toMatch(/\bfrom "runs"/i);
+    queries = null;
   });
   it("atomically rolls back checkpoint, score, records and receipt if ranking fails", async () => {
     let cp = await start();
@@ -578,7 +606,7 @@ describe("automatic verified normal play", () => {
     while (proof.moves.length > MAX_PROGRESS_MOVES) {
       cp = await progress(cp, proof.moves.splice(0, MAX_PROGRESS_MOVES));
     }
-    db.sqlite.exec(
+    store.db.$client.exec(
       "CREATE TRIGGER reject_play_best BEFORE INSERT ON ranked_bests BEGIN SELECT RAISE(ABORT,'rollback'); END",
     );
     const response = await actor.request(
@@ -592,13 +620,9 @@ describe("automatic verified normal play", () => {
         await actor.request("GET", `play/checkpoint?runId=${cp.runId}`)
       ).json(),
     ).toEqual(cp);
-    expect(
-      db.get("SELECT submitted_at,score FROM runs WHERE id=?", cp.runId),
-    ).toEqual({ submitted_at: null, score: null });
-    expect(db.get("SELECT count(*) AS n FROM play_mutations")?.n).toBe(
-      cp.revision,
-    );
-    expect(db.get("SELECT count(*) AS n FROM user_records")?.n).toBe(0);
+    expect(findRun(cp.runId)).toMatchObject({ submittedAt: null, score: null });
+    expect(receiptCount()).toBe(cp.revision);
+    expect(store.db.$count(userRecords).sync()).toBe(0);
   });
   it("renews a 90-day idle lease on progress, not a seven-day total run age, and preserves expired cloud boards", async () => {
     let cp = await start();
@@ -613,16 +637,10 @@ describe("automatic verified normal play", () => {
       ).status,
     ).toBe(200);
     // Keep the test's authenticated session alive independently of run lifetime.
-    db.run(
-      "UPDATE sessions SET expires_at=? WHERE user_id=?",
-      now + 400 * 86_400_000,
-      actor.user!.id,
-    );
+    extendSessions(now + 400 * 86_400_000);
     now += 80 * 86_400_000;
     cp = await progress(cp, solved(cp.state, 1).moves);
-    expect(
-      db.get("SELECT expires_at FROM runs WHERE id=?", cp.runId)?.expires_at,
-    ).toBe(now + CHECKPOINT_IDLE_MS);
+    expect(findRun(cp.runId)?.expiresAt).toBe(now + CHECKPOINT_IDLE_MS);
     now += 80 * 86_400_000;
     cp = await progress(cp, solved(cp.state, 1).moves);
     expect(cp.state.moves).toBe(2);
@@ -636,7 +654,7 @@ describe("automatic verified normal play", () => {
     expect(
       (await actor.request("GET", `play/checkpoint?runId=${cp.runId}`)).status,
     ).toBe(404);
-    expect(db.get("SELECT count(*) AS n FROM play_mutations")?.n).toBe(0);
+    expect(receiptCount()).toBe(0);
   });
 });
 
@@ -653,32 +671,37 @@ describe("post-await authority and verifier bounds", () => {
       status: 401,
       code: "AUTH_REQUIRED",
     });
-    expect(
-      db.get("SELECT revision FROM run_checkpoints WHERE run_id=?", cp.runId)
-        ?.revision,
-    ).toBe(0);
+    expect(findCheckpoint(cp.runId)?.revision).toBe(0);
   });
   it("rechecks revision and lease inside the transaction after await", async () => {
     const cp = await start();
     const moves = solved(cp.state, 1).moves;
     const pending = api.play.progress(session(), mutation(cp, moves));
-    db.run("UPDATE run_checkpoints SET revision=1 WHERE run_id=?", cp.runId);
+    store.db
+      .update(runCheckpoints)
+      .set({ revision: 1 })
+      .where(eq(runCheckpoints.runId, cp.runId))
+      .run();
     await expect(pending).rejects.toMatchObject({
       status: 409,
       code: "PLAY_CONFLICT",
     });
-    db.run("UPDATE run_checkpoints SET revision=0 WHERE run_id=?", cp.runId);
+    store.db
+      .update(runCheckpoints)
+      .set({ revision: 0 })
+      .where(eq(runCheckpoints.runId, cp.runId))
+      .run();
     const expired = api.play.progress(session(), mutation(cp, moves));
-    db.run(
-      "UPDATE run_checkpoints SET expires_at=? WHERE run_id=?",
-      now,
-      cp.runId,
-    );
+    store.db
+      .update(runCheckpoints)
+      .set({ expiresAt: now })
+      .where(eq(runCheckpoints.runId, cp.runId))
+      .run();
     await expect(expired).rejects.toMatchObject({
       status: 410,
       code: "RUN_EXPIRED",
     });
-    expect(db.get("SELECT count(*) AS n FROM play_mutations")?.n).toBe(0);
+    expect(receiptCount()).toBe(0);
   });
   it("rejects the legacy full-proof endpoint before a checkpoint run is complete", async () => {
     const cp = await start();
@@ -688,9 +711,7 @@ describe("post-await authority and verifier bounds", () => {
     });
     expect(response.status).toBe(400);
     expect((await response.json()).code).toBe("RUN_INVALID");
-    expect(
-      db.get("SELECT submitted_at,score FROM runs WHERE id=?", cp.runId),
-    ).toEqual({ submitted_at: null, score: null });
+    expect(findRun(cp.runId)).toMatchObject({ submittedAt: null, score: null });
     expect(
       (
         await (
@@ -713,10 +734,7 @@ describe("post-await authority and verifier bounds", () => {
     } finally {
       clock.mockRestore();
     }
-    expect(
-      db.get("SELECT revision FROM run_checkpoints WHERE run_id=?", cp.runId)
-        ?.revision,
-    ).toBe(0);
+    expect(findCheckpoint(cp.runId)?.revision).toBe(0);
     expect((await progress(cp, moves)).revision).toBe(1);
   });
   it("shares a single active verification gate with legacy submissions and releases it after abort", async () => {
@@ -737,16 +755,8 @@ describe("post-await authority and verifier bounds", () => {
       status: 429,
       code: "REPLAY_BUSY",
     });
-    expect(
-      db.get(
-        "SELECT count FROM rate_limits WHERE key=?",
-        `play:progress:${actor.user!.id}`,
-      )?.count,
-    ).toBe(1);
-    expect(
-      db.get("SELECT count FROM rate_limits WHERE key='global:play:progress'")
-        ?.count,
-    ).toBe(1);
+    expect(quotaCount(`play:progress:${actor.user!.id}`)).toBe(1);
+    expect(quotaCount("global:play:progress")).toBe(1);
     controller.abort();
     await expect(pending).rejects.toMatchObject({
       status: 408,
@@ -784,10 +794,7 @@ describe("post-await authority and verifier bounds", () => {
       }),
     );
     expect(response.status).toBe(413);
-    expect(
-      db.get("SELECT revision FROM run_checkpoints WHERE run_id=?", cp.runId)
-        ?.revision,
-    ).toBe(0);
+    expect(findCheckpoint(cp.runId)?.revision).toBe(0);
   });
 });
 
@@ -1013,30 +1020,25 @@ describe("mode slots and verified cloud references", () => {
       ).status,
     ).toBe(200);
     const records = await (await actor.request("GET", "records")).json();
-    db.run(
-      "UPDATE sessions SET expires_at=? WHERE user_id=?",
-      now + 200 * 86_400_000,
-      actor.user!.id,
-    );
+    extendSessions(now + 200 * 86_400_000);
     now += CHECKPOINT_IDLE_MS;
     const cloud = await (
       await actor.request("GET", "save?mode=classic")
     ).json();
     expect(cloud.snapshot.game).toEqual(cp.state);
     expect(cloud.snapshot.checkpoint).toBeUndefined();
-    expect(
-      db.get("SELECT run_id FROM run_checkpoints WHERE run_id=?", cp.runId),
-    ).toBeUndefined();
-    expect(db.get("SELECT count(*) AS n FROM play_mutations")?.n).toBe(0);
-    expect(db.get("SELECT score FROM runs WHERE id=?", cp.runId)?.score).toBe(
-      proof.state.score,
-    );
+    expect(findCheckpoint(cp.runId)).toBeUndefined();
+    expect(receiptCount()).toBe(0);
+    expect(findRun(cp.runId)?.score).toBe(proof.state.score);
     expect(await (await actor.request("GET", "records")).json()).toEqual(
       records,
     );
     expect(
-      db.get("SELECT run_id FROM ranked_bests WHERE run_id=?", cp.runId)
-        ?.run_id,
+      store.db
+        .select({ runId: rankedBests.runId })
+        .from(rankedBests)
+        .where(eq(rankedBests.runId, cp.runId))
+        .get()?.runId,
     ).toBe(cp.runId);
     const expired = await actor.request("POST", "play/start", {
       clientRunId: cp.clientRunId,
@@ -1058,10 +1060,7 @@ describe("automatic play quota isolation", () => {
       seed: 999,
     });
     expect(refused.status).toBe(429);
-    expect(
-      db.get("SELECT count FROM rate_limits WHERE key='global:play:start'")
-        ?.count,
-    ).toBe(60);
+    expect(quotaCount("global:play:start")).toBe(60);
     const other = new TestActor(api);
     await other.register("Bob");
     expect(
@@ -1073,16 +1072,11 @@ describe("automatic play quota isolation", () => {
         })
       ).status,
     ).toBe(200);
-    expect(
-      db.get("SELECT count FROM rate_limits WHERE key='global:play:start'")
-        ?.count,
-    ).toBe(61);
+    expect(quotaCount("global:play:start")).toBe(61);
   });
   it("isolates 120/minute player progress from other accounts and anonymous request capacity", async () => {
     let cp = await start();
-    const guestBefore = db.get(
-      "SELECT count FROM rate_limits WHERE key='global:requests:anonymous'",
-    )?.count;
+    const guestBefore = quotaCount("global:requests:anonymous");
     for (let index = 0; index < 120; index++)
       cp = await progress(cp, solved(cp.state, 1).moves);
     expect(
@@ -1094,15 +1088,8 @@ describe("automatic play quota isolation", () => {
         )
       ).status,
     ).toBe(429);
-    expect(
-      db.get("SELECT count FROM rate_limits WHERE key='global:play:progress'")
-        ?.count,
-    ).toBe(120);
-    expect(
-      db.get(
-        "SELECT count FROM rate_limits WHERE key='global:requests:anonymous'",
-      )?.count,
-    ).toBe(guestBefore);
+    expect(quotaCount("global:play:progress")).toBe(120);
+    expect(quotaCount("global:requests:anonymous")).toBe(guestBefore);
     const other = new TestActor(api);
     await other.register("Bob");
     const otherStart = (await (
@@ -1121,9 +1108,6 @@ describe("automatic play quota isolation", () => {
         )
       ).status,
     ).toBe(200);
-    expect(
-      db.get("SELECT count FROM rate_limits WHERE key='global:play:progress'")
-        ?.count,
-    ).toBe(121);
+    expect(quotaCount("global:play:progress")).toBe(121);
   });
 });

@@ -2,25 +2,28 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { newGame } from "../game/engine";
 import type { SaveSnapshot } from "../social-types";
-import { SocialDatabase } from "./db.server";
+import { eq, sql } from "drizzle-orm";
+import { openDatabase } from "./db/client";
+import { runs, saveMutations } from "./db/schema";
+import { Store } from "./db/store";
 import { readSocialConfig } from "./config.server";
 import { SocialApi } from "./social.server";
 import { TestActor } from "./test-helpers";
 
-let db: SocialDatabase, api: SocialApi, actor: TestActor;
+let store: Store, api: SocialApi, actor: TestActor;
 let now: number;
 beforeEach(async () => {
   now = Date.UTC(2026, 9, 16);
-  db = new SocialDatabase(":memory:");
+  store = new Store(openDatabase(":memory:"));
   api = new SocialApi(
     readSocialConfig({ PUBLIC_ORIGIN: "https://game.example" })!,
-    db,
+    store,
     () => now,
   );
   actor = new TestActor(api);
   await actor.register("Alice");
 });
-afterEach(() => db.close());
+afterEach(() => store.close());
 const snapshot = (): SaveSnapshot => ({
   version: 1,
   mode: "classic",
@@ -125,18 +128,17 @@ describe("cloud CAS and bounded idempotency", () => {
       );
       expect(response.status).toBe(200);
     }
+    expect(store.db.$count(saveMutations).sync()).toBe(20);
     expect(
-      db.get<{ n: number }>("SELECT count(*) AS n FROM save_mutations")!.n,
-    ).toBe(20);
-    expect(
-      db.get<{ n: number }>(
-        "SELECT sum(length(result_json)) AS n FROM save_mutations",
-      )!.n,
+      store.db
+        .select({
+          n: sql<number>`sum(length(${saveMutations.resultJson}))`,
+        })
+        .from(saveMutations)
+        .get()!.n,
     ).toBeLessThan(2000);
-    db.cleanup(now + 31 * 86_400_000);
-    expect(
-      db.get<{ n: number }>("SELECT count(*) AS n FROM save_mutations")!.n,
-    ).toBe(0);
+    store.maintenance.cleanup(now + 31 * 86_400_000);
+    expect(store.db.$count(saveMutations).sync()).toBe(0);
   });
   it("stores only fixed-size receipts and replays the original proof decision after expiry and later writes", async () => {
     const run = await (
@@ -162,28 +164,33 @@ describe("cloud CAS and bounded idempotency", () => {
       first,
     );
     // A formerly missing run appearing again must not change the original reply.
-    db.run(
-      "INSERT INTO runs(id,user_id,seed,mode,rules_version,created_at,expires_at) VALUES(?,?,?,'classic',3,?,?)",
-      run.id,
-      actor.user!.id,
-      run.seed,
-      now,
-      now + 86_400_000,
-    );
+    store.runs.create({
+      id: run.id,
+      userId: actor.user!.id,
+      seed: run.seed,
+      mode: "classic",
+      rulesVersion: 3,
+      createdAt: now,
+      expiresAt: now + 86_400_000,
+    });
     expect(
       await (await actor.request("PUT", "save", expiredMutation)).json(),
     ).toEqual(stripped);
-    const receipts = db.all<{ result_json: string }>(
-      "SELECT result_json FROM save_mutations",
-    );
+    const receipts = store.db
+      .select({
+        result: saveMutations.resultJson,
+        size: sql<number>`length(${saveMutations.resultJson})`,
+      })
+      .from(saveMutations)
+      .all();
     expect(receipts).toHaveLength(3);
     for (const row of receipts) {
-      expect(Object.keys(JSON.parse(row.result_json)).sort()).toEqual([
+      expect(Object.keys(row.result).sort()).toEqual([
         "proofStripped",
         "revision",
         "updatedAt",
       ]);
-      expect(row.result_json.length).toBeLessThan(100);
+      expect(row.size).toBeLessThan(100);
     }
   });
   it("requires authenticated ownership and a real bounded active-game schema", async () => {
@@ -258,7 +265,9 @@ describe("cloud CAS and bounded idempotency", () => {
     const resumed = await (await actor.request("GET", "save")).json();
     expect(resumed.snapshot.game).toEqual(ranked.game);
     expect(resumed.snapshot.proof).toBeUndefined();
-    expect(db.get("SELECT id FROM runs WHERE id=?", run.id)).toBeUndefined();
+    expect(
+      store.db.select().from(runs).where(eq(runs.id, run.id)).get(),
+    ).toBeUndefined();
     const updated = await (
       await actor.request("PUT", "save", put(ranked, 1))
     ).json();
