@@ -45,7 +45,9 @@ export class SessionAccess {
     this.commit(next);
     this.onChange();
   }
-  refresh(invalidate = false): Promise<boolean> {
+  /** A background check keeps a verified session usable (and the UI stable)
+   * while it runs; calls still wait for it, and a failure gates them. */
+  refresh(invalidate = false, background = false): Promise<boolean> {
     if (invalidate) {
       this.invalidate();
       this.serial++;
@@ -53,9 +55,12 @@ export class SessionAccess {
     }
     if (this.refreshWork) return this.refreshWork;
     const serial = ++this.serial;
-    this.ready = false;
-    this.refreshing = true;
-    this.onChange();
+    const silent = background && !invalidate && this.ready;
+    if (!silent) {
+      this.ready = false;
+      this.refreshing = true;
+      this.onChange();
+    }
     const work = (async () => {
       try {
         const next = await socialRequest<SocialSession>("session");
@@ -64,8 +69,10 @@ export class SessionAccess {
         this.onError("");
         return true;
       } catch (error) {
-        if (this.alive && serial === this.serial)
+        if (this.alive && serial === this.serial) {
+          this.ready = false;
           this.onError(errorMessage(error));
+        }
         return false;
       } finally {
         if (this.alive && serial === this.serial) {
