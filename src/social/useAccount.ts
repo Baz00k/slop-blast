@@ -177,10 +177,18 @@ export function useAccount() {
     void refresh();
     const changed = () => {
       setOnline(navigator.onLine);
-      if (navigator.onLine && !operation.current) void refresh();
+      if (navigator.onLine && !operation.current)
+        void transport.refresh(false, true);
     };
-    const focused = () => {
-      if (navigator.onLine && !operation.current) void refresh();
+    // Window focus fires whenever the pointer/keyboard moves between desktop
+    // windows; only re-check identity when the page becomes visible again.
+    const visible = () => {
+      if (
+        document.visibilityState === "visible" &&
+        navigator.onLine &&
+        !operation.current
+      )
+        void transport.refresh(false, true);
     };
     const storage = (event: StorageEvent) => {
       if (event.key === `${SOCIAL_PREFIX}session-event` || event.key === null) {
@@ -196,14 +204,14 @@ export function useAccount() {
     window.addEventListener("storage", storage);
     window.addEventListener("online", changed);
     window.addEventListener("offline", changed);
-    window.addEventListener("focus", focused);
+    document.addEventListener("visibilitychange", visible);
     return () => {
       alive.current = false;
       transport.stop();
       window.removeEventListener("storage", storage);
       window.removeEventListener("online", changed);
       window.removeEventListener("offline", changed);
-      window.removeEventListener("focus", focused);
+      document.removeEventListener("visibilitychange", visible);
     };
   }, [refresh]);
   return {

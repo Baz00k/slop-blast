@@ -130,7 +130,9 @@ test("a failed background session refresh offers an in-app retry", async ({
   const refresh = page.getByRole("button", { name: "Refresh leaderboard" });
   await expect(refresh).toBeEnabled();
   fail = true;
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
   const retry = page.getByRole("button", { name: "Retry account connection" });
   await expect(retry).toBeEnabled();
   await expect(
@@ -176,11 +178,16 @@ test("background identity checks preserve loaded results without refetching", as
     page.getByRole("button", { name: "Refresh leaderboard" }),
   ).toBeEnabled();
   const initialReads = reads;
-  for (const event of ["focus", "online"]) {
+  for (const event of ["visibilitychange", "online"]) {
     let release!: () => void;
+    let requested!: () => void;
+    const sessionRequested = new Promise<void>((resolve) => {
+      requested = resolve;
+    });
     waitForRefresh = new Promise<void>((resolve) => {
       release = resolve;
     });
+    void page.waitForRequest("**/api/social/session").then(() => requested());
     await results.evaluate((element) => {
       element.setAttribute("data-preserved", "true");
       element.setAttribute("tabindex", "0");
@@ -188,12 +195,20 @@ test("background identity checks preserve loaded results without refetching", as
     });
     try {
       await page.evaluate(
-        (event) => window.dispatchEvent(new Event(event)),
+        (event) =>
+          (event === "visibilitychange" ? document : window).dispatchEvent(
+            new Event(event),
+          ),
         event,
       );
+      await sessionRequested;
+      // Background checks keep the verified view and its controls stable.
       await expect(
         page.getByText("Refreshing your account connection…", { exact: true }),
-      ).toBeVisible();
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Refresh leaderboard" }),
+      ).toBeEnabled();
       await expect(results).toHaveAttribute("data-preserved", "true");
       await expect(results).toBeFocused();
       await expect(
@@ -234,7 +249,9 @@ test("background identity checks preserve loaded results without refetching", as
         ).ok,
     ),
   ).toBe(true);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
   await expect.poll(() => reads).toBe(initialReads + 1);
   await expect(results).toBeVisible();
   await expect(results).not.toHaveAttribute("data-preserved", "true");

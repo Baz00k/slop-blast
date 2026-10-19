@@ -73,7 +73,12 @@ export default function LeaderboardPanel({
           </div>
           <Button
             variant="ghost"
-            disabled={disabled || query.loading || !account.session?.enabled}
+            disabled={
+              disabled ||
+              query.loading ||
+              query.refreshing ||
+              !account.session?.enabled
+            }
             onClick={query.refresh}
             aria-label="Refresh leaderboard"
           >
@@ -84,7 +89,11 @@ export default function LeaderboardPanel({
         {/* Both modes share one query; Base UI keeps an outgoing panel mounted
             through its exit, which would show the new mode's state twice. */}
         {[mode].map((value) => (
-          <TabsContent key={value} value={value} aria-busy={query.loading}>
+          <TabsContent
+            key={value}
+            value={value}
+            aria-busy={query.loading || query.refreshing}
+          >
             {query.error && (
               <p className="social-error" role="alert">
                 {query.error}{" "}
