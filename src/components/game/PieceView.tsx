@@ -1,5 +1,7 @@
 import { memo } from "react";
+import { cn } from "@/lib/utils";
 import type { Piece } from "../../game/engine";
+import { blockColor, blockMaterial } from "./block";
 
 type PieceViewProps = {
   piece: Piece;
@@ -7,10 +9,13 @@ type PieceViewProps = {
   className?: string;
 };
 
-function PieceView({ piece, cell = 23, className = "" }: PieceViewProps) {
+function PieceView({ piece, cell = 23, className }: PieceViewProps) {
   return (
     <span
-      className={`piece ${className}`}
+      className={cn(
+        "pointer-events-none inline-grid shrink-0 gap-0.5 drop-shadow-md",
+        className,
+      )}
       style={{
         gridTemplateColumns: `repeat(${piece.shape[0].length}, ${cell}px)`,
         gridAutoRows: `${cell}px`,
@@ -21,7 +26,11 @@ function PieceView({ piece, cell = 23, className = "" }: PieceViewProps) {
         row.map((value, c) => (
           <span
             key={`${r}-${c}`}
-            className={value ? `block color-${piece.color}` : "piece-space"}
+            className={
+              value
+                ? cn(blockMaterial, blockColor[piece.color], "rounded-xs")
+                : "invisible"
+            }
           />
         )),
       )}

@@ -5,12 +5,39 @@ import type { GameState } from "../../game/engine";
 import { skins, type Appearance } from "../../skins";
 import type { Settings, Theme } from "../../storage";
 import { version } from "../../../package.json";
+import { cn } from "@/lib/utils";
+import { blockColor, blockMaterial } from "./block";
 import SettingRow from "./SettingRow";
 
-const themes: { id: Theme; name: string; caption: string }[] = [
-  { id: "classic", name: "Arcade", caption: "The original glow" },
-  { id: "bloom", name: "Bloom", caption: "A softer kind of focus" },
-  { id: "mono", name: "Midnight", caption: "Cool, calm, collected" },
+// Swatches preview every theme at once, so they use fixed colors, not tokens.
+const themes: {
+  id: Theme;
+  name: string;
+  caption: string;
+  swatch: string;
+  blocks: [string, string, string];
+}[] = [
+  {
+    id: "classic",
+    name: "Arcade",
+    caption: "The original glow",
+    swatch: "bg-blue-950",
+    blocks: ["bg-teal-400", "bg-amber-400", "bg-indigo-400"],
+  },
+  {
+    id: "bloom",
+    name: "Bloom",
+    caption: "A softer kind of focus",
+    swatch: "bg-orange-100",
+    blocks: ["bg-rose-300", "bg-olive-500", "bg-purple-300"],
+  },
+  {
+    id: "mono",
+    name: "Midnight",
+    caption: "Cool, calm, collected",
+    swatch: "bg-slate-900",
+    blocks: ["bg-slate-400", "bg-sky-200", "bg-slate-500"],
+  },
 ];
 
 type SettingsPanelProps = {
@@ -34,31 +61,55 @@ export default function SettingsPanel({
 
   return (
     <>
-      <p className="modal-intro">
+      <p className="mb-6 text-sm/relaxed text-muted-foreground">
         Same satisfying puzzle. Your kind of atmosphere.
       </p>
-      <div className="theme-picker">
+      <div className="my-5 grid grid-cols-3 gap-2 compact:gap-1.5">
         {themes.map((theme) => (
           <button
             type="button"
-            className={`theme-option ${settings.theme === theme.id ? "chosen" : ""}`}
+            className={cn(
+              "relative min-w-0 rounded-lg border p-2 text-left compact:p-1.5",
+              settings.theme === theme.id
+                ? "border-accent bg-accent-soft"
+                : "border-border bg-secondary",
+            )}
             key={theme.id}
             aria-pressed={settings.theme === theme.id}
             onClick={() => onSettingsChange({ ...settings, theme: theme.id })}
           >
-            <span className={`theme-swatch swatch-${theme.id}`}>
-              <i />
-              <i />
-              <i />
+            <span
+              className={cn(
+                "flex h-11 items-center justify-center gap-1 rounded-md",
+                theme.swatch,
+              )}
+            >
+              {theme.blocks.map((block, index) => (
+                <i
+                  key={block}
+                  className={cn(
+                    "size-4 rounded-sm shadow-[inset_0_2px_0_#fff3]",
+                    block,
+                    index === 1 && "-mt-2.5",
+                  )}
+                />
+              ))}
             </span>
-            <strong>{theme.name}</strong>
-            <small>{theme.caption}</small>
-            {settings.theme === theme.id && <Check size={16} />}
+            <strong className="mt-2.5 block text-xs">{theme.name}</strong>
+            <small className="my-1 block text-xs/normal text-muted-foreground">
+              {theme.caption}
+            </small>
+            {settings.theme === theme.id && (
+              <Check
+                size={16}
+                className="absolute top-15 right-2 w-3 text-accent"
+              />
+            )}
           </button>
         ))}
       </div>
       <h3 className="setting-heading font-bold">Block skins</h3>
-      <p className="fine-print">
+      <p className="my-5 text-xs/relaxed text-muted-foreground">
         Change your blocks any time, without changing your game.
       </p>
       <div className="skin-picker">
@@ -71,9 +122,12 @@ export default function SettingsPanel({
             onClick={() => onAppearanceChange({ ...appearance, skin: skin.id })}
           >
             <span data-skin={skin.id}>
-              <i className="block color-3" />
-              <i className="block color-2" />
-              <i className="block color-1" />
+              {[3, 2, 1].map((color) => (
+                <i
+                  key={color}
+                  className={cn(blockMaterial, blockColor[color], "rounded-sm")}
+                />
+              ))}
             </span>
             <strong>{skin.name}</strong>
             {appearance.skin === skin.id && <Check size={12} />}
@@ -116,7 +170,7 @@ export default function SettingsPanel({
           onSettingsChange({ ...settings, haptics })
         }
       />
-      <p className="fine-print">
+      <p className="my-5 text-xs/relaxed text-muted-foreground">
         Animations follow your device's reduced-motion preference.
       </p>
       <div className="version-label">

@@ -81,11 +81,19 @@ export default function RankedFinish({
 
   if (!shown || !finish || !feedback) return null;
   return (
-    <div className="ranked-finish" role="status" aria-live="polite">
-      <Trophy size={20} aria-hidden="true" />
-      <div className="ranked-finish-copy">
-        <strong>{savedScoreLabel(finish)}</strong>
-        {feedback.detail && <p>{feedback.detail}</p>}
+    <div
+      className="ranked-finish fixed bottom-21 left-1/2 z-75 grid w-[min(27.5rem,calc(100vw-1.5rem))] -translate-x-1/2 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-xs/normal text-foreground shadow-xl"
+      role="status"
+      aria-live="polite"
+    >
+      <Trophy size={20} aria-hidden="true" className="mt-1 text-gold" />
+      <div>
+        <strong className="block text-sm">{savedScoreLabel(finish)}</strong>
+        {feedback.detail && (
+          <p className="my-1 wrap-anywhere text-muted-foreground">
+            {feedback.detail}
+          </p>
+        )}
         <Button
           variant="ghost"
           onClick={() => {
@@ -100,7 +108,6 @@ export default function RankedFinish({
       <Button
         variant="ghost"
         size="icon-lg"
-
         aria-label="Dismiss score notification"
         onClick={() => {
           setDismissed(key);

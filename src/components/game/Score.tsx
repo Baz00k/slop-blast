@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { cn } from "@/lib/utils";
 import "./score.css";
 
 const DIGITS = Array.from({ length: 20 }, (_, index) => index % 10);
@@ -88,7 +89,7 @@ function DigitReel({
   );
 }
 
-function Score({ value }: { value: number }) {
+function Score({ value, className }: { value: number; className?: string }) {
   const [transition, setTransition] = useState({ value, from: value });
   if (transition.value !== value) {
     setTransition({ value, from: transition.value });
@@ -97,7 +98,7 @@ function Score({ value }: { value: number }) {
 
   return (
     <strong
-      className="odometer-score"
+      className={cn("odometer-score", className)}
       role="img"
       aria-label={`Score ${value}`}
       data-score={value}

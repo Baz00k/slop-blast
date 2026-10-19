@@ -41,11 +41,20 @@ export const Route = createRootRoute({
   shellComponent: RootDocument,
 });
 
+// Phones lock the document to the viewport so only the game and pages scroll.
+const compactFill =
+  "compact:h-(--app-height) compact:min-h-0 compact:w-full compact:overflow-hidden compact:overscroll-none";
+
 function RootDocument({ children }: { children: ReactNode }) {
   return (
     // The prepaint script changes only this element's data-theme before hydration.
     // Do not suppress hydration diagnostics for the body or route subtree.
-    <html lang="en" data-theme="classic" suppressHydrationWarning>
+    <html
+      lang="en"
+      data-theme="classic"
+      className={compactFill}
+      suppressHydrationWarning
+    >
       <head>
         <style dangerouslySetInnerHTML={{ __html: startupStyles }} />
         <HeadContent />
@@ -54,8 +63,12 @@ function RootDocument({ children }: { children: ReactNode }) {
           dangerouslySetInnerHTML={{ __html: startupThemeScript }}
         />
       </head>
-      <body>
-        <div id="root">{children}</div>
+      <body
+        className={`${compactFill} compact:fixed compact:inset-x-0 compact:top-0`}
+      >
+        <div id="root" className={compactFill}>
+          {children}
+        </div>
         <Scripts />
       </body>
     </html>
