@@ -149,18 +149,11 @@ function NavLink({
           : "h-auto min-h-11 min-w-0 flex-1 flex-col gap-0.5 px-0.5 py-1 text-[10px] leading-3.5",
       )}
     >
-      {({ isActive }) => (
-        <>
-          <span className="relative">
-            <Icon className={layout === "sidebar" ? "size-5" : "size-4.5"} />
-            {badge}
-          </span>
-          <span>{label}</span>
-          {layout === "sidebar" && isActive && (
-            <span className="ml-auto size-1.5 rounded-full bg-accent" />
-          )}
-        </>
-      )}
+      <span className="relative">
+        <Icon className={layout === "sidebar" ? "size-5" : "size-4.5"} />
+        {badge}
+      </span>
+      <span>{label}</span>
     </Link>
   );
 }
