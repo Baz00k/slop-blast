@@ -1348,7 +1348,6 @@ export default function App() {
                 board, with a solution in every new tray.
               </p>
               <Input
-                className="bg-secondary text-xs"
                 aria-label="Challenge link"
                 value={shareUrl}
                 readOnly

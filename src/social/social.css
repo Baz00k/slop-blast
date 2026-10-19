@@ -55,12 +55,11 @@
     color: var(--muted);
     font-weight: 400;
   }
-  .social-panel button:disabled,
-  .social-panel input:disabled {
+  .social-panel button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
   }
-  .social-panel :is(button, input, select, summary):focus-visible {
+  .social-panel button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }

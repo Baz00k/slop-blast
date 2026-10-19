@@ -136,12 +136,6 @@ html[data-skin="pixel"] :is(.game-card, .floating-piece) .block::after,
   min-width: 0;
   margin: 0;
 }
-.restore-input {
-  display: block;
-  margin: 15px 0;
-  font-size: 12px;
-  width: 100%;
-}
 @media (max-width: 400px) {
   .skin-picker {
     grid-template-columns: repeat(2, 1fr);
