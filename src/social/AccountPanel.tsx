@@ -158,7 +158,9 @@ export default function AccountPanel({
               cannot be changed.
             </p>
             <label className="social-field">
-              Passkey label <span>(optional)</span>
+              <div>
+                Passkey label <span>(optional)</span>
+              </div>
               <Input
                 maxLength={60}
                 placeholder="For example, my phone"
@@ -188,10 +190,12 @@ export default function AccountPanel({
         </>
       ) : (
         <>
-          <p className="social-caution mb-3">
-            Losing every passkey means losing access to your account. Add a
-            second passkey as a backup.
-          </p>
+          {passkeys.length <= 1 && (
+            <p className="social-caution mb-3">
+              Losing every passkey means losing access to your account. Add a
+              second passkey as a backup.
+            </p>
+          )}
           <div className="social-section-heading">
             <h4 className="font-bold">Your passkeys</h4>
             <Button
@@ -273,9 +277,13 @@ export default function AccountPanel({
               </p>
             )
           )}
-          <p className="social-copy">Your last passkey cannot be removed.</p>
+          {passkeys.length === 1 && (
+            <p className="social-copy">Your last passkey cannot be removed.</p>
+          )}
           <label className="social-field">
-            New passkey label <span>(optional)</span>
+            <div>
+              New passkey label <span>(optional)</span>
+            </div>
             <Input
               maxLength={60}
               value={label}
