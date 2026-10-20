@@ -2,7 +2,14 @@
 
 # Slop Blast
 
-A free, ad-free block puzzle for your browser and home screen, with offline guest play and optional passkey accounts. No analytics.
+A free block puzzle for your browser and home screen, with offline guest play and optional passkey accounts. No ads, no analytics.
+
+Drag three blocks at a time onto an 8×8 grid. Fill a row or column to clear it, and clear again within three moves to build a combo.
+
+<p align="center">
+  <img src="docs/screenshots/mobile.png" height="400" alt="Slop Blast on a phone in the dark theme with Gems blocks: a nearly full row previews its clear">
+  <img src="docs/screenshots/desktop.png" height="400" alt="Slop Blast on desktop in the light Bloom theme with Jellies blocks, with the daily challenge and how-to-play panel beside the board">
+</p>
 
 ## Local development
 
