@@ -22,8 +22,10 @@ const MILESTONE_RANK = 10;
 export const savedScoreLabel = (finish: RankedFinish): string =>
   `${finish.mode === "daily" ? "Daily" : "Classic"} score saved: ${finish.score.toLocaleString()}.`;
 
-function visibleEntries(
-  finish: RankedFinish,
+/** Valid rows of the returned top 50, or none when a Daily board is for
+ * another day than the run's seed. */
+export function visibleEntries(
+  finish: Pick<RankedFinish, "mode" | "seed">,
   board: FinishLeaderboard | null,
 ): LeaderboardEntry[] {
   if (

@@ -82,6 +82,7 @@ import { version } from "../package.json";
 import { useAccount } from "./social/useAccount";
 import { useGameSocial } from "./social/useGameSocial";
 import DailyCountdown from "./social/DailyCountdown";
+import FinishContext from "./social/FinishContext";
 import RankedFinish from "./social/RankedFinish";
 import { initialDailySeed } from "./social/proof";
 import type { SaveSnapshot } from "./social-types";
@@ -311,7 +312,12 @@ export default function App() {
     fragments: { row: number; col: number; color: number }[];
   } | null>(null);
   const [toast, setToast] = useState("");
-  const [newBest, setNewBest] = useState<number | null>(null);
+  // The best shown before the last game ended, so the game-over panel can
+  // compare against it after records catch up with the final score.
+  const [finishBest, setFinishBest] = useState<{
+    score: number;
+    previous: number;
+  } | null>(null);
   const [storageWarning, setStorageWarning] = useState(false);
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
   const [installed, setInstalled] = useState(isStandalone);
@@ -339,7 +345,7 @@ export default function App() {
     (snapshot: SaveSnapshot) => {
       setGame(snapshot.game);
       gameRef.current = snapshot.game;
-      setNewBest(null);
+      setFinishBest(null);
       setMode(snapshot.mode);
       modeRef.current = snapshot.mode;
       setSelected(null);
@@ -366,6 +372,14 @@ export default function App() {
   );
   const social = useGameSocial(account, mode, game, replaceSocialGame);
   const records = account.session?.user ? social.records : stats;
+  // A game restored already over has no snapshot; a higher best still came
+  // from another game, but an equal one may be this game's own score.
+  const previousBest =
+    finishBest?.score === game.score
+      ? finishBest.previous
+      : records && records.best > game.score
+        ? records.best
+        : null;
   const syncNeedsAttention = !!social.conflict || social.syncState === "error";
   // Leaderboards, Friends and Account need accounts on the server.
   const accountsEnabled = account.session?.enabled !== false;
@@ -473,7 +487,7 @@ export default function App() {
 
   function start(nextMode: Mode, next: GameState, resume: boolean) {
     social.transition(nextMode, next, resume);
-    setNewBest(null);
+    setFinishBest(null);
     setGame(next);
     gameRef.current = next;
     setMode(nextMode);
@@ -531,14 +545,11 @@ export default function App() {
     }
     // Record every successful move synchronously, outside React state updaters.
     social.recordMove(current, result.state, { index, row, col });
-    if (result.state.over) {
-      const previousBest = Math.max(records?.best ?? 0, stats.best);
-      setNewBest(
-        previousBest > 0 && result.state.score > previousBest
-          ? result.state.score
-          : null,
+    // Compare with the BEST shown in the header, never a hidden figure.
+    if (result.state.over)
+      setFinishBest(
+        records ? { score: result.state.score, previous: records.best } : null,
       );
-    }
     setGame(result.state);
     gameRef.current = result.state;
     setSelected(null);
@@ -1239,7 +1250,7 @@ export default function App() {
                     <p className="text-xs/relaxed text-muted-foreground">
                       No pieces fit.
                     </p>
-                    {newBest === game.score && (
+                    {!!previousBest && game.score > previousBest && (
                       <p
                         className="mt-1.5 text-xs/relaxed font-bold text-gold"
                         role="status"
@@ -1253,6 +1264,13 @@ export default function App() {
                         FINAL SCORE
                       </small>
                     </strong>
+                    <FinishContext
+                      account={account}
+                      mode={mode}
+                      seed={game.seed}
+                      score={game.score}
+                      previousBest={previousBest}
+                    />
                     <Button
                       size="lg"
                       className="mt-5 w-full"
