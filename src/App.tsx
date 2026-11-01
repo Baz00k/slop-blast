@@ -70,12 +70,13 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import GameRail from "@/components/game/GameRail";
 import HelpPanel from "@/components/game/HelpPanel";
+import InstallPanel from "@/components/game/InstallPanel";
 import PieceView from "@/components/game/PieceView";
 import { blockColor, blockMaterial } from "@/components/game/block";
 import Score from "@/components/game/Score";
 import UpdateNotice from "@/components/game/UpdateNotice";
 import { dragLift, dragPosition, visitHeadline } from "./interaction";
-import { isStandalone } from "./install";
+import { installPlatform, isStandalone } from "./install";
 import { nextSkin, validAppearance, type Appearance } from "./skins";
 import { version } from "../package.json";
 import { useAccount } from "./social/useAccount";
@@ -1422,32 +1423,7 @@ export default function App() {
               </>
             )}
             {panel === "install" && (
-              <>
-                <p className="mb-6 text-sm/relaxed text-muted-foreground">
-                  Put Slop Blast on your home screen. Full-screen play, even
-                  without a connection after the first load.
-                </p>
-                <ol className="my-3 list-decimal pl-6 text-sm/relaxed text-muted-foreground *:mb-4 *:pl-1.5 [&_strong]:block [&_strong]:text-foreground">
-                  <li>
-                    <strong>iPhone or iPad</strong>Open in Safari, tap Share,
-                    then “Add to Home Screen” and turn on “Open as Web App” if
-                    shown.
-                  </li>
-                  <li>
-                    <strong>Android</strong>Open in Chrome, tap the menu ⋮, then
-                    “Add to Home screen” or “Install app”.
-                  </li>
-                  <li>
-                    <strong>Desktop</strong>Look for the install icon in your
-                    browser's address bar, or use its app installation menu.
-                  </li>
-                </ol>
-                <p className="my-5 text-xs/relaxed text-muted-foreground">
-                  Installation needs HTTPS (or localhost). Your saved game
-                  belongs to this browser/device. Opening an installed app in a
-                  different browser may use a different save.
-                </p>
-              </>
+              <InstallPanel platform={installPlatform()} />
             )}
             {panel === "share" && (
               <>

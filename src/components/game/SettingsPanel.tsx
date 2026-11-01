@@ -1,5 +1,12 @@
-import { ArrowDownToLine, Check, Sparkles, Volume2, Zap } from "lucide-react";
-import { Button } from "../ui/button";
+import {
+  ArrowDownToLine,
+  Check,
+  ChevronRight,
+  Sparkles,
+  Volume2,
+  Zap,
+} from "lucide-react";
+import { useId } from "react";
 import { isHapticsSupported, playSound, unlockAudio } from "../../audio";
 import type { GameState } from "../../game/engine";
 import { skins, type Appearance } from "../../skins";
@@ -58,9 +65,37 @@ export default function SettingsPanel({
   onInstall,
 }: SettingsPanelProps) {
   const hapticsSupported = isHapticsSupported();
+  const installId = useId();
 
   return (
     <>
+      {/* The sidebar offers installation wherever it is shown. */}
+      {onInstall && (
+        <button
+          type="button"
+          className="mb-6 hidden w-full items-center gap-3 rounded-lg border border-border bg-accent-soft p-4 text-left text-accent outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 compact:flex"
+          aria-labelledby={`${installId}-label`}
+          aria-describedby={`${installId}-description`}
+          onClick={onInstall}
+        >
+          <ArrowDownToLine size={20} className="shrink-0" />
+          <span className="min-w-0 flex-1">
+            <strong
+              id={`${installId}-label`}
+              className="block text-sm text-foreground"
+            >
+              Install the app
+            </strong>
+            <small
+              id={`${installId}-description`}
+              className="mt-1 block text-xs/relaxed text-muted-foreground"
+            >
+              Full-screen and offline, one tap from your home screen.
+            </small>
+          </span>
+          <ChevronRight size={18} className="shrink-0" />
+        </button>
+      )}
       <p className="mb-6 text-sm/relaxed text-muted-foreground">
         Same satisfying puzzle. Your kind of atmosphere.
       </p>
@@ -176,16 +211,6 @@ export default function SettingsPanel({
       <div className="version-label">
         Slop Blast {version} · Rules {rulesVersion}
       </div>
-      {onInstall && (
-        <Button
-          variant="secondary"
-          size="lg"
-          className="mt-2.5 w-full"
-          onClick={onInstall}
-        >
-          <ArrowDownToLine size={17} /> Install the app
-        </Button>
-      )}
     </>
   );
 }
