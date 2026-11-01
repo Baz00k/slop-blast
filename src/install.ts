@@ -7,3 +7,28 @@ export function isStandalone(): boolean {
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   );
 }
+
+export type InstallPlatform =
+  | "ios-safari"
+  | "ios-browser"
+  | "android"
+  | "desktop";
+
+/** Picks which install steps to show first. Only the instructions depend on
+ *  the user agent; install controls follow display mode and browser events. */
+export function installPlatform(
+  userAgent = navigator.userAgent,
+  touchPoints = navigator.maxTouchPoints,
+): InstallPlatform {
+  // iPadOS requests desktop sites, so it reads as a Mac with a touch screen.
+  const ios =
+    /iPhone|iPad|iPod/.test(userAgent) ||
+    (/Macintosh/.test(userAgent) && touchPoints > 1);
+  if (ios)
+    // Other iOS browsers add their own token; in-app views drop Version/ or Safari/.
+    return /Version\/[\d.]+.*Safari\//.test(userAgent) &&
+      !/CriOS|FxiOS|EdgiOS|OPT\/|GSA\//.test(userAgent)
+      ? "ios-safari"
+      : "ios-browser";
+  return /Android/.test(userAgent) ? "android" : "desktop";
+}

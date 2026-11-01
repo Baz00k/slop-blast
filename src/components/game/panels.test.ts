@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isHapticsSupported } from "../../audio";
 import type { Piece } from "../../game/engine";
+import InstallPanel from "./InstallPanel";
 import PieceView from "./PieceView";
 import RecordsScreen from "./RecordsScreen";
 import SettingsPanel from "./SettingsPanel";
@@ -98,6 +99,27 @@ describe("game panels", () => {
     expect(markup).toContain("Vibration on this device");
     expect(markup).not.toContain("Install the app");
   });
+
+  it.each([
+    ["ios-safari", "Open as Web App", ["Android", "Desktop"]],
+    ["ios-browser", "Open this page in Safari", ["Android", "Desktop"]],
+    ["android", "Install app", ["iPhone or iPad", "Desktop"]],
+    ["desktop", "Add to Dock", ["iPhone or iPad", "Android"]],
+  ] as const)(
+    "leads with %s install steps and keeps other devices folded",
+    (platform, step, others) => {
+      const markup = renderToStaticMarkup(
+        createElement(InstallPanel, { platform }),
+      );
+      const [main, folded] = markup.split("<details");
+      expect(main).toContain(step);
+      for (const device of others) {
+        expect(main).not.toContain(device);
+        expect(folded).toContain(device);
+      }
+      expect(folded.match(/<strong/g)).toHaveLength(2);
+    },
+  );
 
   it("preserves piece geometry, empty spaces, and specialized color selectors", () => {
     const piece: Piece = {

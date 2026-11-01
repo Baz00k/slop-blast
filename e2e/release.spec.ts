@@ -16,15 +16,27 @@ test("a rejected native install prompt falls back to installation instructions",
     });
     window.dispatchEvent(event);
   });
-  if (test.info().project.name.startsWith("phone"))
+  const onPhone = test.info().project.name.startsWith("phone");
+  if (onPhone)
     await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Install the app", exact: true })
-    .first()
-    .click();
-  await expect(
-    page.getByRole("dialog", { name: "Install Slop Blast", exact: true }),
-  ).toBeVisible();
+  const install = page.getByRole("button", {
+    name: "Install the app",
+    exact: true,
+  });
+  if (onPhone)
+    await expect(install).toHaveAccessibleDescription(
+      "Full-screen and offline, one tap from your home screen.",
+    );
+  await install.first().click();
+  const dialog = page.getByRole("dialog", {
+    name: "Install Slop Blast",
+    exact: true,
+  });
+  await expect(dialog).toBeVisible();
+  // The emulated Pixel and desktop Chrome get only their own steps up front.
+  await expect(dialog.getByRole("listitem").first()).toContainText(
+    onPhone ? "Tap the browser menu" : "Click the install icon",
+  );
   expect(errors).toEqual([]);
 });
 

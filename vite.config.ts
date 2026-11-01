@@ -10,6 +10,8 @@ import { generateSW, type GenerateSWOptions } from "workbox-build";
 const workboxOptions = {
   globDirectory: "dist/client",
   globPatterns: ["**/*.{js,css,html,svg,png,woff2,webmanifest}"],
+  // Only the browser's install sheet shows these, so offline play skips them.
+  globIgnores: ["screenshots/**"],
   navigateFallback: "/offline.html",
   // Every app page falls back to the offline shell; the client router then
   // loads whichever page the shell was not rendered for.
@@ -56,7 +58,11 @@ function offlineShell(): Plugin {
         const { count, size, warnings } = await generateSW({
           ...workboxOptions,
           swDest: "dist/client/sw.js",
-          globIgnores: ["**/sw.js", "**/workbox-*.js"],
+          globIgnores: [
+            ...workboxOptions.globIgnores,
+            "**/sw.js",
+            "**/workbox-*.js",
+          ],
           skipWaiting: false,
           clientsClaim: false,
           mode: "production",
@@ -111,6 +117,23 @@ export default defineConfig({
             sizes: "512x512",
             type: "image/png",
             purpose: "maskable",
+          },
+        ],
+        // Chromium shows a richer install sheet when it has screenshots.
+        screenshots: [
+          {
+            src: "/screenshots/narrow.png",
+            sizes: "780x1560",
+            type: "image/png",
+            form_factor: "narrow",
+            label: "A Classic game on a phone",
+          },
+          {
+            src: "/screenshots/wide.png",
+            sizes: "1280x1000",
+            type: "image/png",
+            form_factor: "wide",
+            label: "A Classic game on a desktop",
           },
         ],
       },
