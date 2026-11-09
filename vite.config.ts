@@ -104,7 +104,9 @@ export default defineConfig({
         name: "Slop Blast",
         short_name: "Slop Blast",
         description: "Make a little room. An ad-free, offline block puzzle.",
-        theme_color: "#141f46",
+        // Chrome on Android paints an installed app's navigation bar with this
+        // and never updates it per theme, so it matches the default Classic page.
+        theme_color: "#0e1730",
         background_color: "#141f46",
         display: "standalone",
         start_url: "/",
