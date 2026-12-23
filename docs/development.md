@@ -8,6 +8,10 @@ All application code, including the production Node server, lives in `src/` and 
 
 [`scripts/`](../scripts/) holds standalone Node scripts that run without a build or dev dependencies: database maintenance (shipped in the image) and CI helpers. Test them with `node:test` (`nub run test:scripts`), since some run before `nub ci`.
 
+## Updating dependencies
+
+Dependabot updates GitHub Actions and Docker base images. It cannot regenerate `nub.lock`, so update JavaScript dependencies by hand with `nub update`, run `nub run check` and commit `package.json` and `nub.lock` together. CI audits production dependencies when they change.
+
 ## React Compiler and Oxc
 
 When upgrading the experimental native compiler, keep `oxc-transform-react` within the React plugin's peer range and check client compiler diagnostics; server renders are uncompiled.

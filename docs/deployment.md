@@ -21,7 +21,7 @@ PUBLIC_ORIGIN=http://localhost:8080 RP_ID=localhost \
 
 For production, replace the local-port override with your routing/network override. Use the same Compose project and complete file set for every operation, including backups and restores. Set `COMPOSE_FILE` on the deployment host to make that set the default. Omitting an override can remove routing or reconnect an old database volume.
 
-For release images, omit the build override, set `APP_IMAGE` to a version or preferably a registry manifest digest, and use the configuration files from that release:
+For release images, omit the build override, set `APP_IMAGE` to a version such as `ghcr.io/baz00k/slop-blast:v3.1.0` or preferably a registry manifest digest, and use the configuration files from that release:
 
 ```sh
 docker compose config
@@ -31,7 +31,7 @@ docker compose up -d --no-build
 
 For source builds needing current base-image fixes, explicitly rebuild with `build --pull`; pulling a release image does not rebuild it.
 
-Private registry visibility does not protect the game's public URL; use proxy access controls for private deployments.
+The game's URL is open to anyone who can reach it; use proxy access controls for private deployments.
 
 ## Persistence and upgrades
 

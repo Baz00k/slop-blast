@@ -24,7 +24,12 @@ export function planChanges(paths, { full = false } = {}) {
   for (const path of paths) {
     if (path === "scripts/ci-plan.mjs" || path === "scripts/ci-plan.test.mjs")
       return fullPlan();
-    if (/^(docs\/|README\.md$|\.github\/dependabot\.yml$)/.test(path)) continue;
+    if (
+      /^(docs\/|(README|CONTRIBUTING|SECURITY)\.md$|\.github\/(dependabot\.yml$|pull_request_template\.md$|ISSUE_TEMPLATE\/))/.test(
+        path,
+      )
+    )
+      continue;
     if (/^compose(?:\.[^/]+)?\.yaml$/.test(path) || path === ".env.example") {
       plan.compose = true;
     } else if (path === "Dockerfile" || path === ".dockerignore") {
