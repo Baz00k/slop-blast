@@ -2,7 +2,7 @@
 
 Slop Blast is an independent block puzzle. It is not affiliated with or endorsed by the publisher of any other block puzzle game, and ships no third-party game assets.
 
-The in-app help explains the rules to players. The [engine](../src/game/engine.ts) and [tests](../src/game/engine.test.ts) define the exact arithmetic and dealing behaviour.
+The in-app help explains the rules to players. The [engine](../src/games/blast/engine.ts) and [tests](../src/games/blast/engine.test.ts) define the exact arithmetic and dealing behaviour.
 
 ## Dealing
 

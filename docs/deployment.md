@@ -62,6 +62,18 @@ The app applies pending migrations from its image's `drizzle/` folder at startup
 
 After deployment, check `/healthz` and `/api/health`, then real passkey sign-in and a known save. Health endpoints alone do not establish account or recovery readiness. Follow [physical-device validation](development.md#physical-device-validation) before shipping browser-facing changes.
 
+### Upgrade to the multi-game schema
+
+The first release that can host several games adds a `game_id` column to runs, saves and scores and rebuilds those tables. Existing rows become Slop Blast's, and browsers still running an older version keep working. Rehearse it on a copy, as the rebuild takes longer on a larger database:
+
+1. [Back up](backups.md) the database and restore the snapshot into a scratch volume.
+2. Start the new image on that volume. Check `/healthz`, a sign-in, the leaderboard and a known save, then restart it once.
+3. Upgrade the real deployment.
+
+Migrations commit before the foreign-key check that follows them. If that check stops the app from starting, the database has already been upgraded: go back to the snapshot and the previous image together, never to the previous image alone.
+
+Each account keeps at most 100 runs across all games. Starting another removes its oldest abandoned one, whichever game it belongs to.
+
 ### One-off upgrade from schema version 4
 
 Earlier releases tracked the schema in `PRAGMA user_version`, ending at version 4; the first Drizzle release refuses to start on such a database. Convert it once, offline, with the new image:
