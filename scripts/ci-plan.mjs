@@ -32,9 +32,9 @@ export function planChanges(paths, { full = false } = {}) {
       continue;
     if (/^compose(?:\.[^/]+)?\.yaml$/.test(path) || path === ".env.example") {
       plan.compose = true;
-    } else if (path === "Dockerfile" || path === ".dockerignore") {
+    } else if (path === ".dockerignore") {
       plan.container = true;
-    } else if (path.startsWith("scripts/")) {
+    } else if (path === "Dockerfile" || path.startsWith("scripts/")) {
       plan.checks = plan.container = true;
     } else if (path.startsWith("e2e/") || /^playwright.*\.ts$/.test(path)) {
       plan.checks = plan.browser = true;
