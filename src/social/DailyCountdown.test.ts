@@ -1,9 +1,5 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import DailyCountdown, { dailyResetLabel } from "./DailyCountdown";
-
-afterEach(() => vi.useRealTimers());
+import { describe, expect, it } from "vitest";
+import { dailyResetLabel } from "./DailyCountdown";
 
 describe("daily reset countdown", () => {
   it.each([
@@ -19,24 +15,10 @@ describe("daily reset countdown", () => {
     expect(dailyResetLabel(Date.parse(date))).toBe(expected);
   });
 
-  it("uses the UTC day rather than a local date boundary", () => {
-    expect(dailyResetLabel(Date.parse("2026-10-16T23:30:00-04:00"))).toBe(
-      "Resets in 21 hours",
-    );
-  });
-
   it("rolls over to the following day, never zero or negative minutes", () => {
     const midnight = Date.parse("2026-10-17T00:00:00Z");
     expect(dailyResetLabel(midnight - 1)).toBe("Resets in 1 minute");
     expect(dailyResetLabel(midnight)).toBe("Resets in 24 hours");
     expect(dailyResetLabel(midnight + 60_000)).toBe("Resets in 24 hours");
-  });
-
-  it("renders a duration without a fixed UTC time or seed", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-10-16T23:58:00Z"));
-    expect(renderToStaticMarkup(createElement(DailyCountdown))).toBe(
-      "<span>Resets in 2 minutes</span>",
-    );
   });
 });

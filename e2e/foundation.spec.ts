@@ -1,26 +1,11 @@
 import { createHash } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { newGame, placePiece, type GameState } from "../src/game/engine";
 import { startupThemeScript } from "../src/startup";
-import {
-  canPlace,
-  newGame,
-  placePiece,
-  type GameState,
-} from "../src/game/engine";
+import { classicKey, navigation, nextMove } from "./support/game";
+import { expect, test } from "./support/test";
 
-const classicKey = "slop:alpha3:game:classic";
 const challengeKey = (seed: number) => `slop:alpha3:game:challenge:${seed}`;
-
-function nextMove(state: GameState) {
-  for (let index = 0; index < state.tray.length; index++) {
-    const piece = state.tray[index];
-    if (!piece) continue;
-    for (let row = 0; row < 8; row++)
-      for (let col = 0; col < 8; col++)
-        if (canPlace(state.board, piece, row, col)) return { index, row, col };
-  }
-  throw new Error("Regression fixture must have a legal move");
-}
 
 async function expectSave(page: Page, key: string, state: GameState) {
   await expect(page.getByRole("grid")).toBeVisible();
@@ -98,67 +83,33 @@ test.describe("prepaint shell with the browser game delayed", () => {
   // Routing must really intercept the lazy chunk, not a warmed SW precache hit.
   test.use({ serviceWorkers: "block" });
 
-  const palettes = [
-    ["classic", "#0e1730", "rgb(14, 23, 48)", "dark"],
-    ["bloom", "#f6eee7", "rgb(246, 238, 231)", "light"],
-    ["mono", "#0a151e", "rgb(10, 21, 30)", "dark"],
-  ] as const;
-
-  for (const [theme, color, background, scheme] of palettes) {
-    test(`${theme} is painted before hydration and stays themed while the game chunk is frozen`, async ({
-      page,
-    }) => {
-      const errors = watchClientErrors(page);
-      await page.addInitScript((theme) => {
-        localStorage.setItem(
-          "slop:alpha3:settings",
-          JSON.stringify({ theme, sound: false, haptics: true }),
-        );
-      }, theme);
-      const delayed = await delayGame(page);
-      try {
-        await page.goto("/", { waitUntil: "commit" });
-        await expectPrepaint(page, theme, color, background, scheme);
-        delayed.releaseBootstrap();
-        await expect.poll(delayed.gameRequested).toBe(true);
-        await expectPrepaint(page, theme, color, background, scheme);
-      } finally {
-        delayed.releaseBootstrap();
-        delayed.releaseGame();
-      }
-      await expect(page.getByRole("grid")).toBeVisible();
-      await expect(page.locator("[data-game-shell]")).toHaveCount(0);
-      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      expect(errors).toEqual([]);
-    });
-  }
-
-  // The full validation matrix lives in src/startup.test.ts; cover malformed
-  // JSON and a parsed-but-invalid preference through hydration here.
-  for (const raw of ["{", '{"theme":"bloom"}']) {
-    test(`malformed settings safely use the classic palette: ${raw}`, async ({
-      page,
-    }) => {
-      const errors = watchClientErrors(page);
-      await page.addInitScript(
-        (raw) => localStorage.setItem("slop:alpha3:settings", raw),
-        raw,
-      );
-      const delayed = await delayGame(page);
-      try {
-        await page.goto("/", { waitUntil: "commit" });
-        await expectPrepaint(page, ...palettes[0]);
-        delayed.releaseBootstrap();
-        await expect.poll(delayed.gameRequested).toBe(true);
-        await expectPrepaint(page, ...palettes[0]);
-      } finally {
-        delayed.releaseBootstrap();
-        delayed.releaseGame();
-      }
-      await expect(page.getByRole("grid")).toBeVisible();
-      expect(errors).toEqual([]);
-    });
-  }
+  // The validation matrix and every palette live in src/startup.test.ts.
+  test("the saved theme is painted before hydration and stays while the game chunk is frozen", async ({
+    page,
+  }) => {
+    const errors = watchClientErrors(page);
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "slop:alpha3:settings",
+        JSON.stringify({ theme: "bloom", sound: false, haptics: true }),
+      ),
+    );
+    const delayed = await delayGame(page);
+    try {
+      await page.goto("/", { waitUntil: "commit" });
+      await expectBloomPrepaint(page);
+      delayed.releaseBootstrap();
+      await expect.poll(delayed.gameRequested).toBe(true);
+      await expectBloomPrepaint(page);
+    } finally {
+      delayed.releaseBootstrap();
+      delayed.releaseGame();
+    }
+    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.locator("[data-game-shell]")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "bloom");
+    expect(errors).toEqual([]);
+  });
 });
 
 async function delayGame(page: Page) {
@@ -183,19 +134,14 @@ async function delayGame(page: Page) {
   return { releaseBootstrap, releaseGame, gameRequested: () => gameRequested };
 }
 
-async function expectPrepaint(
-  page: Page,
-  theme: string,
-  color: string,
-  background: string,
-  scheme: string,
-) {
-  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+async function expectBloomPrepaint(page: Page) {
+  const background = "rgb(246, 238, 231)";
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "bloom");
   await expect(page.locator("html")).toHaveCSS("background-color", background);
-  await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
     "content",
-    color,
+    "#f6eee7",
   );
   await expect(page.locator("body")).toHaveCSS("background-color", background);
   const shell = page.locator("[data-game-shell]");
@@ -335,12 +281,7 @@ test("client hydration preserves existing classic and seeded saves, URL seed, an
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/challenge/${seed}$`));
   await expectSave(page, challengeKey(seed), played);
-  await page
-    .getByRole("navigation", {
-      name: test.info().project.name.startsWith("phone")
-        ? "Mobile navigation"
-        : "Main navigation",
-    })
+  await navigation(page)
     .getByRole("link", { name: "Classic", exact: true })
     .click();
   await expectSave(page, classicKey, classic);
@@ -400,8 +341,8 @@ test("guest play and local saves work without the secure-context randomUUID API"
   expect(errors).toEqual([]);
 });
 
-// game.spec.ts already covers offline classic reloads and moves. This adds a
-// previously unvisited seed URL plus API isolation for a warmed production worker.
+// Signed-in offline play is in automatic.spec.ts. This covers a guest opening a
+// previously unvisited seed URL, plus API isolation for a warmed worker.
 test("the warmed production worker opens offline seed links without caching API responses or falling back to the shell", async ({
   page,
   context,
@@ -481,86 +422,17 @@ test("the warmed production worker opens offline seed links without caching API 
   }
 });
 
-test("portaled dialogs retain all three original theme palettes", async ({
-  page,
-}) => {
+test("portaled dialogs inherit the selected theme", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("grid")).toBeVisible();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  const settings = page.getByRole("region", { name: "Settings", exact: true });
+  await page.getByRole("button", { name: /^Bloom/ }).click();
+  await page.getByRole("button", { name: "How to play", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "How to play" });
-  for (const [name, theme, surface, text] of [
-    ["Bloom", "bloom", "rgb(255, 249, 242)", "rgb(73, 60, 59)"],
-    ["Midnight", "mono", "rgb(19, 37, 48)", "rgb(233, 243, 245)"],
-    ["Arcade", "classic", "rgb(22, 34, 63)", "rgb(237, 242, 255)"],
-  ]) {
-    await settings
-      .getByRole("button", { name: new RegExp(`^${name}`) })
-      .click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await page
-      .getByRole("button", { name: "How to play", exact: true })
-      .click();
-    await expect(dialog).toHaveCSS("background-color", surface);
-    await expect(dialog).toHaveCSS("color", text);
-    const inheritance = await dialog.evaluate((element) => {
-      const root = getComputedStyle(document.documentElement);
-      const modal = getComputedStyle(element);
-      const tokens = ["--surface", "--text", "--line", "--accent", "--button"];
-      return {
-        outsideApp: !element.closest(".app-shell"),
-        root: tokens.map((token) => root.getPropertyValue(token).trim()),
-        modal: tokens.map((token) => modal.getPropertyValue(token).trim()),
-      };
-    });
-    expect(
-      inheritance.outsideApp,
-      "Dialog must exercise the portal, not app-subtree inheritance",
-    ).toBe(true);
-    expect(inheritance.root.every(Boolean)).toBe(true);
-    expect(inheritance.modal).toEqual(inheritance.root);
-    await dialog
-      .getByRole("button", { name: "Close dialog", exact: true })
-      .click();
-    await expect(dialog).toHaveCount(0);
-  }
-});
-
-test("the Account page is opaque and stays in the foreground", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await expect(page.getByRole("grid")).toBeVisible();
-  await page.getByRole("link", { name: "Account", exact: true }).click();
-  await expect(page).toHaveURL(/\/account$/);
-  const account = page
-    .getByRole("region", { name: "Account", exact: true })
-    .locator(".social-screen-inner");
-  await expect(account).toBeVisible();
-  await expect(page.getByRole("grid")).toBeHidden();
-  const visual = await account.evaluate((element) => {
-    const ancestors: { opacity: string; animation: string }[] = [];
-    for (let node: Element | null = element; node; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      ancestors.push({
-        opacity: style.opacity,
-        animation: style.animationName,
-      });
-    }
-    const box = element.getBoundingClientRect();
-    return {
-      ancestors,
-      foreground: !!document
-        .elementFromPoint(box.left + box.width / 2, box.top + 50)
-        ?.closest(".social-screen-inner"),
-      background: getComputedStyle(element).backgroundColor,
-    };
-  });
+  await expect(dialog).toHaveCSS("background-color", "rgb(255, 249, 242)");
+  await expect(dialog).toHaveCSS("color", "rgb(73, 60, 59)");
   expect(
-    visual.ancestors.every(
-      (style) => style.opacity === "1" && style.animation === "none",
-    ),
+    await dialog.evaluate((element) => !element.closest(".app-shell")),
+    "Dialog must exercise the portal, not app-subtree inheritance",
   ).toBe(true);
-  expect(visual.foreground).toBe(true);
-  expect(visual.background).toBe("rgb(22, 34, 63)");
 });

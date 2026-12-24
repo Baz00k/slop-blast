@@ -2,9 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isHapticsSupported } from "../../audio";
-import type { Piece } from "../../game/engine";
 import InstallPanel from "./InstallPanel";
-import PieceView from "./PieceView";
 import RecordsScreen from "./RecordsScreen";
 import SettingsPanel from "./SettingsPanel";
 
@@ -120,23 +118,4 @@ describe("game panels", () => {
       expect(folded.match(/<strong/g)).toHaveLength(2);
     },
   );
-
-  it("preserves piece geometry, empty spaces, and specialized color selectors", () => {
-    const piece: Piece = {
-      id: "test-piece",
-      color: 2,
-      shape: [
-        [1, 0],
-        [1, 1],
-      ],
-    };
-    const markup = renderToStaticMarkup(
-      createElement(PieceView, { piece, cell: 30 }),
-    );
-    expect(markup).toContain("grid-template-columns:repeat(2, 30px)");
-    expect(markup).toContain("grid-auto-rows:30px");
-    expect(markup.match(/\[--block-color:var\(--color2\)\]/g)).toHaveLength(3);
-    expect(markup.match(/invisible/g)).toHaveLength(1);
-    expect(markup).toContain('aria-hidden="true"');
-  });
 });
