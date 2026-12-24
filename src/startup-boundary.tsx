@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { APP_NAME } from "./app-name";
 import { StartupError } from "./startup-shell";
 import { startupStyles } from "./startup";
 
@@ -23,7 +24,7 @@ export class StartupBoundary extends Component<
             name="viewport"
             content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
           />
-          <title>Slop Blast — Try again</title>
+          <title>{`${APP_NAME} — Try again`}</title>
           <style dangerouslySetInnerHTML={{ __html: startupStyles }} />
         </head>
         <body>

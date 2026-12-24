@@ -19,6 +19,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { version } from "../../package.json";
+import { APP_NAME } from "../app-name";
 import type { GameMeta } from "../games/contract";
 import { DEFAULT_GAME, defaultMode, isSeeded } from "../games/game";
 
@@ -155,11 +156,11 @@ export function Sidebar({
       <Link
         className="flex items-center gap-2.5 font-display text-2xl font-extrabold tracking-tighter whitespace-nowrap max-xl:gap-2"
         to="/"
-        aria-label="Slop Blast home"
+        aria-label={`${APP_NAME} home`}
       >
         <img src="/icon.svg" alt="" className="size-9 rounded-lg" />
         <span>
-          slop<span className="font-medium">blast</span>
+          slop<span className="font-medium">arcade</span>
           <span className="text-accent">.</span>
         </span>
       </Link>
@@ -211,7 +212,7 @@ export function Sidebar({
           </Button>
         )}
         <div className="mx-1 mt-6 text-2xs text-muted-foreground">
-          Slop Blast {version}
+          {APP_NAME} {version}
         </div>
       </div>
     </aside>

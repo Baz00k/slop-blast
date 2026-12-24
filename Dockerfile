@@ -28,7 +28,7 @@ COPY scripts/backup.mjs scripts/restore.mjs scripts/convert-legacy.mjs ./scripts
 COPY drizzle ./drizzle
 ARG VERSION=unknown
 ARG REVISION=unknown
-LABEL org.opencontainers.image.title="Slop Blast" \
+LABEL org.opencontainers.image.title="Slop Arcade" \
       org.opencontainers.image.source="https://github.com/Baz00k/slop-blast" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${VERSION}" \

@@ -5,6 +5,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { APP_NAME } from "../app-name";
 import { startupStyles, startupThemeScript } from "../startup";
 import "../styles.css";
 
@@ -17,11 +18,11 @@ export const Route = createRootRoute({
         content:
           "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
       },
-      { title: "Slop Blast — Make a little room." },
+      { title: `${APP_NAME} — Little games, no ads.` },
       {
         name: "description",
         content:
-          "A little space to clear your mind. Drag blocks, clear lines, chase your best. Free, fair, offline, and always ad-free.",
+          "Quick games to play alone or against friends. Free, fair, offline, and always ad-free.",
       },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       {

@@ -89,6 +89,60 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
     });
     expect(store.db.$count(users).sync()).toBe(0);
   });
+  it("accepts one passkey at both addresses of a moved app, and at no other", async () => {
+    const moved = new SocialApi(
+      readSocialConfig({
+        PUBLIC_ORIGIN: "https://new.example",
+        PREVIOUS_ORIGIN: "https://old.example",
+      })!,
+      store,
+      () => now,
+    );
+    const player = new TestActor(moved);
+    const key = await player.register("Alice");
+    // Requests reach the server from whichever address the page is at.
+    const signIn = async (origin: string, page = origin) => {
+      const visitor = new TestActor(moved);
+      const post = async (path: string, body?: unknown) => {
+        const response = await moved.handle(
+          new Request(`${origin}/api/social/${path}`, {
+            method: "POST",
+            headers: {
+              Origin: origin,
+              Cookie: visitor.cookie,
+              "Content-Type": "application/json",
+              "x-csrf-token": visitor.csrfToken,
+            },
+            body: JSON.stringify(body ?? {}),
+          }),
+        );
+        visitor.capture(response);
+        return response;
+      };
+      const session = await post("session");
+      if (!session.ok) return session;
+      visitor.csrfToken = (await session.json()).csrfToken;
+      const options = await (await post("login/options")).json();
+      expect(options.rpId).toBe("old.example");
+      return post("login/verify", {
+        response: key.authentication(options, page),
+      });
+    };
+    expect((await signIn("https://new.example")).status).toBe(200);
+    expect((await signIn("https://old.example")).status).toBe(200);
+    await error(await signIn("https://evil.example"), 403, "CSRF_INVALID");
+    await error(
+      await signIn("https://new.example", "https://evil.example"),
+      400,
+      "PASSKEY_INVALID",
+    );
+    const session = async (origin: string) =>
+      (await moved.handle(new Request(`${origin}/api/social/session`))).json();
+    expect(await session("https://old.example")).toMatchObject({
+      movedTo: "https://new.example",
+    });
+    expect(await session("https://new.example")).not.toHaveProperty("movedTo");
+  });
   it("registers using the actual library, rotates tokens and signs a verified login", async () => {
     const initial = await actor.init();
     expect(initial.headers.get("set-cookie")).toContain(

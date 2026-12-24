@@ -73,7 +73,7 @@ ready
 curl --fail --silent "$base/" > "$scratch/after.html"
 curl --fail --silent "$base$asset" > "$scratch/after.js"
 # SSR bootstrap identifiers may legitimately differ per request; the built assets may not.
-grep -q 'Slop Blast' "$scratch/after.html"
+grep -q 'Slop Arcade' "$scratch/after.html"
 cmp "$scratch/before.js" "$scratch/after.js"
 curl --fail --silent --header "Cookie: $cookie" "$base/api/social/session" > "$scratch/session-after.json"
 cmp "$scratch/session-before.json" "$scratch/session-after.json"

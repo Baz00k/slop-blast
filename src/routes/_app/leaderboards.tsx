@@ -1,3 +1,4 @@
+import { APP_NAME } from "../../app-name";
 import {
   createFileRoute,
   Navigate,
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/_app/leaderboards")({
   search: {
     middlewares: [stripSearchParams({ scope: "global" as const })],
   },
-  head: () => ({ meta: [{ title: "Leaderboards · Slop Blast" }] }),
+  head: () => ({ meta: [{ title: `Leaderboards · ${APP_NAME}` }] }),
   component: LeaderboardsPage,
 });
 

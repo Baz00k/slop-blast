@@ -6,6 +6,7 @@ import {
   SquarePlus,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { APP_NAME } from "../app-name";
 import type { InstallPlatform } from "../install";
 
 // Each step names its control, so the glyphs stay decorative (Lucide hides them).
@@ -71,7 +72,7 @@ export default function InstallPanel({
   return (
     <>
       <p className="mb-6 text-sm/relaxed text-muted-foreground">
-        Put Slop Blast on your home screen. Full-screen play, even without a
+        Put {APP_NAME} on your home screen. Full-screen play, even without a
         connection after the first load.
       </p>
       <ol className="my-3 list-decimal pl-6 text-sm/relaxed text-muted-foreground *:mb-4 *:pl-1.5">

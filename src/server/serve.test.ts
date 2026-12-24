@@ -9,10 +9,12 @@ import {
   createAppHandler,
   serverOptions,
 } from "./serve.server";
+import type { Addresses } from "./move.server";
 
 async function fixture(
   handler: (request: Request) => Response = () =>
     new Response("SSR", { headers: { "Content-Type": "text/html" } }),
+  addresses?: Addresses,
 ) {
   const directory = await mkdtemp(join(tmpdir(), "slop-http-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
@@ -32,9 +34,10 @@ async function fixture(
   const fetch = await createAppHandler({
     clientDirectory: directory,
     startHandler: handler,
+    addresses,
   });
   return (path: string, init?: RequestInit) =>
-    fetch(new Request(`http://localhost${path}`, init));
+    fetch(new Request(new URL(path, "http://localhost"), init));
 }
 
 test("CSP allows exactly the document's bootstrap hashes, never arbitrary inline JS", () => {
@@ -160,4 +163,76 @@ test("srvx invokes the secured production error handler on unhandled errors", as
   expect(response.headers.get("Content-Security-Policy")).toBeTruthy();
   expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
   expect(await response.text()).toBe("Internal server error\n");
+});
+
+test("a moved app answers at both addresses without giving saves to anyone else", async () => {
+  const origin = "https://new.example";
+  const previousOrigin = "https://old.example";
+  const request = await fixture(
+    () =>
+      new Response("<html><head></head></html>", {
+        headers: { "Content-Type": "text/html" },
+      }),
+    { origin, previousOrigin },
+  );
+  // Behind the proxy both arrive over plain HTTP and differ only in Host.
+  const old = (path: string, init?: RequestInit) =>
+    request(`http://old.example${path}`, init);
+  const next = (path: string) => request(`http://new.example${path}`);
+
+  expect(await (await old("/.well-known/webauthn")).json()).toEqual({
+    origins: [origin],
+  });
+  expect(
+    await (await old("/.well-known/web-app-origin-association")).json(),
+  ).toEqual({ [`${origin}/`]: { allow_migration: true } });
+  const saves = await old("/move.html");
+  expect(saves.headers.get("Content-Security-Policy")).toContain(
+    `frame-ancestors ${origin}`,
+  );
+  expect(saves.headers.get("X-Frame-Options")).toBeNull();
+  expect(await saves.text()).toContain(`saves }, "${origin}")`);
+  for (const path of ["/.well-known/webauthn", "/move.html"])
+    expect((await next(path)).status, path).toBe(404);
+
+  const page = await old("/challenge/7?rules=3");
+  expect(page.status).toBe(302);
+  expect(page.headers.get("Location")).toBe(
+    `${origin}/move?to=%2Fchallenge%2F7%3Frules%3D3`,
+  );
+  // Installed copies keep loading their files and API from the old address.
+  for (const path of ["/sw.js", "/icon.svg", "/healthz"])
+    expect((await old(path)).status, path).toBe(200);
+  expect((await old("/api/unknown")).status).toBe(404);
+
+  const home = await next("/");
+  expect(await home.text()).toContain(
+    `<meta name="slop-moved-from" content="${previousOrigin}">`,
+  );
+  expect(home.headers.get("Content-Security-Policy")).toMatch(
+    /frame-src https:\/\/old\.example; frame-ancestors 'none'/,
+  );
+  expect(await (await next("/manifest.webmanifest")).json()).toEqual({
+    migrate_from: [
+      {
+        id: `${previousOrigin}/`,
+        install_url: `${previousOrigin}/move.html`,
+      },
+    ],
+  });
+  expect(await (await old("/manifest.webmanifest")).json()).toEqual({
+    migrate_to: { id: `${origin}/`, install_url: `${origin}/` },
+  });
+});
+
+test("an app that never moved serves none of it", async () => {
+  const request = await fixture();
+  for (const path of ["/.well-known/webauthn", "/move.html"])
+    expect((await request(path)).status).toBe(404);
+  const home = await request("/");
+  expect(await home.text()).toBe("SSR");
+  expect(home.headers.get("Content-Security-Policy")).not.toContain(
+    "frame-src",
+  );
+  expect(await (await request("/manifest.webmanifest")).text()).toBe("{}");
 });

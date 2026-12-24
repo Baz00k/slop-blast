@@ -92,7 +92,7 @@ export function backups(stores: readonly GameStore<never>[]) {
           record(backup.games) &&
           Object.values(backup.games).every(record))
     )
-      throw new Error("Not a supported Slop Blast backup.");
+      throw new Error("Not a supported Slop Arcade backup.");
     const found: [string, unknown][] =
       backup.version === 2
         ? Object.entries(backup.entries as object)

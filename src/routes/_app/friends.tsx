@@ -1,10 +1,11 @@
+import { APP_NAME } from "../../app-name";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useApp } from "../../shell/app-context";
 import Screen from "../../components/Screen";
 import { FriendsScreen } from "../../social/SocialScreens";
 
 export const Route = createFileRoute("/_app/friends")({
-  head: () => ({ meta: [{ title: "Friends · Slop Blast" }] }),
+  head: () => ({ meta: [{ title: `Friends · ${APP_NAME}` }] }),
   component: FriendsPage,
 });
 

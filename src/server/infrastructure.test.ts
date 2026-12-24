@@ -97,6 +97,27 @@ describe("fail-closed runtime configuration and migration", () => {
       secure: true,
     });
   });
+  it("keeps passkeys on the old hostname after a move", () => {
+    const moved = {
+      PUBLIC_ORIGIN: "https://new.example",
+      PREVIOUS_ORIGIN: "https://old.example",
+    };
+    expect(readSocialConfig(moved)).toMatchObject({
+      origin: "https://new.example",
+      previousOrigin: "https://old.example",
+      rpID: "old.example",
+    });
+    expect(readSocialConfig({ ...moved, RP_ID: "new.example" })!.rpID).toBe(
+      "new.example",
+    );
+    for (const change of [
+      { RP_ID: "example" },
+      { PREVIOUS_ORIGIN: "https://new.example" },
+      { PREVIOUS_ORIGIN: "https://old.example/" },
+      { PREVIOUS_ORIGIN: "http://old.example" },
+    ])
+      expect(() => readSocialConfig({ ...moved, ...change })).toThrow();
+  });
   it("persists migrations with FULL durability, WAL, foreign keys and private permissions", () => {
     const path = join(temp(), "nested", "social.sqlite");
     const first = new Store(openDatabase(path));

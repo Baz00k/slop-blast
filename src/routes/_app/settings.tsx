@@ -1,3 +1,4 @@
+import { APP_NAME } from "../../app-name";
 import { createFileRoute } from "@tanstack/react-router";
 import { createElement, use } from "react";
 import { loadSettings } from "../../games/client";
@@ -8,7 +9,7 @@ import SettingsPanel from "../../shell/SettingsPanel";
 import UpdateNotice from "../../shell/UpdateNotice";
 
 export const Route = createFileRoute("/_app/settings")({
-  head: () => ({ meta: [{ title: "Settings · Slop Blast" }] }),
+  head: () => ({ meta: [{ title: `Settings · ${APP_NAME}` }] }),
   // Ready before the page shows, so its sections appear together.
   loader: async () => {
     await loadSettings(lastGame());

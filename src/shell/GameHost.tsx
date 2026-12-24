@@ -21,6 +21,7 @@ import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import Modal from "@/components/Modal";
 import { Button } from "@/components/ui/button";
+import { APP_NAME } from "../app-name";
 import { playSound, vibratePlacement } from "../audio";
 import { loadGame } from "../games/client";
 import type { GameId } from "../games/contract";
@@ -29,6 +30,7 @@ import { rememberGame } from "../games/last-game";
 import { recordMove } from "../games/records";
 import { games } from "../games/registry";
 import { installPlatform } from "../install";
+import type { Welcome } from "../moved";
 import { gameAddress, gameTarget, type GameTarget } from "../navigation";
 import type { SaveSnapshot } from "../social-types";
 import type { GameStore } from "../social/proof";
@@ -47,13 +49,15 @@ import UpdateNotice from "./UpdateNotice";
 // Rarely opened, so they stay out of the first download.
 const GameList = lazy(() => import("./GameList"));
 const InstallPanel = lazy(() => import("./InstallPanel"));
+const MovedPanel = lazy(() => import("./MovedPanel"));
 
-export type Panel = "help" | "restart" | "install" | "games" | null;
+export type Panel = "help" | "restart" | "install" | "games" | "moved" | null;
 
 const titles = {
   help: "How to play",
   restart: "New game?",
-  install: "Install Slop Blast",
+  install: `Install ${APP_NAME}`,
+  moved: `Slop Blast is now ${APP_NAME}`,
   games: "Games",
 };
 
@@ -76,11 +80,13 @@ function openRun(store: GameStore, target: Omit<GameTarget, "game">): BaseRun {
 export default function GameHost({
   id,
   platform,
+  welcome,
   panel,
   setPanel,
 }: {
   id: GameId;
   platform: PlatformContextValue;
+  welcome: Welcome | null;
   panel: Panel;
   setPanel: (panel: Panel) => void;
 }) {
@@ -324,7 +330,7 @@ export default function GameHost({
                 {headline}
               </h1>
               <h1 className="hidden font-display text-xl/6 font-bold tracking-tight compact:portrait:block">
-                {onGame ? meta.title : "Slop Blast"}
+                {onGame ? meta.title : APP_NAME}
               </h1>
             </div>
             <div
@@ -477,6 +483,13 @@ export default function GameHost({
             )}
             <Suspense>
               {panel === "games" && <GameList />}
+              {panel === "moved" && (
+                <MovedPanel
+                  account={account}
+                  welcome={welcome}
+                  onClose={closePanel}
+                />
+              )}
               {panel === "install" && (
                 <>
                   <InstallPanel platform={installPlatform()} />

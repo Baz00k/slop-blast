@@ -2,13 +2,18 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClientOnlyFn } from "@tanstack/react-start";
 import { lazy, Suspense } from "react";
 import { loadGame } from "../games/client";
+import { previousAddress } from "../moved";
 import { gameOfPath } from "../navigation";
 import { GameShell } from "../startup-shell";
 
 // The compiler removes this import from the server bundle altogether. Merely
 // skipping SSR would still evaluate its browser-only imports on the server.
 const App = lazy(
-  createClientOnlyFn(() => {
+  createClientOnlyFn(async () => {
+    if (previousAddress())
+      await import("../move")
+        .then(({ moveToNewDevice }) => moveToNewDevice())
+        .catch(() => {});
     // The shell and the game it will show download together, not in turn. The
     // shell asks for the same promise and reports a failed download.
     loadGame(gameOfPath(location.pathname)).catch(() => {});

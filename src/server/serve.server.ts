@@ -3,6 +3,16 @@ import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve, type ServerOptions } from "srvx";
+import { APP_NAME } from "../app-name";
+import { readSocialConfig } from "./config.server";
+import {
+  atPreviousAddress,
+  hasMoved,
+  movedManifest,
+  previousAddressFile,
+  redirectToNewAddress,
+  type Addresses,
+} from "./move.server";
 import { initializeSocial } from "./social.server";
 
 type Handler = (request: Request) => Response | Promise<Response>;
@@ -32,7 +42,10 @@ const missing = () => new Response("Not found\n", { status: 404 });
 const onlyGet = () =>
   new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
 
-export function contentSecurityPolicy(html = "", { meta = false } = {}) {
+export function contentSecurityPolicy(
+  html = "",
+  { meta = false, frames = "", framedBy = "" } = {},
+) {
   const hashes = new Set<string>();
   for (const [, attributes, body] of html.matchAll(
     /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,
@@ -53,7 +66,8 @@ export function contentSecurityPolicy(html = "", { meta = false } = {}) {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    ...(meta ? [] : ["frame-ancestors 'none'"]),
+    ...(frames ? [`frame-src ${frames}`] : []),
+    ...(meta ? [] : [`frame-ancestors ${framedBy || "'none'"}`]),
   ].join("; ");
 }
 
@@ -61,6 +75,8 @@ export async function secureResponse(
   response: Response,
   method = "GET",
   cacheControl?: string,
+  /** The one address this page may show in a frame, or be shown by. */
+  { frames = "", framedBy = "" } = {},
 ) {
   const headers = new Headers(response.headers);
   let body: BodyInit | null = response.body;
@@ -71,10 +87,13 @@ export async function secureResponse(
     headers.delete("content-length");
   }
   headers.set("X-Content-Type-Options", "nosniff");
-  headers.set("X-Frame-Options", "DENY");
+  if (!framedBy) headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  headers.set("Content-Security-Policy", contentSecurityPolicy(html));
+  headers.set(
+    "Content-Security-Policy",
+    contentSecurityPolicy(html, { frames, framedBy }),
+  );
   if (cacheControl) headers.set("Cache-Control", cacheControl);
   else if (!headers.has("cache-control"))
     headers.set("Cache-Control", "no-store");
@@ -83,6 +102,18 @@ export async function secureResponse(
     statusText: response.statusText,
     headers,
   });
+}
+
+/** Tells the page where to look for saves from before the move. */
+async function nameAddress(response: Response, previousOrigin: string) {
+  const html = await response.text();
+  return new Response(
+    html.replace(
+      /<head>/i,
+      `<head><meta name="slop-moved-from" content="${previousOrigin}">`,
+    ),
+    response,
+  );
 }
 
 function cacheControl(path: string) {
@@ -100,9 +131,11 @@ function cacheControl(path: string) {
 export async function createAppHandler({
   clientDirectory,
   startHandler,
+  addresses,
 }: {
   clientDirectory: string;
   startHandler: Handler;
+  addresses?: Addresses | null;
 }): Promise<Handler> {
   const directory = resolve(clientDirectory);
   const files = new Map<string, string>();
@@ -130,6 +163,13 @@ export async function createAppHandler({
       );
     }
     const readable = request.method === "GET" || request.method === "HEAD";
+    const moved = hasMoved(addresses) ? addresses : null;
+    const previous = !!moved && atPreviousAddress(request, moved);
+    const file = previous && readable && previousAddressFile(path, moved);
+    if (file)
+      return secureResponse(file, request.method, "no-store", {
+        framedBy: moved.origin,
+      });
     let response: Response;
     if (
       path.split("/").some((segment) => segment.startsWith(".")) ||
@@ -143,20 +183,29 @@ export async function createAppHandler({
           })
         : onlyGet();
     } else if (files.has(path) && !apiPath(path)) {
+      const content = await readFile(files.get(path)!);
       response = readable
-        ? new Response(await readFile(files.get(path)!), {
-            headers: {
-              "Content-Type":
-                mimeTypes[path.split(".").pop()!] ?? "application/octet-stream",
-              "Cache-Control": cacheControl(path),
+        ? new Response(
+            moved && path === "/manifest.webmanifest"
+              ? movedManifest(content.toString(), previous, moved)
+              : content,
+            {
+              headers: {
+                "Content-Type":
+                  mimeTypes[path.split(".").pop()!] ??
+                  "application/octet-stream",
+                "Cache-Control": cacheControl(path),
+              },
             },
-          })
+          )
         : onlyGet();
     } else if (
       !apiPath(path) &&
       (path.startsWith("/assets/") || /\.[a-z0-9]+$/i.test(path))
     ) {
       response = missing();
+    } else if (previous && readable && !apiPath(path)) {
+      response = redirectToNewAddress(request, moved);
     } else {
       response = await startHandler(request);
       if (
@@ -167,6 +216,13 @@ export async function createAppHandler({
         await response.body?.cancel();
         response = Response.json({ error: "Not found" }, { status: 404 });
       }
+      if (moved && !previous && isHtml(response))
+        return secureResponse(
+          await nameAddress(response, moved.previousOrigin),
+          request.method,
+          "no-store",
+          { frames: moved.previousOrigin },
+        );
       return secureResponse(response, request.method, "no-store");
     }
     return secureResponse(response, request.method);
@@ -203,6 +259,7 @@ export async function serveApp(
   const fetch = await createAppHandler({
     clientDirectory: fileURLToPath(clientDirectory),
     startHandler: (request) => start.fetch(request),
+    addresses: readSocialConfig(),
   });
   const server = serve(
     serverOptions({
@@ -212,5 +269,5 @@ export async function serveApp(
     }),
   );
   await server.ready();
-  console.log(`Slop Blast listening at ${server.url}`);
+  console.log(`${APP_NAME} listening at ${server.url}`);
 }

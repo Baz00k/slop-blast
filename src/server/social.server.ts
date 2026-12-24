@@ -1,4 +1,9 @@
-import { readSocialConfig, type SocialConfig } from "./config.server";
+import {
+  allowedOrigins,
+  readSocialConfig,
+  type SocialConfig,
+} from "./config.server";
+import { atPreviousAddress } from "./move.server";
 import { openDatabase } from "./db/client";
 import { Store } from "./db/store";
 import { AuthService, type Session } from "./auth.server";
@@ -150,7 +155,7 @@ export class SocialApi {
         const origin = request.headers.get("origin");
         const site = request.headers.get("sec-fetch-site");
         if (
-          (origin && origin !== this.config.origin) ||
+          (origin && !allowedOrigins(this.config).includes(origin)) ||
           (site && site !== "same-origin" && site !== "none")
         )
           fail(
@@ -174,11 +179,14 @@ export class SocialApi {
       };
       switch (path) {
         case "session":
-          return respond(
-            bootstrap
-              ? this.auth.initializeSession(request, body)
-              : this.auth.getSession(request),
-          );
+          if (bootstrap)
+            return respond(this.auth.initializeSession(request, body));
+          return json({
+            ...this.auth.getSession(request).body,
+            ...(atPreviousAddress(request, this.config)
+              ? { movedTo: this.config.origin }
+              : {}),
+          });
         case "register/options":
           return json(await this.auth.registrationOptions(session!, body));
         case "register/verify":
