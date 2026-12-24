@@ -1,5 +1,5 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { useApp } from "../../app-context";
+import { useApp } from "../../shell/app-context";
 import Screen from "../../components/Screen";
 import SocialPanel from "../../social/SocialPanel";
 

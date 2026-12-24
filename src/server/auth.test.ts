@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, isNotNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { newGame } from "../game/engine";
+import { newGame } from "../games/blast/engine";
 import { openDatabase } from "./db/client";
 import {
   challenges,

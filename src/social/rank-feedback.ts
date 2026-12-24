@@ -1,17 +1,18 @@
+import type { GameMeta } from "../games/contract";
+import { defaultGame, gameQuery } from "../games/registry";
 import type { LeaderboardEntry } from "../social-types";
 
 /** A completed checkpoint proved by automation, never a local game-over claim. */
 export type RankedFinish = {
   runId: string;
   owner: string;
-  mode: "classic" | "daily";
+  mode: string;
   seed: number;
   score: number;
 };
 export type LeaderboardScope = "global" | "friends";
 export type FinishLeaderboard = {
   entries: LeaderboardEntry[];
-  day: string | null;
 };
 export type RankFeedback = {
   detail: string;
@@ -19,24 +20,17 @@ export type RankFeedback = {
   milestone: boolean;
 };
 const MILESTONE_RANK = 10;
-export const savedScoreLabel = (finish: RankedFinish): string =>
-  `${finish.mode === "daily" ? "Daily" : "Classic"} score saved: ${finish.score.toLocaleString()}.`;
+export const savedScoreLabel = (
+  finish: RankedFinish,
+  game: GameMeta = defaultGame,
+): string =>
+  `${game.modes[finish.mode]} score saved: ${finish.score.toLocaleString()}.`;
 
-/** Valid rows of the returned top 50, or none when a Daily board is for
- * another day than the run's seed. */
+/** Valid rows of the returned top 50. */
 export function visibleEntries(
-  finish: Pick<RankedFinish, "mode" | "seed">,
   board: FinishLeaderboard | null,
 ): LeaderboardEntry[] {
-  if (
-    !board ||
-    !Array.isArray(board.entries) ||
-    (finish.mode === "daily" &&
-      (typeof board.day !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(board.day) ||
-        Number(board.day.replaceAll("-", "")) !== finish.seed))
-  )
-    return [];
+  if (!board || !Array.isArray(board.entries)) return [];
   // Use actual returned top-50 positions, never an array index or estimated rank.
   return board.entries
     .slice(0, 50)
@@ -58,8 +52,8 @@ export function rankFeedback(
   global: FinishLeaderboard | null = null,
   friends: FinishLeaderboard | null = null,
 ): RankFeedback {
-  const globalEntries = visibleEntries(finish, global);
-  const friendEntries = visibleEntries(finish, friends);
+  const globalEntries = visibleEntries(global);
+  const friendEntries = visibleEntries(friends);
   const competingFriends = friendEntries.some(
     (entry) => entry.user.id !== finish.owner,
   );
@@ -89,10 +83,13 @@ export function rankFeedback(
 export async function readRankFeedback(
   finish: RankedFinish,
   call: (path: string) => Promise<FinishLeaderboard>,
+  game: GameMeta = defaultGame,
 ): Promise<RankFeedback> {
   const [global, friends] = await Promise.allSettled(
     (["global", "friends"] as const).map((scope) =>
-      call(`leaderboard?mode=${finish.mode}&scope=${scope}`),
+      call(
+        `leaderboard?mode=${finish.mode}&scope=${scope}${gameQuery(game.id)}`,
+      ),
     ),
   );
   return rankFeedback(

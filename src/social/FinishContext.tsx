@@ -1,4 +1,5 @@
-import type { SaveSnapshot } from "../social-types";
+import type { GameMeta } from "../games/contract";
+import { gameQuery } from "../games/registry";
 import { bestNote, friendNote } from "./finish-context";
 import type { FinishLeaderboard } from "./rank-feedback";
 import type { AccountController } from "./useAccount";
@@ -6,8 +7,8 @@ import { useSocialQuery } from "./useSocialQuery";
 
 type Props = {
   account: AccountController;
-  mode: SaveSnapshot["mode"];
-  seed: number;
+  game: GameMeta;
+  mode: string;
   score: number;
   /** The best shown before this game ended, or null when unknown. */
   previousBest: number | null;
@@ -17,23 +18,23 @@ type Props = {
  * next friend up. Mounted once per game over, so the board is read once. */
 export default function FinishContext({
   account,
+  game,
   mode,
-  seed,
   score,
   previousBest,
 }: Props) {
   const owner = account.session?.user?.id ?? null;
-  // Friend challenges have no board; Daily boards cover today only.
-  const ranked = mode === "classic" || mode === "daily" ? mode : null;
+  // Unranked modes have no board.
+  const ranked = game.rankedModes.includes(mode);
   const board = useSocialQuery<FinishLeaderboard>(
     account,
-    `leaderboard?mode=${ranked ?? "classic"}&scope=friends`,
-    !!ranked && !!owner,
+    `leaderboard?mode=${mode}&scope=friends${gameQuery(game.id)}`,
+    ranked && !!owner,
   );
   const best = bestNote(score, previousBest);
   const friend =
     ranked && owner && board.data
-      ? friendNote({ mode: ranked, seed, score }, owner, board.data)
+      ? friendNote({ mode, score }, owner, board.data, game)
       : null;
   if (!best && !friend) return null;
   return (

@@ -7,8 +7,6 @@ import {
 import type { ReactNode } from "react";
 import { startupStyles, startupThemeScript } from "../startup";
 import "../styles.css";
-import "../skins.css";
-import "../extra-skins.css";
 
 export const Route = createRootRoute({
   head: () => ({

@@ -1,3 +1,4 @@
+import { applyMoves, blast, validateSnapshot } from "../games/testing/blast";
 import {
   RULES_VERSION,
   RULES_VERSIONS,
@@ -6,8 +7,8 @@ import {
   solveTray,
   type GameState,
   type RulesVersion,
-} from "../game/engine";
-import { validateReplayMoves } from "../game/replay";
+} from "../games/blast/engine";
+import { validateReplayMoves } from "../games/blast/replay";
 import type {
   AccountRecords,
   CloudSave,
@@ -15,11 +16,10 @@ import type {
   ReplayMove,
   SaveSnapshot,
   SocialSession,
-} from "../social-types";
+} from "../games/testing/blast";
 import type { AutomationTransport } from "./automation";
 import { SocialError } from "./client";
-import { applyMoves, type JournalMeta } from "./journal";
-import { validateSnapshot } from "./proof";
+import { type JournalMeta } from "./journal";
 
 export type SaveRequest = {
   revision: number;
@@ -87,7 +87,8 @@ function isStartRequest(body: unknown): body is StartRequest {
   return (
     isObject(body) &&
     typeof body.clientRunId === "string" &&
-    (body.mode === "classic" || body.mode === "daily") &&
+    typeof body.mode === "string" &&
+    blast.isRanked(body.mode) &&
     typeof body.seed === "number" &&
     Number.isSafeInteger(body.seed) &&
     RULES_VERSIONS.includes(body.rulesVersion as RulesVersion)

@@ -1,10 +1,16 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { LeaderboardEntry, RankedRun } from "../social-types";
-import { RULES_VERSION, RULES_VERSIONS } from "../game/engine";
-import { validateReplayMoves } from "../game/replay";
+import { DEFAULT_GAME, defaultMode, type Game } from "../games/game";
 import type { AuthService, Session } from "./auth.server";
 import type { Store } from "./db/store";
-import { canonical, fail, hash, object, uuid } from "./http.server";
+import {
+  canonical,
+  fail,
+  hash,
+  object,
+  requestedGame,
+  uuid,
+} from "./http.server";
 import { replayRankedRun } from "./replay.server";
 
 export function utcDay(now: number): string {
@@ -16,6 +22,10 @@ export class RankingsService {
     readonly auth: AuthService,
     readonly now = Date.now,
   ) {}
+  /** create() and submit() serve clients from before checkpoints. */
+  private get blast(): Game {
+    return this.store.games.get(DEFAULT_GAME)!;
+  }
   create(session: Session, body: unknown): RankedRun {
     object(body, ["mode"]);
     if (body.mode !== "classic" && body.mode !== "daily")
@@ -39,7 +49,7 @@ export class RankingsService {
           ? Number(day.replaceAll("-", ""))
           : randomBytes(4).readUInt32BE(),
         mode,
-        rulesVersion: RULES_VERSION,
+        rulesVersion: this.blast.rules.current,
         expiresAt: this.now() + 7 * 86_400_000,
       };
       this.store.runs.create({
@@ -58,12 +68,16 @@ export class RankingsService {
   async submit(session: Session, body: unknown, signal?: AbortSignal) {
     object(body, ["runId", "moves"]);
     const id = uuid(body.runId);
-    if (!validateReplayMoves(body.moves))
+    if (!this.blast.legacy!.validateLog(body.moves))
       fail(400, "Invalid or oversized replay log.", "REPLAY_INVALID");
     const user = this.auth.requireUser(session);
     const run = this.store.runs.findOwned(id, user.userId);
     if (!run) return fail(404, "Ranked run not found.", "RUN_NOT_FOUND");
-    if (!RULES_VERSIONS.includes(run.rulesVersion) || run.clientRunId !== null)
+    if (
+      run.gameId !== DEFAULT_GAME ||
+      !this.blast.rules.supported.includes(run.rulesVersion) ||
+      run.clientRunId !== null
+    )
       fail(400, "Unsupported ranked rules version.", "RUN_INVALID");
     const fingerprint = hash(canonical(body.moves));
     if (run.proofHash) {
@@ -106,12 +120,11 @@ export class RankingsService {
       }
       if (current.expiresAt <= this.now())
         fail(410, "This ranked run expired.", "RUN_EXPIRED");
-      runs.submitProof(id, user.userId, {
+      runs.submitProof(DEFAULT_GAME, id, user.userId, {
         proofHash: fingerprint,
         score: state.score,
-        lines: state.lines,
         moves: state.moves,
-        bestCombo: state.bestCombo,
+        stats: this.blast.statsOf(state),
         submittedAt: this.now(),
       });
       runs.recordRankedBest(id);
@@ -123,12 +136,16 @@ export class RankingsService {
     session: Session | undefined,
     params: URLSearchParams,
   ): { entries: LeaderboardEntry[]; day: string | null } {
-    const mode = params.get("mode") ?? "classic";
+    const game = requestedGame(this.store.games, params.get("game"));
+    const mode = params.get("mode") ?? defaultMode(game.meta);
     const scope = params.get("scope") ?? "global";
     if (
-      !["classic", "daily"].includes(mode) ||
+      !game.isRanked(mode) ||
       !["global", "friends"].includes(scope) ||
-      [...params.keys()].some((key) => key !== "mode" && key !== "scope") ||
+      [...params.keys()].some(
+        (key) => key !== "game" && key !== "mode" && key !== "scope",
+      ) ||
+      params.getAll("game").length > 1 ||
       params.getAll("mode").length > 1 ||
       params.getAll("scope").length > 1
     )
@@ -139,9 +156,10 @@ export class RankingsService {
         : session?.userId
           ? this.auth.requireUser(session)
           : null;
-    const day = mode === "daily" ? utcDay(this.now()) : null;
+    const day = game.isRetired(mode) ? utcDay(this.now()) : null;
     const entries = this.store.runs.leaderboard(
-      mode as "classic" | "daily",
+      game.id,
+      mode,
       day ?? "",
       viewer?.userId ?? null,
       scope === "friends",
@@ -151,7 +169,8 @@ export class RankingsService {
         rank: index + 1,
         user: { id: entry.id, username: entry.username },
         score: entry.score,
-        lines: entry.lines,
+        // Blast rows predate stats_json and have always shown their lines.
+        ...(entry.stats ?? { lines: entry.lines }),
         moves: entry.moves,
         submittedAt: entry.submittedAt,
       })),

@@ -6,8 +6,8 @@ import {
   placePiece,
   solveTray,
   type RulesVersion,
-} from "../game/engine";
-import { MAX_REPLAY_MOVES, type ReplayMove } from "../game/replay";
+} from "../games/blast/engine";
+import { MAX_REPLAY_MOVES, type ReplayMove } from "../games/blast/replay";
 import { eq, type Logger } from "drizzle-orm";
 import { readSocialConfig } from "./config.server";
 import { openDatabase } from "./db/client";
@@ -423,7 +423,7 @@ describe("deterministic global/friends leaderboards", () => {
     }
     const friends = leaderboards[2]!;
     expect(plan(friends.sql, friends.params)).toMatch(
-      /SEARCH ranked_bests USING INDEX sqlite_autoindex_ranked_bests_\d+ \(user_id=\? AND mode=\? AND day=\?\)/,
+      /SEARCH ranked_bests USING INDEX sqlite_autoindex_ranked_bests_\d+ \(user_id=\? AND game_id=\? AND mode=\? AND day=\?\)/,
     );
   });
   it("friends scope includes self/accepted friends only and excludes blocks in both directions", async () => {

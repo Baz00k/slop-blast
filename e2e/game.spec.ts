@@ -5,9 +5,9 @@ import {
   validateGameState,
   type GameState,
   type Piece,
-} from "../src/game/engine";
-import { DRAG_GAIN, dragLift } from "../src/interaction";
-import { skins } from "../src/skins";
+} from "../src/games/blast/engine";
+import { DRAG_GAIN, dragLift } from "../src/games/blast/ui/drag";
+import { skins } from "../src/games/blast/ui/skins";
 import { classicKey, navigation, nextMove } from "./support/game";
 import { expect, test } from "./support/test";
 
@@ -356,42 +356,33 @@ test("theme, skin and sound/haptic preferences persist", async ({ page }) => {
 });
 
 test(
-  "daily mode preserves Classic and resumes its own progress",
+  "a challenge preserves Classic and resumes its own progress",
   { tag: "@phone" },
   async ({ page }) => {
     const initial = basicFixture();
     await loadFixture(page, initial);
     await selectAndPlace(page, 0, 0, 0);
     const classic = placePiece(initial, 0, 0, 0)!.state;
-    const dailyButton = navigation(page).getByRole("link", {
-      name: "Daily",
-      exact: true,
-    });
-    await dailyButton.click();
-    await expect(page).toHaveURL(/\/daily$/);
-    const dailyKey = `slop:alpha3:game:daily:${await page.evaluate(() =>
-      new Date().toISOString().slice(0, 10).replaceAll("-", ""),
-    )}`;
-    await expect.poll(() => saved(page, dailyKey)).not.toBeNull();
-    const daily = await saved(page, dailyKey);
-    const move = nextMove(daily);
+    await page.goto("/challenge/711");
+    const key = "slop:alpha3:game:challenge:711";
+    const challenge = newGame(711);
+    await expectSaved(page, challenge, key);
+    const move = nextMove(challenge);
     await selectAndPlace(page, move.index, move.row, move.col);
-    const expectedDaily = placePiece(
-      daily,
+    const expected = placePiece(
+      challenge,
       move.index,
       move.row,
       move.col,
     )!.state;
-    await expectSaved(page, expectedDaily, dailyKey);
-    const classicButton = navigation(page).getByRole("link", {
-      name: "Classic",
-      exact: true,
-    });
-    await classicButton.click();
+    await expectSaved(page, expected, key);
+    await navigation(page)
+      .getByRole("link", { name: "Classic", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/$/);
     await expectSaved(page, classic);
-    await dailyButton.click();
-    await expectSaved(page, expectedDaily, dailyKey);
+    await page.goBack();
+    await expectSaved(page, expected, key);
     expect(await saved(page)).toEqual(classic);
   },
 );
@@ -515,37 +506,6 @@ test("last legal move produces game over, final score and a working replay", asy
   ).toHaveCount(0);
   await expect(score(page)).toHaveAttribute("data-score", "0");
   await expect(pieceButton(page)).toBeEnabled();
-});
-
-test("Daily replays its original seed overnight and selects today on reload", async ({
-  page,
-}) => {
-  await page.clock.install({ time: new Date("2026-10-15T23:59:50Z") });
-  await loadFixture(page);
-  const dailyButton = navigation(page).getByRole("link", {
-    name: "Daily",
-    exact: true,
-  });
-  await dailyButton.click();
-  await expect(page).toHaveURL(/\/daily$/);
-  await expect(page.locator(".game-topline")).toContainText(
-    "Resets in 1 minute",
-  );
-  await expect(page.locator(".game-topline")).not.toContainText("00:00 UTC");
-  const key = "slop:alpha3:game:daily:20261015";
-  await expectSaved(page, newGame(20261015), key);
-  await expect(page.locator(".game-topline")).not.toContainText("20261015");
-  await page.clock.setSystemTime(new Date("2026-10-16T00:00:10Z"));
-  await page.getByRole("button", { name: "New game", exact: true }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Replay the same seed" })
-    .click();
-  await expectSaved(page, newGame(20261015), key);
-  await page.reload();
-  await expect(page.locator(".mode-label")).toHaveText("DAILY CHALLENGE");
-  await expectSaved(page, newGame(20261016), "slop:alpha3:game:daily:20261016");
-  expect(await saved(page, key)).toEqual(newGame(20261015));
 });
 
 test("leaving a challenge clears its URL and restores Classic after reload", async ({

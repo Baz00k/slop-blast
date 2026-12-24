@@ -1,4 +1,4 @@
-import { newGame } from "../src/game/engine";
+import { newGame } from "../src/games/blast/engine";
 import { SOCIAL_PREFIX } from "../src/social/proof";
 import { expect, test } from "./support/test";
 
@@ -262,40 +262,6 @@ test("background identity checks preserve loaded results without refetching", as
   }).toPass();
   await expect(results).toBeVisible();
   await expect(results).not.toHaveAttribute("data-preserved", "true");
-});
-
-test("switching Classic to Daily and back does not resurrect a previous result", async ({
-  page,
-}) => {
-  let reads = 0;
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route("**/api/social/leaderboard?*", async (route) => {
-    reads++;
-    if (reads > 1) await held;
-    await route.fulfill({ json: { entries: [], day: null } }).catch(() => {});
-  });
-  await page.goto("/leaderboards");
-  const empty = page.getByText("No scores yet.", { exact: true });
-  const loading = page.getByText("Loading leaderboard…", { exact: true });
-  await expect(empty).toBeVisible();
-  try {
-    await page.getByRole("tab", { name: "Daily", exact: true }).click();
-    await expect.poll(() => reads).toBe(2);
-    await expect(loading).toBeVisible();
-    await page.getByRole("tab", { name: "Classic", exact: true }).click();
-    await expect.poll(() => reads).toBe(3);
-    await expect(loading).toBeVisible();
-    await expect(empty).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Refresh leaderboard" }),
-    ).toBeDisabled();
-  } finally {
-    release();
-  }
-  await expect(empty).toBeVisible();
 });
 
 test("cross-tab invalidation hides old results and retries cancelled same-identity reads", async ({

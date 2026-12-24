@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SocialSession } from "../social-types";
+import type { SocialSession } from "../games/testing/blast";
 import {
   authenticateAccount,
   withRecentAuthentication,

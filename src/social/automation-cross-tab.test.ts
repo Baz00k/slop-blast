@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame } from "../game/engine";
-import type { PlayCheckpoint, SaveSnapshot } from "../social-types";
+import { MoveJournal, recentArchives, store } from "../games/testing/blast";
+import { newGame, type GameState } from "../games/blast/engine";
+import type { PlayCheckpoint, SaveSnapshot } from "../games/testing/blast";
 import {
   GameAutomation,
   MAX_JOURNAL_OUTBOX,
@@ -14,13 +15,8 @@ import {
   witnessed,
 } from "./automation-test-support";
 import { SocialError } from "./client";
-import { MoveJournal } from "./journal";
-import {
-  readSocial,
-  recentArchives,
-  SOCIAL_PREFIX,
-  writeSocial,
-} from "./proof";
+
+import { readSocial, SOCIAL_PREFIX, writeSocial } from "./proof";
 
 beforeEach(() => vi.stubGlobal("localStorage", new MemoryStorage()));
 afterEach(() => {
@@ -41,7 +37,7 @@ function tab(
   seed: number,
   overrides: Partial<AutomationOptions> = {},
 ) {
-  return new GameAutomation(mode, newGame(seed), {
+  return new GameAutomation(store, mode, newGame(seed), {
     call: server.call,
     changed: () => {},
     replace: () => {},
@@ -49,20 +45,23 @@ function tab(
     ...overrides,
   });
 }
-async function settle(c: GameAutomation) {
+async function settle(c: GameAutomation<GameState>) {
   for (let i = 0; i < 12 && c.needsWork(); i++) await c.retrySync();
 }
-function play(c: GameAutomation, steps: ReturnType<typeof witnessed>) {
+function play(
+  c: GameAutomation<GameState>,
+  steps: ReturnType<typeof witnessed>,
+) {
   for (const s of steps) c.recordMove(s.before, s.after, s.move);
 }
 async function queuedTerminal(server: TestServer, seed = 20261016) {
-  const journal = MoveJournal.fresh("daily", newGame(seed))!;
+  const journal = MoveJournal.fresh("seeded", newGame(seed))!;
   journal.meta.owner = "a";
   journal.persist();
   journal.acknowledge(
     await server.call<PlayCheckpoint>("play/start", "POST", {
       clientRunId: journal.meta.id,
-      mode: "daily",
+      mode: "seeded",
       seed,
       rulesVersion: journal.meta.state.rulesVersion,
     }),
@@ -79,7 +78,7 @@ describe("shared-storage journal coordination", () => {
   it("refreshes another tab's cached move-3 metadata before pruning its move-8 link, then saves move 12", async () => {
     const server = new TestServer();
     const steps = witnessed(20261016, 12);
-    const b = tab(server, "daily", 20261016);
+    const b = tab(server, "seeded", 20261016);
     b.setOwner("a");
     await settle(b);
     play(b, steps.slice(0, 3));
@@ -96,7 +95,7 @@ describe("shared-storage journal coordination", () => {
     expect(keysFor(id).map((key) => [key, localStorage.getItem(key)])).toEqual(
       before,
     );
-    expect(readSocial(`automation:local:daily:20261016`)).toMatchObject({
+    expect(readSocial(`automation:local:seeded:20261016`)).toMatchObject({
       journalId: id,
       game: { moves: 8 },
     });
@@ -105,7 +104,7 @@ describe("shared-storage journal coordination", () => {
     expect(b.journal?.meta.eligible).toBe(true);
     expect(b.state.syncState).toBe("saved");
     expect(server.runs.get(`a:${id}`)?.state.moves).toBe(12);
-    expect(server.cloud("daily").snapshot).toMatchObject({
+    expect(server.cloud("seeded").snapshot).toMatchObject({
       game: { moves: 12 },
       checkpoint: { runId: id, moves: 12 },
     });
@@ -113,11 +112,11 @@ describe("shared-storage journal coordination", () => {
   });
 
   it.each(["sequential", "concurrent"] as const)(
-    "lets the selected Classic save finish while another live tab owns an offline terminal Daily (%s reconnect)",
+    "lets the selected Classic save finish while another live tab owns an offline terminal seeded game (%s reconnect)",
     async (reconnect) => {
       const server = new TestServer();
       let online = true;
-      const b = tab(server, "daily", 20261016, { online: () => online });
+      const b = tab(server, "seeded", 20261016, { online: () => online });
       b.setOwner("a");
       await settle(b);
       const a = tab(server, "classic", 7, { online: () => online });
@@ -154,7 +153,7 @@ describe("shared-storage journal coordination", () => {
         completed: true,
         state: done.at(-1)!.after,
       });
-      expect(server.cloud("daily").snapshot).toMatchObject({
+      expect(server.cloud("seeded").snapshot).toMatchObject({
         game: done.at(-1)!.after,
         checkpoint: { runId: id, moves: done.length },
       });
@@ -165,7 +164,7 @@ describe("shared-storage journal coordination", () => {
   );
 
   it.each([false, true])(
-    "keeps another tab's current guest Classic journal when Daily is constructed (terminal=%s)",
+    "keeps another tab's current guest Classic journal when a seeded game is constructed (terminal=%s)",
     async (finished) => {
       const server = new TestServer();
       const b = tab(server, "classic", 42);
@@ -174,7 +173,7 @@ describe("shared-storage journal coordination", () => {
       play(b, steps);
       const id = b.journal!.meta.id;
       const before = keysFor(id).map((key) => [key, localStorage.getItem(key)]);
-      const a = tab(server, "daily", 20261016);
+      const a = tab(server, "seeded", 20261016);
       a.setOwner(null);
       await a.flush(true);
       expect(
@@ -209,7 +208,7 @@ describe("shared-storage journal coordination", () => {
       writeSocial(linkKey, previousLink);
       const id = b.journal!.meta.id;
       const before = keysFor(id).map((key) => [key, localStorage.getItem(key)]);
-      const a = tab(server, "daily", 20261016);
+      const a = tab(server, "seeded", 20261016);
       a.setOwner(owner);
       expect(
         keysFor(id).map((key) => [key, localStorage.getItem(key)]),
@@ -227,7 +226,7 @@ describe("shared-storage journal coordination", () => {
 
   it("does not upload another account's live terminal journal", async () => {
     const server = new TestServer();
-    const b = tab(server, "daily", 20261016);
+    const b = tab(server, "seeded", 20261016);
     b.setOwner("a");
     await settle(b);
     const done = terminal(20261016);
@@ -250,7 +249,7 @@ describe("shared-storage journal coordination", () => {
 
   it("a second coordinator's constructor protects a packet already in flight", async () => {
     const server = new TestServer();
-    const b = tab(server, "daily", 20261016);
+    const b = tab(server, "seeded", 20261016);
     b.setOwner("a");
     await settle(b);
     play(b, witnessed(20261016, 1));
@@ -274,7 +273,7 @@ describe("shared-storage journal coordination", () => {
     release();
     await request;
     expect(b.state.syncState).toBe("saved");
-    expect(server.cloud("daily").snapshot?.game.moves).toBe(1);
+    expect(server.cloud("seeded").snapshot?.game.moves).toBe(1);
     expect(b.journal?.meta.eligible).toBe(true);
   });
 
@@ -323,16 +322,16 @@ describe("shared-storage journal coordination", () => {
 });
 
 describe("bounded cross-tab retention", () => {
-  it("archives old Daily links at 32 journals without evicting another tab's live guest", () => {
+  it("archives old seeded links at 32 journals without evicting another tab's live guest", () => {
     const server = new TestServer();
     const b = tab(server, "classic", 42);
     b.setOwner(null);
     play(b, witnessed(42, 1));
     const id = b.journal!.meta.id;
-    const a = tab(server, "daily", 20261016);
+    const a = tab(server, "seeded", 20261016);
     a.setOwner(null);
     for (let i = 1; i <= MAX_JOURNAL_OUTBOX + 8; i++)
-      a.transition("daily", newGame(20261016 + i), false);
+      a.transition("seeded", newGame(20261016 + i), false);
     expect(outbox()).toHaveLength(MAX_JOURNAL_OUTBOX);
     expect(outbox()).toContain(id);
     expect(MoveJournal.load(id)?.meta.state.moves).toBe(1);
@@ -343,12 +342,12 @@ describe("bounded cross-tab retention", () => {
   it("never evicts live writers even if all 32 other retention slots are occupied", () => {
     const server = new TestServer();
     const tabs = Array.from({ length: MAX_JOURNAL_OUTBOX + 1 }, (_, i) =>
-      tab(server, "daily", 20261016 + i),
+      tab(server, "seeded", 20261016 + i),
     );
     expect(outbox()).toHaveLength(MAX_JOURNAL_OUTBOX + 1);
     for (const c of tabs) expect(keysFor(c.journal!.meta.id)).toHaveLength(1);
     tabs[0]!.dispose();
-    tabs.at(-1)!.transition("daily", newGame(20261201), false);
+    tabs.at(-1)!.transition("seeded", newGame(20261201), false);
     expect(outbox()).toHaveLength(MAX_JOURNAL_OUTBOX);
     for (const c of tabs.slice(1))
       expect(keysFor(c.journal!.meta.id)).toHaveLength(1);
@@ -358,7 +357,7 @@ describe("bounded cross-tab retention", () => {
     vi.useFakeTimers();
     const server = new TestServer();
     const tabs = Array.from({ length: MAX_JOURNAL_OUTBOX }, (_, i) =>
-      tab(server, "daily", 20261016 + i),
+      tab(server, "seeded", 20261016 + i),
     );
     const oldest = tabs[0]!.journal!.meta.id;
     vi.advanceTimersByTime(6 * 60_000);

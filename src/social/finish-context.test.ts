@@ -2,13 +2,11 @@ import { describe, expect, it } from "vitest";
 import { bestNote, friendNote, type FinishedRun } from "./finish-context";
 import type { FinishLeaderboard } from "./rank-feedback";
 
-const run: FinishedRun = { mode: "classic", seed: 42, score: 1000 };
+const run: FinishedRun = { mode: "classic", score: 1000 };
 function board(
   entries: { id: string; rank: number; score: number }[],
-  day: string | null = null,
 ): FinishLeaderboard {
   return {
-    day,
     entries: entries.map(({ id, rank, score }) => ({
       user: { id, username: id },
       rank,
@@ -58,13 +56,6 @@ describe("next friend context", () => {
     expect(friendNote(run, "me", board(entries))).toBe(
       "Next friend up: ana, 1,000 ahead of your Classic best.",
     );
-    expect(
-      friendNote(
-        { ...run, mode: "daily", seed: 20261102 },
-        "me",
-        board(entries, "2026-11-02"),
-      ),
-    ).toBe("Next friend up: ana, 1,000 ahead of your best today.");
   });
 
   it("picks the friend directly above among equal scores", () => {
@@ -105,17 +96,6 @@ describe("next friend context", () => {
     expect(friendNote(run, "me", board([]))).toBeNull();
     expect(
       friendNote(run, "me", board([{ id: "me", rank: 1, score: 50 }])),
-    ).toBeNull();
-  });
-
-  it("never compares a Daily run with another day's board", () => {
-    const daily = { ...run, mode: "daily" as const, seed: 20261101 };
-    expect(
-      friendNote(
-        daily,
-        "me",
-        board([{ id: "bo", rank: 1, score: 2000 }], "2026-11-02"),
-      ),
     ).toBeNull();
   });
 

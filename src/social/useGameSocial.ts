@@ -5,18 +5,18 @@ import {
   useRef,
   useState,
 } from "react";
-import type { GameState } from "../game/engine";
-import type { ReplayMove, SaveSnapshot } from "../social-types";
-import { STORAGE_PREFIX } from "../storage";
+import type { BaseRun } from "../games/game";
+import type { SaveSnapshot } from "../social-types";
 import type { AccountController } from "./useAccount";
-import { GameAutomation } from "./automation";
-import { localSlot, readSocial, SOCIAL_PREFIX } from "./proof";
+import { GameAutomation, syncLock, watchOtherTabs } from "./automation";
+import type { GameStore } from "./proof";
 
-export function useGameSocial(
+export function useGameSocial<R extends BaseRun>(
+  store: GameStore<R>,
   account: AccountController,
-  mode: SaveSnapshot["mode"],
-  game: GameState,
-  replaceGame: (snapshot: SaveSnapshot) => void,
+  mode: string,
+  game: R,
+  replaceGame: (snapshot: SaveSnapshot<R>) => void,
 ) {
   const [version, render] = useState(0);
   const accountRef = useRef(account);
@@ -28,17 +28,16 @@ export function useGameSocial(
   const alive = useRef(false);
   const options = {
     call: account.call,
-    replace: (snapshot: SaveSnapshot) => replaceRef.current(snapshot),
+    replace: (snapshot: SaveSnapshot<R>) => replaceRef.current(snapshot),
     changed: () => {
       if (alive.current) render((value) => value + 1);
     },
     online: () => accountRef.current.online && accountRef.current.ready,
-    lock: <T>(work: () => Promise<T>): Promise<T> =>
-      navigator.locks ? navigator.locks.request("slop-sync", work) : work(),
+    lock: syncLock,
   };
-  const ref = useRef<GameAutomation | null>(null);
+  const ref = useRef<GameAutomation<R> | null>(null);
   if (ref.current === null)
-    ref.current = new GameAutomation(mode, game, options);
+    ref.current = new GameAutomation<R>(store, mode, game, options);
   const coordinator = ref.current;
   useLayoutEffect(() => {
     coordinator.updateOptions(options);
@@ -48,23 +47,7 @@ export function useGameSocial(
   useEffect(() => {
     alive.current = true;
     coordinator.activate();
-    const storage = (event: StorageEvent) => {
-      const localKey = `automation:local:${localSlot(coordinator.mode, coordinator.game.seed)}`;
-      const binding =
-        coordinator.owner &&
-        `automation:binding:${coordinator.owner}:${coordinator.mode}`;
-      if (
-        event.key === `${SOCIAL_PREFIX}${localKey}` ||
-        event.key ===
-          `${STORAGE_PREFIX}game:${localSlot(coordinator.mode, coordinator.game.seed)}` ||
-        event.key === null
-      )
-        coordinator.markStale();
-      if (binding && event.key === `${SOCIAL_PREFIX}${binding}`) {
-        const value = readSocial<{ writer: string }>(binding);
-        if (value?.writer !== coordinator.writer) coordinator.markStale();
-      }
-    };
+    const unwatch = watchOtherTabs(coordinator);
     const flush = () => {
       if (accountRef.current.ready && accountRef.current.online)
         void coordinator.flush(true);
@@ -72,14 +55,13 @@ export function useGameSocial(
     const visible = () => {
       if (document.visibilityState === "hidden") flush();
     };
-    window.addEventListener("storage", storage);
     window.addEventListener("online", flush);
     window.addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", visible);
     return () => {
       alive.current = false;
       coordinator.dispose();
-      window.removeEventListener("storage", storage);
+      unwatch();
       window.removeEventListener("online", flush);
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", visible);
@@ -114,12 +96,12 @@ export function useGameSocial(
     version,
   ]);
   const recordMove = useCallback(
-    (before: GameState, after: GameState, move: ReplayMove) =>
+    (before: R, after: R, move: unknown) =>
       coordinator.recordMove(before, after, move),
     [coordinator],
   );
   const transition = useCallback(
-    (nextMode: SaveSnapshot["mode"], next: GameState, resume: boolean) =>
+    (nextMode: string, next: R, resume: boolean) =>
       coordinator.transition(nextMode, next, resume),
     [coordinator],
   );

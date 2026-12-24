@@ -1,7 +1,8 @@
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { newGame } from "../game/engine";
+import { newGame } from "../games/blast/engine";
+import { defaultGame } from "../games/registry";
 import type { AccountController } from "./useAccount";
 import SocialPanel, { type AccountSync } from "./SocialPanel";
 import { FriendsScreen, LeaderboardsScreen } from "./SocialScreens";
@@ -62,7 +63,7 @@ describe("account dialog content", () => {
     };
     const remote = {
       version: 1 as const,
-      mode: "daily" as const,
+      mode: "classic" as const,
       game: { ...newGame(2), score: 456 },
     };
     const markup = render(
@@ -232,35 +233,46 @@ describe("dedicated social screens", () => {
     expect(markup).not.toContain("Send friend request");
   });
 
-  it.each(["classic", "daily"] as const)(
-    "opens the %s leaderboard directly",
-    (mode) => {
-      const markup = render(
-        createElement(LeaderboardsScreen, {
-          account: account(),
-          onChange: vi.fn(),
-          mode,
-        }),
-      );
-      const tabs = actions(markup).filter((button) =>
-        button.attributes.includes('role="tab"'),
-      );
-      expect(tabs).toHaveLength(2);
-      expect(
-        tabs.find(
-          (button) =>
-            button.text === (mode === "classic" ? "Classic" : "Daily"),
-        )?.attributes,
-      ).toContain('aria-selected="true"');
-      expect(markup.includes("Resets in ")).toBe(mode === "daily");
-    },
-  );
+  it("opens the leaderboard without tabs for a single ranked mode", () => {
+    const markup = render(
+      createElement(LeaderboardsScreen, {
+        account: account(),
+        onChange: vi.fn(),
+        mode: "classic",
+      }),
+    );
+    expect(markup).not.toContain('role="tab"');
+    expect(markup).toContain("Everyone");
+    expect(markup).toContain("Friends");
+    expect(markup).not.toMatch(
+      /<select|Start ranked|Submit verified|Play a ranked|role="dialog"/,
+    );
+  });
+  it("offers a tab for each ranked mode of a game that has several", () => {
+    const markup = render(
+      createElement(LeaderboardsScreen, {
+        account: account(),
+        game: {
+          ...defaultGame,
+          modes: { ...defaultGame.modes, zen: "Zen" },
+          rankedModes: ["classic", "zen"],
+        },
+        onChange: vi.fn(),
+        mode: "zen",
+      }),
+    );
+    const tabs = actions(markup).filter((button) =>
+      button.attributes.includes('role="tab"'),
+    );
+    expect(tabs.map((tab) => tab.text)).toEqual(["Classic", "Zen"]);
+    expect(tabs[1]!.attributes).toContain('aria-selected="true"');
+  });
   it("shows the Friends scope from the address", () => {
     const markup = render(
       createElement(LeaderboardsScreen, {
         account: account(),
         onChange: vi.fn(),
-        mode: "daily",
+        mode: "classic",
         scope: "friends",
       }),
     );

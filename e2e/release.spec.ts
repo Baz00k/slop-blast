@@ -1,4 +1,4 @@
-import { newGame, placePiece } from "../src/game/engine";
+import { newGame, placePiece } from "../src/games/blast/engine";
 import { navigation } from "./support/game";
 import { expect, test } from "./support/test";
 
@@ -307,12 +307,12 @@ test("skin previews retain their own materials regardless of selected global ski
 });
 
 test(
-  "short phone daily keeps every toolbar button reachable without scrolling",
+  "short phone challenge keeps every toolbar button reachable without scrolling",
   { tag: "@phone-only" },
   async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 });
-    await page.goto("/daily?seed=20261016");
-    await expect(page.locator(".mode-label")).toHaveText("DAILY CHALLENGE");
+    await page.goto("/challenge/20261016");
+    await expect(page.locator(".mode-label")).toHaveText("FRIEND CHALLENGE");
     const card = await page.locator(".game-card").boundingBox();
     for (const button of await page
       .locator(".game-toolbar :is(button, a)")

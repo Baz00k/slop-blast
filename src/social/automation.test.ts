@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame } from "../game/engine";
-import type { SaveSnapshot } from "../social-types";
+import { applyMoves, recentArchives, store } from "../games/testing/blast";
+import { newGame, type GameState } from "../games/blast/engine";
+import type { SaveSnapshot } from "../games/testing/blast";
 import { GameAutomation } from "./automation";
-import { applyMoves } from "./journal";
-import { recentArchives } from "./proof";
+
 import {
   MemoryStorage,
   TestServer,
@@ -23,7 +23,7 @@ function setup(
 ) {
   let online = true;
   const replace = vi.fn();
-  const coordinator = new GameAutomation(mode, state, {
+  const coordinator = new GameAutomation(store, mode, state, {
     call: server.call,
     replace,
     changed: vi.fn(),
@@ -41,7 +41,7 @@ function setup(
     },
   };
 }
-async function settle(coordinator: GameAutomation, count = 10) {
+async function settle(coordinator: GameAutomation<GameState>, count = 10) {
   for (let index = 0; index < count && coordinator.needsWork(); index++)
     await coordinator.retrySync();
 }
@@ -430,9 +430,9 @@ describe("automatic account continuation", () => {
     const { server, coordinator } = setup();
     coordinator.setOwner("a");
     await coordinator.flush();
-    coordinator.transition("daily", newGame(20261016), true);
+    coordinator.transition("seeded", newGame(20261016), true);
     await settle(coordinator);
-    expect(server.cloud("daily").snapshot?.mode).toBe("daily");
+    expect(server.cloud("seeded").snapshot?.mode).toBe("seeded");
     expect(server.cloud("classic").snapshot?.mode).toBe("classic");
     coordinator.markStale();
     const count = server.calls.length;

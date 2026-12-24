@@ -1,13 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame } from "./game/engine";
-import {
-  dailySeed,
-  loadGame,
-  loadSettings,
-  loadStats,
-  save,
-  STORAGE_PREFIX,
-} from "./storage";
+import { loadGame, loadStats } from "./games/testing/blast";
+import { newGame } from "./games/blast/engine";
+import { loadSettings, save, STORAGE_PREFIX } from "./storage";
 
 describe("local persistence", () => {
   let values: Map<string, string>;
@@ -93,15 +87,5 @@ describe("local persistence", () => {
     }
     save("stats", { best: 1234, games: 8, lines: 90, combo: 3 });
     expect(loadStats()).toEqual({ best: 1234, games: 8, lines: 90, combo: 3 });
-  });
-});
-
-describe("challenge identity", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("uses midnight UTC regardless of a player's timezone", () => {
-    expect(dailySeed(new Date("2026-10-16T01:00:00+05:00"))).toBe(20261015);
-    expect(dailySeed(new Date("2026-10-15T23:59:59Z"))).toBe(20261015);
-    expect(dailySeed(new Date("2026-10-16T00:00:00Z"))).toBe(20261016);
   });
 });

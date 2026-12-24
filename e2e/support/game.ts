@@ -4,8 +4,8 @@ import {
   canPlace,
   placePiece,
   type GameState,
-} from "../../src/game/engine";
-import type { ReplayMove } from "../../src/social-types";
+} from "../../src/games/blast/engine";
+import type { ReplayMove } from "../../src/games/testing/blast";
 import { test } from "./test";
 
 export const classicKey = "slop:alpha3:game:classic";
@@ -33,7 +33,7 @@ export function nextMove(state: GameState, avoid?: ReplayMove): ReplayMove {
 
 /**
  * Deliberately bad play that reaches game over in about ten moves. Always taking
- * the first legal move needs up to sixty, varying with each day's Daily seed.
+ * the first legal move needs up to sixty, varying with the seed.
  */
 export function quickGame(initial: GameState, minimum = 5): ReplayMove[] {
   let cursor = initial.seed;

@@ -1,7 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { exportBackup, parseBackup, restoreBackup } from "./backup";
-import { newGame } from "./game/engine";
-import { skins } from "./skins";
+import {
+  loadGame,
+  store,
+  exportBackup,
+  parseBackup,
+  restoreBackup,
+} from "./games/testing/blast";
+
+import { backups } from "./backup";
+import { pad } from "./games/testing/pad";
+import { GameAutomation, watchOtherTabs } from "./social/automation";
+import { gameStore } from "./social/proof";
+import { newGame } from "./games/blast/engine";
+import { skins } from "./games/blast/ui/skins";
 
 describe("portable save backups", () => {
   let values: Map<string, string>;
@@ -27,7 +38,7 @@ describe("portable save backups", () => {
     );
     values.set("unrelated", "not exported");
     const backup = exportBackup();
-    expect(parseBackup(backup).version).toBe(2);
+    expect(parseBackup(backup).version).toBe(3);
     expect(parseBackup(backup).entries.unrelated).toBeUndefined();
     values.clear();
     values.set("unrelated", "keep me");
@@ -129,15 +140,27 @@ describe("portable save backups", () => {
       ).toThrow("invalid game data");
     }
   });
-  it("round-trips an empty-board seeded Daily run", () => {
-    const game = newGame(20261015);
-    values.set("slop:alpha3:game:daily:20261015", JSON.stringify(game));
+  it("round-trips an empty-board challenge run", () => {
+    const game = newGame(711);
+    values.set("slop:alpha3:game:challenge:711", JSON.stringify(game));
     const text = exportBackup();
     values.clear();
     restoreBackup(text);
-    expect(JSON.parse(values.get("slop:alpha3:game:daily:20261015")!)).toEqual(
+    expect(JSON.parse(values.get("slop:alpha3:game:challenge:711")!)).toEqual(
       game,
     );
+  });
+  it("restores a backup from before Daily was removed without its Daily games", () => {
+    const classic = JSON.stringify(newGame(1));
+    const daily = {
+      "slop:alpha3:game:daily:20261015": JSON.stringify(newGame(20261015)),
+      "slop:alpha3:session": JSON.stringify({ mode: "daily", seed: 20261015 }),
+    };
+    const file = (entries: Record<string, string>) =>
+      JSON.stringify({ format: "slop-blast-backup", version: 2, entries });
+    restoreBackup(file({ ...daily, "slop:alpha3:game:classic": classic }));
+    expect([...values]).toEqual([["slop:alpha3:game:classic", classic]]);
+    expect(() => restoreBackup(file(daily))).toThrow("no longer offered");
   });
   it("validates every entry before writing any entry", () => {
     const original = JSON.stringify(newGame(1));
@@ -245,5 +268,93 @@ describe("portable save backups", () => {
       ),
     ).toThrow("Quota exceeded");
     expect(Object.fromEntries(values)).toEqual({ unrelated: "untouched" });
+  });
+  it("restores version 2 files as Blast and re-exports them per game", () => {
+    const game = JSON.stringify(newGame(7));
+    restoreBackup(
+      JSON.stringify({
+        format: "slop-blast-backup",
+        version: 2,
+        entries: { "slop:alpha3:game:classic": game },
+      }),
+    );
+    expect(JSON.parse(exportBackup())).toMatchObject({
+      version: 3,
+      games: { blast: { "game:classic": game } },
+    });
+  });
+  it("keeps one section per game and leaves unknown games alone", () => {
+    const stores = backups([store as never, gameStore(pad) as never]);
+    const run = pad.update(pad.newRun("free", 5), { taps: 4, done: false });
+    const original = {
+      "slop:alpha3:game:classic": JSON.stringify(newGame(7)),
+      "slop:alpha3:settings": JSON.stringify({
+        theme: "bloom",
+        sound: true,
+        haptics: false,
+      }),
+      "slop:alpha3:pad:game:free": JSON.stringify(run),
+      "slop:alpha3:pad:stats": JSON.stringify({ best: 4, games: 1, taps: 4 }),
+    };
+    for (const [key, value] of Object.entries(original)) values.set(key, value);
+    values.set("slop:alpha3:tetris:game:solo", "{}");
+    const text = stores.exportBackup();
+    expect(Object.keys(JSON.parse(text).games).sort()).toEqual([
+      "blast",
+      "pad",
+    ]);
+    // A build without the game imports the rest of the file.
+    expect(Object.keys(parseBackup(text).entries)).not.toContain(
+      "slop:alpha3:pad:game:free",
+    );
+    for (const key of Object.keys(original)) values.delete(key);
+    stores.restoreBackup(text);
+    expect(Object.fromEntries(values)).toEqual({
+      ...original,
+      "slop:alpha3:tetris:game:solo": "{}",
+    });
+  });
+  it("never exports ranking authority and drops it from restored slots", () => {
+    const social = "slop:social:v1:automation:";
+    values.set("slop:alpha3:game:classic", JSON.stringify(newGame(1)));
+    values.set(`${social}local:classic`, "{}");
+    values.set(`${social}local:daily:20261016`, "{}");
+    values.set(`${social}binding:me:classic`, "{}");
+    values.set(`${social}binding:me:daily`, "{}");
+    const text = exportBackup();
+    expect(text).not.toContain("automation");
+    restoreBackup(text);
+    expect([...values.keys()].sort()).toEqual([
+      "slop:alpha3:game:classic",
+      `${social}binding:me:daily`,
+      `${social}local:daily:20261016`,
+    ]);
+  });
+  it("stops another tab from writing over a restored board", () => {
+    const listeners: ((event: Partial<StorageEvent>) => void)[] = [];
+    vi.stubGlobal("window", {
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.push(listener),
+      removeEventListener: () => {},
+    });
+    const tab = new GameAutomation(store, "classic", newGame(1), {
+      call: () => Promise.reject(new Error("Offline")),
+      replace: () => {},
+      changed: () => {},
+      online: () => false,
+    });
+    watchOtherTabs(tab);
+    restoreBackup(
+      JSON.stringify({
+        format: "slop-blast-backup",
+        version: 2,
+        entries: { "slop:alpha3:game:classic": JSON.stringify(newGame(2)) },
+      }),
+    );
+    expect(tab.canPersistLocal()).toBe(true);
+    for (const listener of listeners)
+      listener({ key: "slop:alpha3:game:classic" });
+    expect(tab.canPersistLocal()).toBe(false);
+    expect(loadGame("classic")!.seed).toBe(2);
   });
 });

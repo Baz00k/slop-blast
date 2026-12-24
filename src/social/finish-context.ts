@@ -1,10 +1,12 @@
+import type { GameMeta } from "../games/contract";
+import { defaultGame } from "../games/registry";
 import {
   visibleEntries,
   type FinishLeaderboard,
   type RankedFinish,
 } from "./rank-feedback";
 
-export type FinishedRun = Pick<RankedFinish, "mode" | "seed" | "score">;
+export type FinishedRun = Pick<RankedFinish, "mode" | "score">;
 
 const format = (value: number) => value.toLocaleString();
 
@@ -27,10 +29,9 @@ export function friendNote(
   run: FinishedRun,
   owner: string,
   board: FinishLeaderboard | null,
+  game: GameMeta = defaultGame,
 ): string | null {
-  const entries = visibleEntries(run, board).toSorted(
-    (a, b) => a.rank - b.rank,
-  );
+  const entries = visibleEntries(board).toSorted((a, b) => a.rank - b.rank);
   const friends = entries.filter((entry) => entry.user.id !== owner);
   if (!friends.length) return null;
   const mine = entries.find((entry) => entry.user.id === owner);
@@ -39,11 +40,7 @@ export function friendNote(
   // A full top 50 may hide friends between the standing and its last row.
   const full = (board?.entries.length ?? 0) >= 50;
   if (full && standing <= entries[entries.length - 1].score) return null;
-  const subject = fromRun
-    ? "this score"
-    : run.mode === "daily"
-      ? "your best today"
-      : "your Classic best";
+  const subject = fromRun ? "this score" : `your ${game.modes[run.mode]} best`;
   const next = friends
     .filter((entry) => entry.score > standing)
     .reduce<(typeof friends)[number] | null>(

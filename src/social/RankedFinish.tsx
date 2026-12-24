@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Trophy, X } from "lucide-react";
+import type { GameMeta } from "../games/contract";
+import { defaultGame } from "../games/registry";
 import { Button } from "../components/ui/button";
 import type { AccountController } from "./useAccount";
 import {
@@ -13,6 +15,7 @@ import {
 const NOTIFICATION_MS = 8000;
 
 type Props = {
+  game?: GameMeta;
   finish: Finish | null;
   account: AccountController;
   onView: (mode: Finish["mode"], scope: LeaderboardScope) => void;
@@ -20,6 +23,7 @@ type Props = {
 };
 
 export default function RankedFinish({
+  game = defaultGame,
   finish,
   account,
   onView,
@@ -54,7 +58,7 @@ export default function RankedFinish({
     if (read.current?.key !== key)
       read.current = {
         key,
-        work: readRankFeedback(finish, account.call),
+        work: readRankFeedback(finish, account.call, game),
       };
     void read.current.work
       .then((feedback) => {
@@ -66,7 +70,7 @@ export default function RankedFinish({
     return () => {
       active = false;
     };
-  }, [finish, key, owner, visible, account.online, account.call]);
+  }, [finish, key, owner, visible, account.online, account.call, game]);
 
   const feedback = result?.key === key ? result.feedback : null;
   const shown = visible && !!feedback?.milestone;
@@ -88,7 +92,9 @@ export default function RankedFinish({
     >
       <Trophy size={20} aria-hidden="true" className="mt-1 text-gold" />
       <div>
-        <strong className="block text-sm">{savedScoreLabel(finish)}</strong>
+        <strong className="block text-sm">
+          {savedScoreLabel(finish, game)}
+        </strong>
         {feedback.detail && (
           <p className="my-1 wrap-anywhere text-muted-foreground">
             {feedback.detail}

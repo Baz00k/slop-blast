@@ -1,4 +1,4 @@
-import { newGame } from "../src/game/engine";
+import { newGame } from "../src/games/blast/engine";
 import { expect, test } from "./support/test";
 
 test.use({ serviceWorkers: "block" });
@@ -31,13 +31,19 @@ test("a Start hydration failure keeps a complete document and a working retry", 
   await expect(page.getByRole("grid")).toBeVisible();
 });
 
-for (const failure of ["network", "module"] as const) {
-  test(`a ${failure} game chunk failure offers a safe reload that preserves the share URL and save`, async ({
+for (const [failure, chunk] of [
+  ["network", "shell"],
+  ["module", "shell"],
+  ["network", "blast-core"],
+  ["network", "blast-ui"],
+  ["module", "blast-ui"],
+] as const) {
+  test(`a ${failure} ${chunk} chunk failure offers a safe reload that preserves the share URL and save`, async ({
     page,
   }) => {
     const saved = newGame(12345);
     let fail = true;
-    await page.route(/\/game\.client-[^/]+\.js(?:\?.*)?$/, (route) =>
+    await page.route(new RegExp(`/${chunk}-[^/]+\\.js(?:\\?.*)?$`), (route) =>
       fail
         ? failure === "network"
           ? route.abort()
