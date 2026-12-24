@@ -10,6 +10,8 @@ import { useRegisterSW } from "virtual:pwa-register/react";
 import { unlockAudio } from "../audio";
 import { lastGame } from "../games/last-game";
 import { games } from "../games/registry";
+import { isStandalone } from "../install";
+import { forgetWelcome, moveAddress, readWelcome } from "../moved";
 import { gameTarget } from "../navigation";
 import { useAccount } from "../social/useAccount";
 import { loadSettings, save } from "../storage";
@@ -49,6 +51,26 @@ export default function App() {
       .catch(() => {});
     return () => controller.abort();
   }, [active, owner, ready, online, call]);
+  // The new address reads the saves here itself, so a tab just goes there. An
+  // installed app would lose its window, so there the player decides when.
+  const movedTo = account.session?.movedTo;
+  const [movedSeen, setMovedSeen] = useState(false);
+  const [welcome] = useState(readWelcome);
+  const showMoved =
+    !movedSeen && !panel && (movedTo ? isStandalone() : !!welcome);
+  const choosePanel = useCallback(
+    (next: Panel) => {
+      if (showMoved) {
+        setMovedSeen(true);
+        if (welcome) forgetWelcome();
+      }
+      setPanel(next);
+    },
+    [showMoved, welcome],
+  );
+  useEffect(() => {
+    if (movedTo && !isStandalone()) location.replace(moveAddress(movedTo));
+  }, [movedTo]);
   const { installed, install } = useInstall(
     useCallback(() => setPanel("install"), []),
   );
@@ -115,8 +137,9 @@ export default function App() {
       key={active}
       id={active}
       platform={platform}
-      panel={panel}
-      setPanel={setPanel}
+      welcome={welcome}
+      panel={showMoved ? "moved" : panel}
+      setPanel={choosePanel}
     />
   );
 }

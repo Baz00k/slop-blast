@@ -1,12 +1,12 @@
-<img src="public/icon.svg" width="88" height="88" alt="Slop Blast mint block S icon">
+<img src="public/icon.svg" width="88" height="88" alt="Mint block S icon">
 
-# Slop Blast
+# Slop Arcade
 
-A free block puzzle for your browser and home screen, with offline guest play and optional passkey accounts. No ads, no analytics.
+Free games for your browser and home screen, with offline guest play and optional passkey accounts for friends and leaderboards. No ads, no analytics.
 
-Drag three blocks at a time onto an 8×8 grid. Fill a row or column to clear it, and clear again within three moves to build a combo.
+**Slop Blast** is the only one so far: drag three blocks at a time onto an 8×8 grid. Fill a row or column to clear it, and clear again within three moves to build a combo.
 
-The accounts, friends, leaderboards and offline support around it are shared, so the app can [host more games](docs/adding-a-game.md). Slop Blast is the only one so far.
+Accounts, friends, leaderboards and offline support are shared, so [adding a game](docs/adding-a-game.md) means adding one folder.
 
 <p align="center">
   <img src="docs/screenshots/mobile.png" height="400" alt="Slop Blast on a phone in the dark theme with Gems blocks: a nearly full row previews its clear">

@@ -93,6 +93,13 @@ export function errorMessage(error: unknown): string {
     ["NotAllowedError", "AbortError"].includes(error.name)
   )
     return "Passkey request cancelled or timed out. You can try again when you're ready.";
+  // A moved app keeps its passkeys on the old hostname, which takes a browser
+  // with Related Origin Requests.
+  if (
+    error instanceof Error &&
+    Reflect.get(error, "code") === "ERROR_INVALID_RP_ID"
+  )
+    return "This browser is too old to use your passkey here. Update it, or sign in with Chrome 128, Safari 18, Firefox 152 or newer.";
   return error instanceof Error
     ? error.message
     : "Something went wrong. Please try again.";

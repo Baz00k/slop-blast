@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      PREVIOUS_ORIGIN: ${PREVIOUS_ORIGIN:-}
       RP_ID: ${RP_ID:-}
       DB_PATH: /data/slop.sqlite
     volumes:

@@ -72,7 +72,9 @@ function closure(graph: ModuleGraph, roots: Iterable<string>): Set<string> {
 export function chunkNames(root: string) {
   const file = (path: string) => `${root}/src/${path}`;
   function sort(graph: ModuleGraph) {
-    const startup = closure(graph, [file("client.tsx")]);
+    // The app layout is a file of its own that must not wait for the shell, so
+    // what both of them import starts up with the page.
+    const startup = closure(graph, [file("client.tsx"), file("moved.ts")]);
     const loaders = graph.getModuleInfo(file("games/client.ts"));
     // A settings section is a chunk of its own, loaded by the Settings page.
     const games = (loaders?.dynamicallyImportedIds ?? []).filter(

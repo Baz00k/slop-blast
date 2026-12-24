@@ -6,6 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { generateSW, type GenerateSWOptions } from "workbox-build";
+import { APP_NAME } from "./src/app-name.ts";
 import { gameChunks } from "./src/games/chunks.ts";
 
 const games = gameChunks();
@@ -16,8 +17,9 @@ const workboxOptions = {
   globPatterns: [
     "**/*.{js,css,html,svg,png,webp,woff2,json,mp3,m4a,ogg,wav,webmanifest}",
   ],
-  // Only the browser's install sheet shows these, so offline play skips them.
-  globIgnores: ["screenshots/**"],
+  // Only the browser's install sheet shows the screenshots. It also reads the
+  // manifest, which differs by address, so that always comes from the server.
+  globIgnores: ["screenshots/**", "manifest.webmanifest"],
   navigateFallback: "/offline.html",
   // Every app page falls back to the offline shell; the client router then
   // loads whichever page the shell was not rendered for.
@@ -110,9 +112,10 @@ export default defineConfig({
       outDir: "dist/client",
       includeAssets: ["icon.svg", "apple-touch-icon.png"],
       manifest: {
-        name: "Slop Blast",
-        short_name: "Slop Blast",
-        description: "Make a little room. An ad-free, offline block puzzle.",
+        id: "/",
+        name: APP_NAME,
+        short_name: APP_NAME,
+        description: "Quick, ad-free games to play with friends, even offline.",
         // Chrome on Android paints an installed app's navigation bar with this
         // and never updates it per theme, so it matches the default Classic page.
         theme_color: "#0e1730",

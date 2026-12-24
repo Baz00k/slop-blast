@@ -1,3 +1,5 @@
+import { APP_NAME } from "./app-name";
+
 /** Dependency-free UI shared by the anonymous shell and route error boundary. */
 export function GameShell() {
   return (
@@ -32,7 +34,7 @@ export function PageNotFound() {
   return (
     <main className="startup-message">
       <h1>Page not found</h1>
-      <a href="/">Back to Slop Blast</a>
+      <a href="/">Back to {APP_NAME}</a>
     </main>
   );
 }

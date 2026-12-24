@@ -1,3 +1,4 @@
+import { APP_NAME } from "../../app-name";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
 import Screen from "../../components/Screen";
@@ -13,7 +14,7 @@ import { useSocialQuery } from "../../social/useSocialQuery";
 
 export const Route = createFileRoute("/_app/records")({
   validateSearch: validateGameSearch,
-  head: () => ({ meta: [{ title: "Records · Slop Blast" }] }),
+  head: () => ({ meta: [{ title: `Records · ${APP_NAME}` }] }),
   component: RecordsPage,
 });
 

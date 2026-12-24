@@ -9,7 +9,8 @@ import {
 } from "@simplewebauthn/server";
 import { decodeClientDataJSON } from "@simplewebauthn/server/helpers";
 import type { Profile, PasskeyEntry } from "../social-types";
-import type { SocialConfig } from "./config.server";
+import { APP_NAME } from "../app-name";
+import { allowedOrigins, type SocialConfig } from "./config.server";
 import type { Session } from "./db/repositories/sessions";
 import type { Challenge } from "./db/schema";
 import type { Store } from "./db/store";
@@ -182,7 +183,8 @@ export class AuthService {
     return this.requireActive(session, recent) as Session & { userId: string };
   }
   origin(request: Request) {
-    if (request.headers.get("origin") !== this.config.origin)
+    const origin = request.headers.get("origin");
+    if (!origin || !allowedOrigins(this.config).includes(origin))
       fail(403, "Invalid request origin.", "CSRF_INVALID");
     const site = request.headers.get("sec-fetch-site");
     if (site && site !== "same-origin" && site !== "none")
@@ -324,7 +326,7 @@ export class AuthService {
       fail(409, "Username is unavailable.", "USERNAME_UNAVAILABLE");
     const id = adding ? session.userId! : randomUUID();
     const options = await generateRegistrationOptions({
-      rpName: "Slop Blast",
+      rpName: APP_NAME,
       rpID: this.config.rpID,
       userName,
       userDisplayName: userName,
@@ -372,7 +374,7 @@ export class AuthService {
       verification = await verifyRegistrationResponse({
         response: response as unknown as RegistrationResponseJSON,
         expectedChallenge: challenge.challenge,
-        expectedOrigin: this.config.origin,
+        expectedOrigin: allowedOrigins(this.config),
         expectedRPID: this.config.rpID,
         requireUserPresence: true,
         requireUserVerification: true,
@@ -504,7 +506,7 @@ export class AuthService {
       verification = await verifyAuthenticationResponse({
         response: response as unknown as AuthenticationResponseJSON,
         expectedChallenge: challenge.challenge,
-        expectedOrigin: this.config.origin,
+        expectedOrigin: allowedOrigins(this.config),
         expectedRPID: this.config.rpID,
         credential: {
           id: key.credentialId,

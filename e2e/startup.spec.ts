@@ -22,7 +22,7 @@ test("a Start hydration failure keeps a complete document and a working retry", 
     page.getByRole("heading", { name: "Your board couldn't open." }),
   ).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page).toHaveTitle(/Slop Blast/);
+  await expect(page).toHaveTitle(/Slop Arcade/);
   await expect(page.locator("body")).not.toContainText(
     "startup-test-private-detail",
   );

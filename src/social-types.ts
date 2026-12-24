@@ -6,6 +6,8 @@ export type SocialSession = {
   enabled: boolean;
   csrfToken: string;
   user: Profile | null;
+  /** The app's new address, told only to pages still at the old one. */
+  movedTo?: string;
 };
 export type RunProof = { runId: string; moves: unknown[] };
 /** `game` is the run itself. Blast stays on version 1, the only one its older

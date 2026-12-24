@@ -22,7 +22,30 @@ Terminate HTTPS at the hosting layer and route the site's root to container port
 
 Hosting and proxy logs can contain challenge URLs even though the app has no analytics, so set an appropriate retention policy.
 
-Changing origin separates browser storage. Changing RP ID requires credential re-enrollment while the old deployment remains accessible; this app requires RP ID to equal the origin hostname. Plan migration before changing either. See [account recovery](accounts-and-social.md#recovery-and-deletion) for guest storage and ownership limits.
+Browsers keep saves per origin and passkeys per hostname, so follow the next section to change the address later. See [account recovery](accounts-and-social.md#recovery-and-deletion) for guest storage and ownership limits.
+
+### Move to a new address
+
+One deployment can serve its old and new address together, so players keep their games and passkeys. Choose a new hostname under the same registrable domain, as in `old.example.com` to `new.example.com`: browsers block the saves transfer between unrelated sites.
+
+1. Route the new hostname to the same container and keep the old route. Both need HTTPS, and the proxy must pass the `Host` header on unchanged, because the app tells the two addresses apart by it.
+2. Set these and restart. Leave `RP_ID` empty or on the old hostname:
+
+   ```sh
+   PUBLIC_ORIGIN=https://new.example.com
+   PREVIOUS_ORIGIN=https://old.example.com
+   ```
+
+3. Check that `https://old.example.com/.well-known/webauthn` lists the new address, that opening the old address leads to the new one with your games, and that an existing passkey signs in there.
+
+What players see:
+
+- **In a browser:** old links open the same page at the new address, and saves on the device are copied over. If someone has played at both addresses since, the app asks which games to keep.
+- **Accounts:** sessions do not move, so everyone signs in once more with the passkey they have. This takes a browser with Related Origin Requests: Chrome or Edge 128, Safari 18, or Firefox 152. Older ones are told to update.
+- **Installed apps:** they keep working at the old address. Once updated, they explain the move and link to the new address, where the app has to be installed again. Chrome and Edge 149 and newer can offer to move the installed app themselves.
+- **Installed apps on iPhone, iPad and Safari on a Mac:** each has its own storage, so a guest's games cannot be copied. The app suggests creating an account first, which carries over the current game but not records kept on the device.
+
+Keep the old address running for as long as anyone has an account: every passkey, including new ones, belongs to its hostname. Removing `PREVIOUS_ORIGIN` or letting the old domain lapse locks accounts out.
 
 ## Compose
 

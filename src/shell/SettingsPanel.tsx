@@ -6,6 +6,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useId, type ReactNode } from "react";
+import { APP_NAME } from "../app-name";
 import { isHapticsSupported, playSound, unlockAudio } from "../audio";
 import type { Settings, Theme } from "../storage";
 import { version } from "../../package.json";
@@ -170,7 +171,7 @@ export default function SettingsPanel({
         Animations follow your device's reduced-motion preference.
       </p>
       <div className="version-label">
-        Slop Blast {version} · Rules {rulesVersion}
+        {APP_NAME} {version} · Rules {rulesVersion}
       </div>
     </>
   );

@@ -31,7 +31,7 @@ test(
       );
     await install.first().click();
     const dialog = page.getByRole("dialog", {
-      name: "Install Slop Blast",
+      name: "Install Slop Arcade",
       exact: true,
     });
     await expect(dialog).toBeVisible();
@@ -68,7 +68,10 @@ for (const installed of [false, true]) {
       if (!installed) {
         await install.first().click();
         await expect(
-          page.getByRole("dialog", { name: "Install Slop Blast", exact: true }),
+          page.getByRole("dialog", {
+            name: "Install Slop Arcade",
+            exact: true,
+          }),
         ).toBeVisible();
         await page
           .getByRole("button", { name: "Close dialog", exact: true })

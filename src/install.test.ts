@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { installPlatform, isStandalone } from "./install";
+import { hasOwnStorage, installPlatform, isStandalone } from "./install";
 
 describe("installed app display mode", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -64,4 +64,21 @@ describe("install instructions platform", () => {
       expect(installPlatform(userAgent, touchPoints)).toBe(platform);
     },
   );
+});
+
+it.each([
+  ["iPhone", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) AppleWebKit/605", true],
+  [
+    "Safari on a Mac",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605 Version/18.0 Safari/605",
+    true,
+  ],
+  [
+    "Chrome on a Mac",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537 Chrome/150.0 Safari/537",
+    false,
+  ],
+  ["Android", "Mozilla/5.0 (Linux; Android 16) Chrome/150.0 Mobile", false],
+])("knows whether an app installed on %s has its own storage", (_, ua, own) => {
+  expect(hasOwnStorage(ua, 0)).toBe(own);
 });

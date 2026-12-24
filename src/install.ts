@@ -14,6 +14,18 @@ export type InstallPlatform =
   | "android"
   | "desktop";
 
+/** Safari gives every installed web app its own storage, so one at the old
+ * address can't hand its saves to a page or an app at the new one. */
+export function hasOwnStorage(
+  userAgent = navigator.userAgent,
+  touchPoints = navigator.maxTouchPoints,
+): boolean {
+  return (
+    installPlatform(userAgent, touchPoints).startsWith("ios") ||
+    (/Macintosh/.test(userAgent) && !/Chrome|Firefox/.test(userAgent))
+  );
+}
+
 /** Picks which install steps to show first. Only the instructions depend on
  *  the user agent; install controls follow display mode and browser events. */
 export function installPlatform(
