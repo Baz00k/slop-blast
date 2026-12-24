@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1
-FROM node:26-alpine AS tooling
+FROM node:26-alpine AS base
+
+FROM base AS tooling
 RUN apk add --no-cache libgcc libstdc++ && npm install -g @nubjs/nub@0.9.6
 WORKDIR /app
 
 FROM tooling AS build
-COPY package.json nub.lock nub.jsonc ./
+COPY package.json nub.lock nub.jsonc .npmrc ./
 RUN nub ci
 COPY . .
 ARG VERSION=unknown
@@ -12,10 +14,10 @@ RUN node -e 'if (process.env.VERSION !== "unknown" && process.env.VERSION !== JS
 RUN nub run build
 
 FROM tooling AS production-dependencies
-COPY package.json nub.lock nub.jsonc ./
+COPY package.json nub.lock nub.jsonc .npmrc ./
 RUN nub ci --prod
 
-FROM node:26-alpine AS runtime
+FROM base AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 DB_PATH=/data/slop.sqlite
 WORKDIR /app
 COPY package.json LICENSE ./
