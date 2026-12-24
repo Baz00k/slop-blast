@@ -1,5 +1,19 @@
 # Deployment
 
+## Quick start
+
+Try a release on your own machine with Docker Compose. Check out the release's tag so the Compose files match the image:
+
+```sh
+git clone --branch v3.1.0 https://github.com/Baz00k/slop-blast.git
+cd slop-blast
+export APP_IMAGE=ghcr.io/baz00k/slop-blast:v3.1.0
+export PUBLIC_ORIGIN=http://localhost:8080 RP_ID=localhost
+docker compose -f compose.yaml -f compose.local.yaml up -d --no-build
+```
+
+Open <http://localhost:8080>. Before hosting it for other people, read the rest of this guide.
+
 ## Origin and HTTPS
 
 Choose a stable hostname before enrolling real passkeys. Set the browser-facing `PUBLIC_ORIGIN` and optional `RP_ID` using [`.env.example`](../.env.example). Compose reads a deployment-host `.env`.
@@ -12,7 +26,7 @@ Changing origin separates browser storage. Changing RP ID requires credential re
 
 ## Compose
 
-For a local container check:
+To build and run the container from source:
 
 ```sh
 PUBLIC_ORIGIN=http://localhost:8080 RP_ID=localhost \
@@ -21,7 +35,7 @@ PUBLIC_ORIGIN=http://localhost:8080 RP_ID=localhost \
 
 For production, replace the local-port override with your routing/network override. Use the same Compose project and complete file set for every operation, including backups and restores. Set `COMPOSE_FILE` on the deployment host to make that set the default. Omitting an override can remove routing or reconnect an old database volume.
 
-For release images, omit the build override, set `APP_IMAGE` to a version such as `ghcr.io/baz00k/slop-blast:v3.1.0` or preferably a registry manifest digest, and use the configuration files from that release:
+For release images, omit the build override, set `APP_IMAGE` to a version or preferably a registry manifest digest, and use the configuration files from that release:
 
 ```sh
 docker compose config
@@ -77,4 +91,5 @@ App quotas are not DDoS or Sybil protection. Cheap new accounts can exhaust shar
 ## Related guides
 
 - [Backups and restore](backups.md): snapshot retention, disaster recovery and restored-volume cutover.
+- [Account recovery and stored data](accounts-and-social.md): what operators must handle.
 - [Releases](releases.md): version publication, partial-publish recovery and channel promotion.

@@ -4,7 +4,7 @@ For anything larger than a small fix, open an issue first so we can agree on the
 
 ## Set up
 
-Follow [Local development](README.md#local-development), then read [where code lives](docs/development.md#where-code-lives).
+[Run the app locally](docs/development.md#run-locally), then read [where code lives](docs/development.md#where-code-lives).
 
 ## Before opening a pull request
 
@@ -12,12 +12,7 @@ Follow [Local development](README.md#local-development), then read [where code l
 nub run check
 ```
 
-This runs formatting, linting, unit tests, script tests and the build. For UI or account changes, also run the browser tests:
-
-```sh
-nub exec playwright install chromium
-nub run test:e2e
-```
+For UI or account changes, also run the browser tests with `nub run test:e2e`.
 
 Use a [Conventional Commits](https://www.conventionalcommits.org) title such as `fix(social): keep the session on focus`.
 
