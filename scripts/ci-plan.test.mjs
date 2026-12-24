@@ -42,16 +42,11 @@ test("select narrow checks for known isolated inputs", () => {
     ...none,
     compose: true,
   });
-  assert.deepEqual(planChanges([".dockerignore"]), {
+  assert.deepEqual(planChanges(["Dockerfile", ".dockerignore"]), {
     ...none,
     container: true,
   });
-  for (const path of [
-    // Script tests compare its Node version with .nvmrc.
-    "Dockerfile",
-    "scripts/backup.mjs",
-    "scripts/smoke-container.sh",
-  ])
+  for (const path of ["scripts/backup.mjs", "scripts/smoke-container.sh"])
     assert.deepEqual(planChanges([path]), {
       ...none,
       checks: true,
