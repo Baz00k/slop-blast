@@ -23,7 +23,15 @@ const all = Object.fromEntries(Object.keys(none).map((key) => [key, true]));
 
 test("documentation changes only need the unconditional formatting check", () => {
   assert.deepEqual(
-    planChanges(["README.md", "docs/development.md", ".github/dependabot.yml"]),
+    planChanges([
+      "README.md",
+      "CONTRIBUTING.md",
+      "SECURITY.md",
+      "docs/development.md",
+      ".github/dependabot.yml",
+      ".github/pull_request_template.md",
+      ".github/ISSUE_TEMPLATE/bug.yml",
+    ]),
     none,
   );
   assert.deepEqual(planChanges([]), none);
@@ -60,6 +68,8 @@ test("runtime, dependency, workflow and unknown inputs fail closed", () => {
     "nub.lock",
     "nub.jsonc",
     ".nvmrc",
+    // Copied into the image.
+    "LICENSE",
     "vite.config.ts",
     ".github/workflows/ci.yaml",
     "scripts/ci-plan.mjs",

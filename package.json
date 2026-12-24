@@ -2,6 +2,13 @@
   "name": "slop-blast",
   "version": "3.1.0",
   "private": true,
+  "description": "A free block puzzle for your browser and home screen, with offline guest play and optional passkey accounts.",
+  "license": "MIT",
+  "homepage": "https://slop-blast.buzuk.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Baz00k/slop-blast.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=24 <25"
@@ -53,7 +60,7 @@
     "shadcn": "^4.23.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
+    "vite": "~8.3.8",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.0.5",
     "workbox-build": "^7.4.1",

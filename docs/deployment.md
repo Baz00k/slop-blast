@@ -1,5 +1,19 @@
 # Deployment
 
+## Quick start
+
+Try a release on your own machine with Docker Compose. Check out the release's tag so the Compose files match the image:
+
+```sh
+git clone --branch v3.1.0 https://github.com/Baz00k/slop-blast.git
+cd slop-blast
+export APP_IMAGE=ghcr.io/baz00k/slop-blast:v3.1.0
+export PUBLIC_ORIGIN=http://localhost:8080 RP_ID=localhost
+docker compose -f compose.yaml -f compose.local.yaml up -d --no-build
+```
+
+Open <http://localhost:8080>. Before hosting it for other people, read the rest of this guide.
+
 ## Origin and HTTPS
 
 Choose a stable hostname before enrolling real passkeys. Set the browser-facing `PUBLIC_ORIGIN` and optional `RP_ID` using [`.env.example`](../.env.example). Compose reads a deployment-host `.env`.
@@ -12,7 +26,7 @@ Changing origin separates browser storage. Changing RP ID requires credential re
 
 ## Compose
 
-For a local container check:
+To build and run the container from source:
 
 ```sh
 PUBLIC_ORIGIN=http://localhost:8080 RP_ID=localhost \
@@ -31,7 +45,7 @@ docker compose up -d --no-build
 
 For source builds needing current base-image fixes, explicitly rebuild with `build --pull`; pulling a release image does not rebuild it.
 
-Private registry visibility does not protect the game's public URL; use proxy access controls for private deployments.
+The game's URL is open to anyone who can reach it; use proxy access controls for private deployments.
 
 ## Persistence and upgrades
 
@@ -77,4 +91,5 @@ App quotas are not DDoS or Sybil protection. Cheap new accounts can exhaust shar
 ## Related guides
 
 - [Backups and restore](backups.md): snapshot retention, disaster recovery and restored-volume cutover.
+- [Account recovery and stored data](accounts-and-social.md): what operators must handle.
 - [Releases](releases.md): version publication, partial-publish recovery and channel promotion.

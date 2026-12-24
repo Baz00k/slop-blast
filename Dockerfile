@@ -7,10 +7,8 @@ FROM tooling AS build
 COPY package.json nub.lock nub.jsonc ./
 RUN nub ci
 COPY . .
-ARG VERSION=3.1.0
-ARG REVISION=unknown
-RUN node -e 'if (process.env.VERSION !== JSON.parse(require("fs").readFileSync("package.json")).version) throw new Error("VERSION must match package.json")'
-ENV VITE_APP_VERSION=${VERSION} VITE_APP_REVISION=${REVISION}
+ARG VERSION=unknown
+RUN node -e 'if (process.env.VERSION !== "unknown" && process.env.VERSION !== JSON.parse(require("fs").readFileSync("package.json")).version) throw new Error("VERSION must match package.json")'
 RUN nub run build
 
 FROM tooling AS production-dependencies
@@ -20,16 +18,17 @@ RUN nub ci --prod
 FROM node:26-alpine AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 DB_PATH=/data/slop.sqlite
 WORKDIR /app
-COPY package.json ./
+COPY package.json LICENSE ./
 COPY --from=production-dependencies /app/node_modules ./node_modules
 RUN mkdir /data && chown node:node /data && chmod 700 /data
 COPY --from=build /app/dist ./dist
 COPY scripts/backup.mjs scripts/restore.mjs scripts/convert-legacy.mjs ./scripts/
 COPY drizzle ./drizzle
-ARG VERSION=3.1.0
+ARG VERSION=unknown
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Slop Blast" \
-      org.opencontainers.image.source="https://github.com/baz00k/slop-blast" \
+      org.opencontainers.image.source="https://github.com/Baz00k/slop-blast" \
+      org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 USER node
