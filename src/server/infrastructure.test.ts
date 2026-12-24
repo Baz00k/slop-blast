@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -350,6 +351,34 @@ describe("HTTP boundaries", () => {
     );
     expect(crossSite.status).toBe(403);
     expect(crossSite.headers.get("set-cookie")).toBeNull();
+  });
+  it("refuses every private read and write to a visitor who is not signed in", async () => {
+    const guest = new TestActor(api());
+    await guest.init();
+    const id = randomUUID();
+    for (const [method, path, body] of [
+      ["GET", "save"],
+      ["GET", "records"],
+      ["GET", `play/checkpoint?runId=${id}`],
+      ["GET", "passkeys"],
+      ["GET", "friends"],
+      ["GET", "leaderboard?scope=friends"],
+      ["PUT", "save", {}],
+      ["POST", "play/start", {}],
+      ["POST", "play/progress", {}],
+      ["POST", "runs", { mode: "classic" }],
+      ["POST", "scores", { runId: id, moves: [] }],
+      ["POST", "friends", { username: "Alice" }],
+      ["POST", "friends/accept", { id }],
+      ["DELETE", "friends", { id }],
+      ["POST", "friends/block", { username: "Alice" }],
+      ["DELETE", "friends/block", { id }],
+    ] as [string, string, unknown?][])
+      expect(
+        (await guest.request(method, path, body)).status,
+        `${method} ${path}`,
+      ).toBe(401);
+    expect((await guest.request("GET", "leaderboard")).status).toBe(200);
   });
   it("enforces actual streamed size without Content-Length", async () => {
     const service = api();

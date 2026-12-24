@@ -1,263 +1,51 @@
 import { randomUUID } from "node:crypto";
+import type { Page, Request, Route } from "@playwright/test";
 import {
-  expect,
-  test as base,
-  type BrowserContext,
-  type CDPSession,
-  type Page,
-  type Request,
-  type Route,
-} from "@playwright/test";
-import {
-  BOARD_SIZE,
   RULES_VERSION,
-  canPlace,
   newGame,
   placePiece,
   type GameState,
 } from "../src/game/engine";
 import { MAX_PROGRESS_MOVES } from "../src/game/progress";
-import { dailySeed } from "../src/storage";
 import type {
   AccountRecords,
   CloudSave,
   PlayCheckpoint,
   LeaderboardEntry,
   PasskeyEntry,
-  Profile,
   ReplayMove,
   SaveSnapshot,
   SocialSession,
 } from "../src/social-types";
+import { dailySeed } from "../src/storage";
+import {
+  copyPasskeys,
+  createPasskeyProvider,
+  mutate,
+  newAuthenticator,
+  read,
+  register,
+  success,
+  test,
+  username,
+  type Actor,
+  type AuthResult,
+} from "./support/account";
+import { classicKey, navigation, nextMove, quickGame } from "./support/game";
+import { expect } from "./support/test";
 
-// These are public-surface integration tests, not an authentication bypass.
-// Chromium generates credentials and signs assertions; the application must
-// verify them and issue its ordinary HttpOnly session cookies. No DB access,
-// fake authentication responses, test-only endpoints, or pre-generated tokens.
-// Timing regressions delay only genuine, already-committed server responses.
-// Parent config must supply PUBLIC_ORIGIN, RP_ID and a clean DB path.
-// Every actor has a separate cookie jar/authenticator; UUID usernames also make
-// fullyParallel projects, retries and reruns independent of one another.
-type ApiResult<T> = { status: number; body: T; cacheControl: string | null };
-type AuthResult = { user: Profile; csrfToken: string };
-type Actor = {
-  context: BrowserContext;
-  page: Page;
-  cdp: CDPSession;
-  authenticatorId: string;
-  session: SocialSession;
-};
-type MakeActor = (options?: {
-  serviceWorkers?: "allow" | "block";
-}) => Promise<Actor>;
-
-const test = base.extend<{ makeActor: MakeActor }>({
-  makeActor: async ({ browser, browserName, baseURL, contextOptions }, use) => {
-    expect(browserName, "Real passkey tests require Chromium CDP").toBe(
-      "chromium",
-    );
-    const contexts: BrowserContext[] = [];
-    await use(async (options) => {
-      const context = await browser.newContext({
-        ...contextOptions,
-        baseURL,
-        // Isolate backend tests from the PWA's offline navigation/cache logic.
-        serviceWorkers: options?.serviceWorkers ?? "block",
-      });
-      contexts.push(context);
-      const provider = await createPasskeyProvider(context);
-      const result = await api<SocialSession>(provider.page, "session");
-      let session = success(result);
-      if (session.enabled && !session.csrfToken)
-        session = success(
-          await api<SocialSession>(provider.page, "session", "POST", {}),
-        );
-      expect(
-        session.enabled,
-        "Accounts must be enabled in E2E server config",
-      ).toBe(true);
-      expect(session.csrfToken).not.toBe("");
-      expect(session.user).toBeNull();
-      return { context, ...provider, session };
-    });
-    await Promise.all(contexts.map((context) => context.close()));
-  },
-});
-
-// Each page has its own CDP authenticator environment. Alternate providers
-// share the actor's cookie jar, but never copy or discard each other's keys.
-async function createPasskeyProvider(
-  context: BrowserContext,
-  hasUserVerification = true,
-): Promise<Pick<Actor, "page" | "cdp" | "authenticatorId">> {
-  const page = await context.newPage();
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  const authenticatorId = await newAuthenticator(cdp, hasUserVerification);
-  // GET is read-only. Initialize preauth explicitly in the actor/auth helpers,
-  // while exercising the real same-origin navigator.credentials browser API.
-  await page.goto("/api/social/session");
-  return { page, cdp, authenticatorId };
+/** Leaving the page flushes queued saves without waiting for the autosave delay. */
+async function flushSaves(page: Page) {
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 }
 
-async function newAuthenticator(cdp: CDPSession, hasUserVerification = true) {
-  const { authenticatorId } = await cdp.send(
-    "WebAuthn.addVirtualAuthenticator",
-    {
-      options: {
-        protocol: "ctap2",
-        transport: "internal",
-        hasResidentKey: true,
-        hasUserVerification,
-        isUserVerified: hasUserVerification,
-        automaticPresenceSimulation: true,
-      },
-    },
-  );
-  return authenticatorId;
+/** Saving can take several rounds, so keep flushing until the server agrees. */
+async function syncUntil(page: Page, check: () => Promise<void>) {
+  await expect(async () => {
+    await flushSaves(page);
+    await check();
+  }).toPass({ timeout: 20_000, intervals: [100, 250, 500] });
 }
-
-function username() {
-  return `e2e_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
-}
-
-async function api<T>(
-  page: Page,
-  path: string,
-  method = "GET",
-  body?: unknown,
-  csrfToken?: string,
-): Promise<ApiResult<T>> {
-  return page.evaluate(
-    async ({ path, method, body, csrfToken }) => {
-      const response = await fetch(`/api/social/${path}`, {
-        method,
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: {
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-          ...(csrfToken === undefined ? {} : { "x-csrf-token": csrfToken }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      return {
-        status: response.status,
-        body: await response.json(),
-        cacheControl: response.headers.get("cache-control"),
-      };
-    },
-    { path, method, body, csrfToken },
-  );
-}
-
-function success<T>(result: ApiResult<T>): T {
-  expect(result.status, JSON.stringify(result.body)).toBeGreaterThanOrEqual(
-    200,
-  );
-  expect(result.status, JSON.stringify(result.body)).toBeLessThan(300);
-  expect(result.cacheControl).toMatch(/\bno-store\b/);
-  return result.body;
-}
-
-function read<T>(actor: Actor, path: string) {
-  return api<T>(actor.page, path);
-}
-
-async function mutate<T>(
-  actor: Actor,
-  path: string,
-  body: unknown,
-  method = "POST",
-) {
-  if (
-    method === "POST" &&
-    (path === "register/options" || path === "login/options") &&
-    !actor.session.csrfToken
-  )
-    actor.session = success(
-      await api<SocialSession>(actor.page, "session", "POST", {}),
-    );
-  return api<T>(actor.page, path, method, body, actor.session.csrfToken);
-}
-
-async function createCredential(
-  actor: Actor,
-  options: PublicKeyCredentialCreationOptionsJSON,
-): Promise<RegistrationResponseJSON> {
-  await actor.page.bringToFront();
-  return actor.page.evaluate(async (options) => {
-    const credential = (await navigator.credentials.create({
-      publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
-    })) as PublicKeyCredential | null;
-    if (!credential) throw new Error("Browser did not create a passkey");
-    return credential.toJSON() as RegistrationResponseJSON;
-  }, options);
-}
-
-async function register(actor: Actor, name = username()) {
-  const options = success(
-    await mutate<PublicKeyCredentialCreationOptionsJSON>(
-      actor,
-      "register/options",
-      { username: name },
-    ),
-  );
-  expect(options.authenticatorSelection?.userVerification).toBe("required");
-  expect(
-    options.authenticatorSelection?.residentKey === "required" ||
-      options.authenticatorSelection?.requireResidentKey === true,
-  ).toBe(true);
-  const response = await createCredential(actor, options);
-  expect(
-    Buffer.from(response.response.authenticatorData, "base64url")[32] & 0x04,
-  ).toBe(0x04);
-  const auth = success(
-    await mutate<AuthResult>(actor, "register/verify", {
-      response,
-      label: "E2E resident passkey",
-    }),
-  );
-  expect(auth.user.username).toBe(name);
-  expect(auth.user.id).not.toBe("");
-  expect(auth.csrfToken).not.toBe(actor.session.csrfToken);
-  actor.session = { enabled: true, ...auth };
-  return { user: auth.user, response };
-}
-
-async function copyPasskeys(source: Actor, destination: Actor) {
-  const { credentials } = await source.cdp.send("WebAuthn.getCredentials", {
-    authenticatorId: source.authenticatorId,
-  });
-  expect(credentials.length).toBeGreaterThan(0);
-  for (const credential of credentials) {
-    expect(credential.isResidentCredential).toBe(true);
-    expect(credential.rpId).toBe(new URL(source.page.url()).hostname);
-    expect(credential.userHandle).toBeTruthy();
-    await destination.cdp.send("WebAuthn.addCredential", {
-      authenticatorId: destination.authenticatorId,
-      credential,
-    });
-  }
-}
-
-function nextMove(state: GameState, avoid?: ReplayMove): ReplayMove {
-  for (let index = 0; index < state.tray.length; index++) {
-    const piece = state.tray[index];
-    if (!piece) continue;
-    for (let row = 0; row < BOARD_SIZE; row++) {
-      for (let col = 0; col < BOARD_SIZE; col++) {
-        if (
-          canPlace(state.board, piece, row, col) &&
-          !(avoid?.index === index && avoid.row === row && avoid.col === col)
-        )
-          return { index, row, col };
-      }
-    }
-  }
-  throw new Error("A nonterminal game must have a legal move");
-}
-
-const classicKey = "slop:alpha3:game:classic";
 
 async function localGame(
   page: Page,
@@ -309,6 +97,16 @@ async function playGameMove(
     `Score ${next.score}`,
   );
   return next;
+}
+
+async function playMoves(
+  page: Page,
+  game: GameState,
+  moves: ReplayMove[],
+  key = classicKey,
+) {
+  for (const move of moves) game = await playGameMove(page, game, move, key);
+  return game;
 }
 
 async function assertNoStoredSecrets(actor: Actor) {
@@ -385,14 +183,6 @@ async function registerThroughUI(actor: Actor, name = username()) {
   ).toBeVisible();
   actor.session = success(await read<SocialSession>(actor, "session"));
   await assertNoStoredSecrets(actor);
-}
-
-function navigation(page: Page) {
-  return page.getByRole("navigation", {
-    name: test.info().project.name.startsWith("phone")
-      ? "Mobile navigation"
-      : "Main navigation",
-  });
 }
 
 function isSaveWrite(request: { method(): string; url(): string }) {
@@ -500,350 +290,340 @@ function legacyGame(seed = 219781) {
   return placePiece(initial, move.index, move.row, move.col)!.state;
 }
 
-test("a normal signed-in New game saves, resumes after reload and ranks automatically at game over", async ({
-  makeActor,
-}) => {
-  test.setTimeout(90_000);
-  const actor = await makeActor();
-  const { user } = await register(actor);
-  const friend = await makeActor();
-  await register(friend);
-  success(
-    await mutate(actor, "friends", { username: friend.session.user!.username }),
-  );
-  const connection = success(
-    await read<{ friends: { id: string }[] }>(friend, "friends"),
-  ).friends[0];
-  success(await mutate(friend, "friends/accept", { id: connection.id }));
-  let friendGame = newGame(42);
-  const friendMoves: ReplayMove[] = [];
-  while (!friendGame.over) {
-    const move = nextMove(friendGame);
-    friendMoves.push(move);
-    friendGame = placePiece(friendGame, move.index, move.row, move.col)!.state;
-  }
-  const friendRun = success(
-    await mutate<PlayCheckpoint>(friend, "play/start", {
-      clientRunId: randomUUID(),
-      mode: "classic",
-      seed: 42,
-      rulesVersion: RULES_VERSION,
-    }),
-  );
-  success(
-    await mutate(friend, "play/progress", {
-      runId: friendRun.runId,
-      revision: 0,
-      mutationId: randomUUID(),
-      moves: friendMoves,
-    }),
-  );
-  // Historical device records are not account authority. Authentication still
-  // comes only from the genuine passkey ceremony above.
-  await actor.page.evaluate(() =>
-    localStorage.setItem(
-      "slop:alpha3:stats",
-      JSON.stringify({ best: 999999999, games: 99, lines: 8888, combo: 77 }),
-    ),
-  );
-  await openGame(actor, legacyGame());
-  await expect
-    .poll(async () => (await savedCloud(actor)).snapshot?.game)
-    .toEqual(legacyGame());
-  const starts: PlayCheckpoint[] = [];
-  const progress: {
-    runId: string;
-    revision: number;
-    mutationId: string;
-    moves: ReplayMove[];
-  }[] = [];
-  const manualRequests: string[] = [];
-  actor.page.on("request", (request) => {
-    const path = new URL(request.url()).pathname;
-    if (request.method() !== "POST") return;
-    if (path === "/api/social/play/progress")
-      progress.push(request.postDataJSON());
-    if (["/api/social/runs", "/api/social/scores"].includes(path))
-      manualRequests.push(path);
-  });
-  actor.page.on("response", async (response) => {
-    if (
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname === "/api/social/play/start" &&
-      response.ok()
-    )
-      starts.push((await response.json()) as PlayCheckpoint);
-  });
-  const issued = actor.page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname === "/api/social/play/start",
-  );
-  await actor.page
-    .getByRole("button", { name: "New game", exact: true })
-    .click();
-  await actor.page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Start a new game", exact: true })
-    .click();
-  const response = await issued;
-  expect(response.status()).toBe(200);
-  const run = (await response.json()) as PlayCheckpoint;
-  let game = newGame(run.seed);
-  expect(run).toMatchObject({
-    mode: "classic",
-    revision: 0,
-    state: game,
-    completed: false,
-  });
-  await expect.poll(() => localGame(actor.page)).toEqual(game);
-  await expect(actor.page.getByRole("dialog")).toHaveCount(0);
-  await expect(
-    actor.page.getByRole("button", { name: /start ranked|submit.*score/i }),
-  ).toHaveCount(0);
-  for (let count = 0; count < 3; count++)
-    game = await playGameMove(actor.page, game);
-  expect(game.over).toBe(false);
-  await expect
-    .poll(
-      async () =>
-        success(
-          await read<PlayCheckpoint>(
-            actor,
-            `play/checkpoint?runId=${run.runId}`,
-          ),
-        ).state,
-    )
-    .toEqual(game);
-  await expect
-    .poll(async () => (await savedCloud(actor)).snapshot)
-    .toMatchObject({
-      game,
-      checkpoint: { runId: run.runId, moves: game.moves },
-    });
-  await actor.page.reload();
-  await expect(actor.page.getByRole("grid")).toBeVisible();
-  await expect.poll(() => localGame(actor.page)).toEqual(game);
-  while (!game.over && game.moves < 200)
-    game = await playGameMove(actor.page, game);
-  expect(
-    game.over,
-    "Greedy UI play must reach game over within 200 placements",
-  ).toBe(true);
-  await expect(
-    actor.page.getByRole("region", { name: "That's a wrap." }),
-  ).toBeVisible();
-  await expect(
-    actor.page.getByRole("button", { name: /start ranked|submit.*score/i }),
-  ).toHaveCount(0);
-  await expect
-    .poll(
-      async () =>
-        success(
-          await read<PlayCheckpoint>(
-            actor,
-            `play/checkpoint?runId=${run.runId}`,
-          ),
-        ),
-      { timeout: 15_000 },
-    )
-    .toMatchObject({ completed: true, state: game });
-  const records: AccountRecords = {
-    best: game.score,
-    games: 1,
-    lines: game.lines,
-    combo: game.bestCombo,
-  };
-  await expect
-    .poll(async () => success(await read<AccountRecords>(actor, "records")))
-    .toEqual(records);
-  expect(progress.length).toBeGreaterThan(1);
-  for (const packet of progress) {
-    expect(packet.runId).toBe(run.runId);
-    expect(packet.moves.length).toBeGreaterThan(0);
-    expect(packet.moves.length).toBeLessThanOrEqual(MAX_PROGRESS_MOVES);
-    expect(Object.keys(packet).sort()).toEqual([
-      "moves",
-      "mutationId",
-      "revision",
-      "runId",
-    ]);
-  }
-  expect(new Set(starts.map((start) => start.runId))).toEqual(
-    new Set([run.runId]),
-  );
-  expect(manualRequests).toEqual([]);
-  const friendBoard = success(
-    await read<{ entries: LeaderboardEntry[] }>(
-      actor,
-      "leaderboard?mode=classic&scope=friends",
-    ),
-  );
-  const friendRank = friendBoard.entries.find(
-    (entry) => entry.user.id === user.id,
-  )!.rank;
-  const finish = actor.page.locator(".ranked-finish");
-  await expect(finish).toContainText(`#${friendRank} among friends`);
-  await expect(finish).toContainText(game.score.toLocaleString());
-  await finish.screenshot({
-    path: test.info().outputPath("ranked-finish.png"),
-  });
-  await actor.page.screenshot({
-    path: test.info().outputPath("ranked-finish-page.png"),
-    fullPage: true,
-  });
-  const noticeBox = (await finish.boundingBox())!;
-  const viewport = actor.page.viewportSize()!;
-  expect(noticeBox.x).toBeGreaterThanOrEqual(0);
-  expect(noticeBox.x + noticeBox.width).toBeLessThanOrEqual(viewport.width);
-  expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(viewport.height);
-  await finish
-    .getByRole("button", { name: "View leaderboard", exact: true })
-    .click();
-  const board = actor.page.getByRole("region", {
-    name: "Leaderboards",
-    exact: true,
-  });
-  await expect(board).toBeVisible();
-  await expect(actor.page.getByRole("dialog")).toHaveCount(0);
-  await expect(
-    board.getByRole("tab", { name: "Classic", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  await expect(
-    board
-      .getByRole("group", { name: "Players" })
-      .getByRole("button", { name: "Friends", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  const ownEntry = board
-    .getByRole("list", { name: "Top 50 scores" })
-    .getByRole("listitem")
-    .filter({ hasText: `${user.username} (you)` });
-  await expect(ownEntry).toHaveCount(1);
-  await expect(ownEntry.locator("b")).toHaveText(game.score.toLocaleString());
-  await expect(ownEntry.locator("small")).toHaveText(
-    `${game.lines.toLocaleString()} lines · ${game.moves.toLocaleString()} moves`,
-  );
-  await actor.page.goBack();
-  await expect(actor.page.getByRole("grid")).toBeVisible();
-  await expect(actor.page.locator(".ranked-finish")).toHaveCount(0);
-  await actor.page.reload();
-  await expect(
-    actor.page.getByRole("region", { name: "That's a wrap." }),
-  ).toBeVisible();
-  await openAccount(actor);
-  await expectCloudSaved(actor);
-  await closeAccount(actor);
-  await expect(actor.page.locator(".ranked-finish")).toHaveCount(0);
-  expect(await localGame(actor.page)).toEqual(game);
-  expect(success(await read<AccountRecords>(actor, "records"))).toEqual(
-    records,
-  );
-  await navigation(actor.page)
-    .getByRole("link", { name: "Records", exact: true })
-    .click();
-  const recordScreen = actor.page.getByRole("region", {
-    name: "Records",
-    exact: true,
-  });
-  await expect(recordScreen).toContainText("Your account records.");
-  for (const [label, value] of [
-    ["BEST SCORE", game.score.toLocaleString()],
-    ["BEST COMBO", `×${game.bestCombo}`],
-    ["LINES CLEARED", game.lines.toLocaleString()],
-    ["GAMES FINISHED", "1"],
-  ])
-    await expect(
-      recordScreen
-        .locator(".stats-grid > div")
-        .filter({ hasText: label })
-        .locator("strong"),
-    ).toHaveText(value);
-  await actor.page.goBack();
-  await expect(actor.page.getByRole("grid")).toBeVisible();
-  expect(await localGame(actor.page)).toEqual(game);
-});
-
-test("Friends and Leaderboards are navigable full screens, keep independent Daily tabs and preserve the board on Back", async ({
-  makeActor,
-}) => {
-  const actor = await makeActor();
-  const initial = legacyGame();
-  await openGame(actor, initial);
-  const game = await playGameMove(actor.page, initial);
-  await navigation(actor.page)
-    .getByRole("link", { name: "Friends", exact: true })
-    .click();
-  await expect(actor.page).toHaveURL(/\/friends$/);
-  await expect(
-    actor.page.getByRole("region", { name: "Friends", exact: true }),
-  ).toBeVisible();
-  await expect(actor.page.getByRole("grid")).toBeHidden();
-  await expect(actor.page.getByRole("dialog")).toHaveCount(0);
-  await actor.page.reload();
-  await expect(
-    actor.page.getByRole("region", { name: "Friends", exact: true }),
-  ).toBeVisible();
-  expect(await localGame(actor.page)).toEqual(game);
-  await navigation(actor.page)
-    .getByRole("link", { name: "Leaderboards", exact: true })
-    .click();
-  await expect(actor.page).toHaveURL(/\/leaderboards$/);
-  const board = actor.page.getByRole("region", {
-    name: "Leaderboards",
-    exact: true,
-  });
-  await expect(
-    board.getByRole("tab", { name: "Classic", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  await board.getByRole("tab", { name: "Daily", exact: true }).click();
-  await expect(
-    board.getByRole("tab", { name: "Daily", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  const dailyTabId = await board
-    .getByRole("tab", { name: "Daily", exact: true })
-    .getAttribute("id");
-  expect(dailyTabId).toBeTruthy();
-  await expect(board.getByRole("tabpanel")).toHaveAttribute(
-    "aria-labelledby",
-    dailyTabId!,
-  );
-  await expect(actor.page.getByRole("dialog")).toHaveCount(0);
-  expect(await localGame(actor.page)).toEqual(game);
-  await actor.page.goBack();
-  await expect(
-    actor.page.getByRole("region", { name: "Friends", exact: true }),
-  ).toBeVisible();
-  await actor.page.goBack();
-  await expect(actor.page.getByRole("grid")).toBeVisible();
-  expect(await localGame(actor.page)).toEqual(game);
-  await navigation(actor.page)
-    .getByRole("link", { name: "Daily", exact: true })
-    .click();
-  await expect(actor.page).toHaveURL(/\/daily$/);
-  await expect
-    .poll(() =>
-      actor.page.evaluate(
-        () => JSON.parse(localStorage.getItem("slop:alpha3:session")!).mode,
+test(
+  "a normal signed-in New game saves, resumes after reload and ranks automatically at game over",
+  { tag: "@phone" },
+  async ({ makeActor }) => {
+    const actor = await makeActor();
+    const { user } = await register(actor);
+    const friend = await makeActor();
+    await register(friend);
+    success(
+      await mutate(actor, "friends", {
+        username: friend.session.user!.username,
+      }),
+    );
+    const connection = success(
+      await read<{ friends: { id: string }[] }>(friend, "friends"),
+    ).friends[0];
+    success(await mutate(friend, "friends/accept", { id: connection.id }));
+    const friendRun = success(
+      await mutate<PlayCheckpoint>(friend, "play/start", {
+        clientRunId: randomUUID(),
+        mode: "classic",
+        seed: 42,
+        rulesVersion: RULES_VERSION,
+      }),
+    );
+    success(
+      await mutate(friend, "play/progress", {
+        runId: friendRun.runId,
+        revision: 0,
+        mutationId: randomUUID(),
+        moves: quickGame(newGame(42)),
+      }),
+    );
+    // Historical device records are not account authority. Authentication still
+    // comes only from the genuine passkey ceremony above.
+    await actor.page.evaluate(() =>
+      localStorage.setItem(
+        "slop:alpha3:stats",
+        JSON.stringify({ best: 999999999, games: 99, lines: 8888, combo: 77 }),
       ),
-    )
-    .toBe("daily");
-  await navigation(actor.page)
-    .getByRole("link", { name: "Leaderboards", exact: true })
-    .click();
-  // A navbar visit starts at Classic, independent of the current game mode.
-  await expect(
-    board.getByRole("tab", { name: "Classic", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  await actor.page.goBack();
-  await expect(actor.page.getByRole("grid")).toBeVisible();
-  await expect(actor.page.locator(".mode-label")).toHaveText("DAILY CHALLENGE");
-  expect(await localGame(actor.page)).toEqual(game);
-});
+    );
+    await openGame(actor, legacyGame());
+    await syncUntil(actor.page, async () =>
+      expect((await savedCloud(actor)).snapshot?.game).toEqual(legacyGame()),
+    );
+    const starts: PlayCheckpoint[] = [];
+    const progress: {
+      runId: string;
+      revision: number;
+      mutationId: string;
+      moves: ReplayMove[];
+    }[] = [];
+    const manualRequests: string[] = [];
+    actor.page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() !== "POST") return;
+      if (path === "/api/social/play/progress")
+        progress.push(request.postDataJSON());
+      if (["/api/social/runs", "/api/social/scores"].includes(path))
+        manualRequests.push(path);
+    });
+    actor.page.on("response", async (response) => {
+      if (
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/social/play/start" &&
+        response.ok()
+      )
+        starts.push((await response.json()) as PlayCheckpoint);
+    });
+    const issued = actor.page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/social/play/start",
+    );
+    await actor.page
+      .getByRole("button", { name: "New game", exact: true })
+      .click();
+    await actor.page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Start a new game", exact: true })
+      .click();
+    const response = await issued;
+    expect(response.status()).toBe(200);
+    const run = (await response.json()) as PlayCheckpoint;
+    let game = newGame(run.seed);
+    expect(run).toMatchObject({
+      mode: "classic",
+      revision: 0,
+      state: game,
+      completed: false,
+    });
+    await expect.poll(() => localGame(actor.page)).toEqual(game);
+    await expect(actor.page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      actor.page.getByRole("button", { name: /start ranked|submit.*score/i }),
+    ).toHaveCount(0);
+    const moves = quickGame(game);
+    // Everywhere else flushes explicitly; here the autosave delay must do it.
+    game = await playMoves(actor.page, game, moves.slice(0, 3));
+    expect(game.over).toBe(false);
+    await expect
+      .poll(
+        async () =>
+          success(
+            await read<PlayCheckpoint>(
+              actor,
+              `play/checkpoint?runId=${run.runId}`,
+            ),
+          ).state,
+        { timeout: 15_000 },
+      )
+      .toEqual(game);
+    await expect
+      .poll(async () => (await savedCloud(actor)).snapshot, { timeout: 15_000 })
+      .toMatchObject({
+        game,
+        checkpoint: { runId: run.runId, moves: game.moves },
+      });
+    await actor.page.reload();
+    await expect(actor.page.getByRole("grid")).toBeVisible();
+    await expect.poll(() => localGame(actor.page)).toEqual(game);
+    game = await playMoves(actor.page, game, moves.slice(3));
+    expect(game.over).toBe(true);
+    await expect(
+      actor.page.getByRole("region", { name: "That's a wrap." }),
+    ).toBeVisible();
+    await expect(
+      actor.page.getByRole("button", { name: /start ranked|submit.*score/i }),
+    ).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          success(
+            await read<PlayCheckpoint>(
+              actor,
+              `play/checkpoint?runId=${run.runId}`,
+            ),
+          ),
+        { timeout: 15_000 },
+      )
+      .toMatchObject({ completed: true, state: game });
+    const records: AccountRecords = {
+      best: game.score,
+      games: 1,
+      lines: game.lines,
+      combo: game.bestCombo,
+    };
+    await expect
+      .poll(async () => success(await read<AccountRecords>(actor, "records")))
+      .toEqual(records);
+    expect(progress.length).toBeGreaterThan(1);
+    for (const packet of progress) {
+      expect(packet.runId).toBe(run.runId);
+      expect(packet.moves.length).toBeGreaterThan(0);
+      expect(packet.moves.length).toBeLessThanOrEqual(MAX_PROGRESS_MOVES);
+      expect(Object.keys(packet).sort()).toEqual([
+        "moves",
+        "mutationId",
+        "revision",
+        "runId",
+      ]);
+    }
+    expect(new Set(starts.map((start) => start.runId))).toEqual(
+      new Set([run.runId]),
+    );
+    expect(manualRequests).toEqual([]);
+    const friendBoard = success(
+      await read<{ entries: LeaderboardEntry[] }>(
+        actor,
+        "leaderboard?mode=classic&scope=friends",
+      ),
+    );
+    const friendRank = friendBoard.entries.find(
+      (entry) => entry.user.id === user.id,
+    )!.rank;
+    const finish = actor.page.locator(".ranked-finish");
+    await expect(finish).toContainText(`#${friendRank} among friends`);
+    await expect(finish).toContainText(game.score.toLocaleString());
+    const noticeBox = (await finish.boundingBox())!;
+    const viewport = actor.page.viewportSize()!;
+    expect(noticeBox.x).toBeGreaterThanOrEqual(0);
+    expect(noticeBox.x + noticeBox.width).toBeLessThanOrEqual(viewport.width);
+    expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(viewport.height);
+    await finish
+      .getByRole("button", { name: "View leaderboard", exact: true })
+      .click();
+    const board = actor.page.getByRole("region", {
+      name: "Leaderboards",
+      exact: true,
+    });
+    await expect(board).toBeVisible();
+    await expect(actor.page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      board.getByRole("tab", { name: "Classic", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      board
+        .getByRole("group", { name: "Players" })
+        .getByRole("button", { name: "Friends", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    const ownEntry = board
+      .getByRole("list", { name: "Top 50 scores" })
+      .getByRole("listitem")
+      .filter({ hasText: `${user.username} (you)` });
+    await expect(ownEntry).toHaveCount(1);
+    await expect(ownEntry.locator("b")).toHaveText(game.score.toLocaleString());
+    await expect(ownEntry.locator("small")).toHaveText(
+      `${game.lines.toLocaleString()} lines · ${game.moves.toLocaleString()} moves`,
+    );
+    await actor.page.goBack();
+    await expect(actor.page.getByRole("grid")).toBeVisible();
+    await expect(actor.page.locator(".ranked-finish")).toHaveCount(0);
+    await actor.page.reload();
+    await expect(
+      actor.page.getByRole("region", { name: "That's a wrap." }),
+    ).toBeVisible();
+    await openAccount(actor);
+    await expectCloudSaved(actor);
+    await closeAccount(actor);
+    await expect(actor.page.locator(".ranked-finish")).toHaveCount(0);
+    expect(await localGame(actor.page)).toEqual(game);
+    expect(success(await read<AccountRecords>(actor, "records"))).toEqual(
+      records,
+    );
+    await navigation(actor.page)
+      .getByRole("link", { name: "Records", exact: true })
+      .click();
+    const recordScreen = actor.page.getByRole("region", {
+      name: "Records",
+      exact: true,
+    });
+    await expect(recordScreen).toContainText("Your account records.");
+    for (const [label, value] of [
+      ["BEST SCORE", game.score.toLocaleString()],
+      ["BEST COMBO", `×${game.bestCombo}`],
+      ["LINES CLEARED", game.lines.toLocaleString()],
+      ["GAMES FINISHED", "1"],
+    ])
+      await expect(
+        recordScreen
+          .locator(".stats-grid > div")
+          .filter({ hasText: label })
+          .locator("strong"),
+      ).toHaveText(value);
+    await actor.page.goBack();
+    await expect(actor.page.getByRole("grid")).toBeVisible();
+    expect(await localGame(actor.page)).toEqual(game);
+  },
+);
+
+test(
+  "Friends and Leaderboards are navigable full screens, keep independent Daily tabs and preserve the board on Back",
+  { tag: "@phone" },
+  async ({ makeActor }) => {
+    const actor = await makeActor();
+    const initial = legacyGame();
+    await openGame(actor, initial);
+    const game = await playGameMove(actor.page, initial);
+    await navigation(actor.page)
+      .getByRole("link", { name: "Friends", exact: true })
+      .click();
+    await expect(actor.page).toHaveURL(/\/friends$/);
+    await expect(
+      actor.page.getByRole("region", { name: "Friends", exact: true }),
+    ).toBeVisible();
+    await expect(actor.page.getByRole("grid")).toBeHidden();
+    await expect(actor.page.getByRole("dialog")).toHaveCount(0);
+    await actor.page.reload();
+    await expect(
+      actor.page.getByRole("region", { name: "Friends", exact: true }),
+    ).toBeVisible();
+    expect(await localGame(actor.page)).toEqual(game);
+    await navigation(actor.page)
+      .getByRole("link", { name: "Leaderboards", exact: true })
+      .click();
+    await expect(actor.page).toHaveURL(/\/leaderboards$/);
+    const board = actor.page.getByRole("region", {
+      name: "Leaderboards",
+      exact: true,
+    });
+    await expect(
+      board.getByRole("tab", { name: "Classic", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await board.getByRole("tab", { name: "Daily", exact: true }).click();
+    await expect(
+      board.getByRole("tab", { name: "Daily", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    const dailyTabId = await board
+      .getByRole("tab", { name: "Daily", exact: true })
+      .getAttribute("id");
+    expect(dailyTabId).toBeTruthy();
+    await expect(board.getByRole("tabpanel")).toHaveAttribute(
+      "aria-labelledby",
+      dailyTabId!,
+    );
+    await expect(actor.page.getByRole("dialog")).toHaveCount(0);
+    expect(await localGame(actor.page)).toEqual(game);
+    await actor.page.goBack();
+    await expect(
+      actor.page.getByRole("region", { name: "Friends", exact: true }),
+    ).toBeVisible();
+    await actor.page.goBack();
+    await expect(actor.page.getByRole("grid")).toBeVisible();
+    expect(await localGame(actor.page)).toEqual(game);
+    await navigation(actor.page)
+      .getByRole("link", { name: "Daily", exact: true })
+      .click();
+    await expect(actor.page).toHaveURL(/\/daily$/);
+    await expect
+      .poll(() =>
+        actor.page.evaluate(
+          () => JSON.parse(localStorage.getItem("slop:alpha3:session")!).mode,
+        ),
+      )
+      .toBe("daily");
+    await navigation(actor.page)
+      .getByRole("link", { name: "Leaderboards", exact: true })
+      .click();
+    // A navbar visit starts at Classic, independent of the current game mode.
+    await expect(
+      board.getByRole("tab", { name: "Classic", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await actor.page.goBack();
+    await expect(actor.page.getByRole("grid")).toBeVisible();
+    await expect(actor.page.locator(".mode-label")).toHaveText(
+      "DAILY CHALLENGE",
+    );
+    expect(await localGame(actor.page)).toEqual(game);
+  },
+);
 
 test("signed-in Daily and challenge choices are not replaced by older cloud seeds", async ({
   makeActor,
 }) => {
-  test.setTimeout(60_000);
   const actor = await makeActor();
   await register(actor);
   const yesterday = new Date();
@@ -867,14 +647,12 @@ test("signed-in Daily and challenge choices are not replaced by older cloud seed
     .getByRole("link", { name: "Daily", exact: true })
     .click();
   const today = dailySeed();
-  await expect
-    .poll(
-      async () =>
-        success(await read<CloudSave>(actor, "save?mode=daily")).snapshot?.game
-          .seed,
-      { timeout: 15_000 },
-    )
-    .toBe(today);
+  await syncUntil(actor.page, async () =>
+    expect(
+      success(await read<CloudSave>(actor, "save?mode=daily")).snapshot?.game
+        .seed,
+    ).toBe(today),
+  );
   await expect(actor.page.locator(".mode-label")).toHaveText("DAILY CHALLENGE");
   await expect
     .poll(() =>
@@ -890,14 +668,12 @@ test("signed-in Daily and challenge choices are not replaced by older cloud seed
   for (const seed of [711, 912]) {
     await actor.page.goto(`/challenge/${seed}`);
     await expect(actor.page.getByRole("grid")).toBeVisible();
-    await expect
-      .poll(
-        async () =>
-          success(await read<CloudSave>(actor, "save?mode=challenge")).snapshot
-            ?.game.seed,
-        { timeout: 15_000 },
-      )
-      .toBe(seed);
+    await syncUntil(actor.page, async () =>
+      expect(
+        success(await read<CloudSave>(actor, "save?mode=challenge")).snapshot
+          ?.game.seed,
+      ).toBe(seed),
+    );
     await expect(actor.page).toHaveURL(new RegExp(`/challenge/${seed}$`));
     await expect(actor.page.locator(".mode-label")).toHaveText(
       "FRIEND CHALLENGE",
@@ -913,31 +689,28 @@ test("signed-in Daily and challenge choices are not replaced by older cloud seed
 test("a Classic tab cannot prune another tab's newer Daily journal or offline terminal result", async ({
   makeActor,
 }) => {
-  test.setTimeout(90_000);
   const actor = await makeActor();
   await register(actor);
   await actor.page.goto("/");
   await expect(actor.page.getByRole("grid")).toBeVisible();
   const classic = await localGame(actor.page);
   expect(classic).not.toBeNull();
-  await expect
-    .poll(async () => (await savedCloud(actor)).snapshot?.game)
-    .toEqual(classic);
+  await syncUntil(actor.page, async () =>
+    expect((await savedCloud(actor)).snapshot?.game).toEqual(classic),
+  );
   const dailyPage = await actor.context.newPage();
   const seed = dailySeed();
   const key = `slop:alpha3:game:daily:${seed}`;
   await dailyPage.goto(`/daily?seed=${seed}`);
   await expect(dailyPage.getByRole("grid")).toBeVisible();
   let game = newGame(seed);
-  for (let i = 0; i < 3 && !game.over; i++)
-    game = await playGameMove(dailyPage, game, nextMove(game), key);
-  await expect
-    .poll(
-      async () =>
-        success(await read<CloudSave>(actor, "save?mode=daily")).snapshot?.game,
-      { timeout: 15_000 },
-    )
-    .toEqual(game);
+  const moves = quickGame(game);
+  game = await playMoves(dailyPage, game, moves.slice(0, 3), key);
+  await syncUntil(dailyPage, async () =>
+    expect(
+      success(await read<CloudSave>(actor, "save?mode=daily")).snapshot?.game,
+    ).toEqual(game),
+  );
   const linkKey = `slop:social:v1:automation:local:daily:${seed}`;
   const journalId = await dailyPage.evaluate(
     (key) => JSON.parse(localStorage.getItem(key)!).journalId,
@@ -951,8 +724,7 @@ test("a Classic tab cannot prune another tab's newer Daily journal or offline te
     });
   await sweep();
   await actor.context.setOffline(true);
-  while (!game.over && game.moves < 8)
-    game = await playGameMove(dailyPage, game, nextMove(game), key);
+  game = await playMoves(dailyPage, game, moves.slice(3, 4), key);
   await sweep();
   expect(
     await dailyPage.evaluate(
@@ -966,25 +738,19 @@ test("a Classic tab cannot prune another tab's newer Daily journal or offline te
       journalId,
     ),
   ).not.toBeNull();
-  while (!game.over && game.moves < 200)
-    game = await playGameMove(dailyPage, game, nextMove(game), key);
+  game = await playMoves(dailyPage, game, moves.slice(4), key);
   expect(game.over).toBe(true);
   await actor.context.setOffline(false);
   await dailyPage.evaluate(() => window.dispatchEvent(new Event("online")));
   await sweep();
-  await expect
-    .poll(
-      async () =>
-        success(await read<CloudSave>(actor, "save?mode=daily")).snapshot?.game,
-      { timeout: 20_000 },
-    )
-    .toEqual(game);
-  await expect
-    .poll(
-      async () => success(await read<AccountRecords>(actor, "records")).games,
-      { timeout: 15_000 },
-    )
-    .toBe(1);
+  await syncUntil(dailyPage, async () =>
+    expect(
+      success(await read<CloudSave>(actor, "save?mode=daily")).snapshot?.game,
+    ).toEqual(game),
+  );
+  await syncUntil(dailyPage, async () =>
+    expect(success(await read<AccountRecords>(actor, "records")).games).toBe(1),
+  );
   expect(await localGame(actor.page)).toEqual(classic);
   expect((await savedCloud(actor)).snapshot?.game).toEqual(classic);
 });
@@ -992,7 +758,6 @@ test("a Classic tab cannot prune another tab's newer Daily journal or offline te
 test("passkey login resumes cloud without a chooser and genuine divergence offers only human game choices", async ({
   makeActor,
 }) => {
-  test.setTimeout(60_000);
   const first = await makeActor();
   const second = await makeActor();
   const initial = legacyGame();
@@ -1000,9 +765,9 @@ test("passkey login resumes cloud without a chooser and genuine divergence offer
   await openAccount(first);
   await registerThroughUI(first);
   const owner = first.session.user!;
-  await expect
-    .poll(async () => (await savedCloud(first)).snapshot?.game)
-    .toEqual(initial);
+  await syncUntil(first.page, async () =>
+    expect((await savedCloud(first)).snapshot?.game).toEqual(initial),
+  );
   await closeAccount(first);
   const guest = legacyGame(99182);
   await openGame(second, guest);
@@ -1017,7 +782,9 @@ test("passkey login resumes cloud without a chooser and genuine divergence offer
     )
     .toEqual(owner);
   second.session = success(await read<SocialSession>(second, "session"));
-  await expect.poll(() => localGame(second.page)).toEqual(initial);
+  await syncUntil(second.page, async () =>
+    expect(await localGame(second.page)).toEqual(initial),
+  );
   await expectCloudSaved(second);
   expect(await archives(second.page)).toContainEqual(
     expect.objectContaining({
@@ -1027,9 +794,9 @@ test("passkey login resumes cloud without a chooser and genuine divergence offer
   await closeAccount(second);
   const firstMove = nextMove(initial);
   const remoteProgress = await playGameMove(first.page, initial, firstMove);
-  await expect
-    .poll(async () => (await savedCloud(first)).snapshot?.game)
-    .toEqual(remoteProgress);
+  await syncUntil(first.page, async () =>
+    expect((await savedCloud(first)).snapshot?.game).toEqual(remoteProgress),
+  );
   const remote = await savedCloud(first);
   const conflicted = second.page.waitForResponse(
     (response) => isSaveWrite(response.request()) && response.status() === 409,
@@ -1040,6 +807,7 @@ test("passkey login resumes cloud without a chooser and genuine divergence offer
     nextMove(initial, firstMove),
   );
   expect(localProgress).not.toEqual(remoteProgress);
+  await flushSaves(second.page);
   expect(await (await conflicted).json()).toMatchObject({
     code: "SAVE_CONFLICT",
   });
@@ -1062,9 +830,6 @@ test("passkey login resumes cloud without a chooser and genuine divergence offer
   await expect(dialog).not.toContainText(
     /revision|CAS|mutation|sync procedure|confirm resume/i,
   );
-  await second.page.screenshot({
-    path: test.info().outputPath("save-conflict.png"),
-  });
   expect(await localGame(second.page)).toEqual(localProgress);
   expect(await savedCloud(first)).toEqual(remote);
   await dialog
@@ -1087,9 +852,9 @@ test("passkey login resumes cloud without a chooser and genuine divergence offer
     remoteProgress,
     remoteMove,
   );
-  await expect
-    .poll(async () => (await savedCloud(first)).snapshot?.game)
-    .toEqual(newerRemote);
+  await syncUntil(first.page, async () =>
+    expect((await savedCloud(first)).snapshot?.game).toEqual(newerRemote),
+  );
   const secondConflict = second.page.waitForResponse(
     (response) => isSaveWrite(response.request()) && response.status() === 409,
   );
@@ -1098,14 +863,15 @@ test("passkey login resumes cloud without a chooser and genuine divergence offer
     remoteProgress,
     nextMove(remoteProgress, remoteMove),
   );
+  await flushSaves(second.page);
   await secondConflict;
   await openAccount(second);
   await dialog
     .getByRole("button", { name: "Keep this game", exact: true })
     .click();
-  await expect
-    .poll(async () => (await savedCloud(second)).snapshot?.game)
-    .toEqual(kept);
+  await syncUntil(second.page, async () =>
+    expect((await savedCloud(second)).snapshot?.game).toEqual(kept),
+  );
   await expectCloudSaved(second);
   expect(await localGame(second.page)).toEqual(kept);
   expect(await archives(second.page)).toContainEqual(
@@ -1119,7 +885,6 @@ test("passkey login resumes cloud without a chooser and genuine divergence offer
 test("sign-out restores the guest game and a different account never inherits the old owner's save or checkpoint", async ({
   makeActor,
 }) => {
-  test.setTimeout(60_000);
   const owner = await makeActor();
   const device = await makeActor();
   await register(owner);
@@ -1143,7 +908,9 @@ test("sign-out restores the guest game and a different account never inherits th
   await dialog
     .getByRole("button", { name: "Sign in with a passkey", exact: true })
     .click();
-  await expect.poll(() => localGame(device.page)).toEqual(ownedGame);
+  await syncUntil(device.page, async () =>
+    expect(await localGame(device.page)).toEqual(ownedGame),
+  );
   await expectCloudSaved(device);
   device.session = success(await read<SocialSession>(device, "session"));
   const oldUser = device.session.user!;
@@ -1172,9 +939,9 @@ test("sign-out restores the guest game and a different account never inherits th
   });
   await registerThroughUI(device);
   expect(device.session.user!.id).not.toBe(oldUser.id);
-  await expect
-    .poll(async () => (await savedCloud(device)).snapshot?.game)
-    .toEqual(guest);
+  await syncUntil(device.page, async () =>
+    expect((await savedCloud(device)).snapshot?.game).toEqual(guest),
+  );
   expect(uploads.length).toBeGreaterThan(0);
   for (const snapshot of uploads) {
     expect(snapshot.game.seed).not.toBe(ownedGame.seed);
@@ -1198,9 +965,9 @@ test("sign-out restores the guest game and a different account never inherits th
       async () => success(await read<SocialSession>(device, "session")).user,
     )
     .toEqual(nextUser);
-  await expect
-    .poll(async () => (await savedCloud(device)).snapshot?.game)
-    .toEqual(guest);
+  await syncUntil(device.page, async () =>
+    expect((await savedCloud(device)).snapshot?.game).toEqual(guest),
+  );
   expect(await savedCloud(owner)).toEqual(owned);
   expect(
     uploads.some((snapshot) => snapshot.game.seed === ownedGame.seed),
@@ -1211,7 +978,6 @@ test("sign-out restores the guest game and a different account never inherits th
 test("same-user passkey re-verification retries an ambiguously committed autosave with its original mutation ID", async ({
   makeActor,
 }) => {
-  test.setTimeout(60_000);
   const actor = await makeActor();
   const { user } = await register(actor);
   const passkeys = success(
@@ -1220,9 +986,12 @@ test("same-user passkey re-verification retries an ambiguously committed autosav
   const initial = legacyGame();
   await openGame(actor, initial);
   await openAccount(actor);
-  await expect
-    .poll(async () => await savedCloud(actor))
-    .toMatchObject({ revision: 1, snapshot: { game: initial } });
+  await syncUntil(actor.page, async () =>
+    expect(await savedCloud(actor)).toMatchObject({
+      revision: 1,
+      snapshot: { game: initial },
+    }),
+  );
   await expectCloudSaved(actor);
   await closeAccount(actor);
 
@@ -1272,9 +1041,12 @@ test("same-user passkey re-verification retries an ambiguously committed autosav
   await actor.page.route("**/api/social/save?mode=classic", saveRoute);
   try {
     const progress = await playGameMove(actor.page, initial);
-    await expect
-      .poll(() => attempts[0]?.result, { timeout: 10_000 })
-      .toMatchObject({ revision: 2, snapshot: { game: progress } });
+    await syncUntil(actor.page, async () =>
+      expect(attempts[0]?.result).toMatchObject({
+        revision: 2,
+        snapshot: { game: progress },
+      }),
+    );
     const first = attempts[0];
     expect(first.status).toBe(200);
     expect(first.body).toEqual({
@@ -1298,9 +1070,9 @@ test("same-user passkey re-verification retries an ambiguously committed autosav
 
     // An ambiguous commit must replay the ORIGINAL revision, UUID and body
     // with the rotated CSRF token before attempting any newer save.
-    await expect
-      .poll(() => attempts[1]?.result, { timeout: 10_000 })
-      .toEqual(first.result);
+    await syncUntil(actor.page, async () =>
+      expect(attempts[1]?.result).toEqual(first.result),
+    );
     expect(attempts[1].status).toBe(200);
     expect(attempts[1].payload).toBe(first.payload);
     expect(attempts[1].body.mutationId).toBe(first.body.mutationId);
@@ -1311,11 +1083,12 @@ test("same-user passkey re-verification retries an ambiguously committed autosav
     await closeAccount(actor);
 
     const next = await playGameMove(actor.page, progress);
-    await expect
-      .poll(async () => await savedCloud(actor), {
-        timeout: 10_000,
-      })
-      .toMatchObject({ revision: 3, snapshot: { game: next } });
+    await syncUntil(actor.page, async () =>
+      expect(await savedCloud(actor)).toMatchObject({
+        revision: 3,
+        snapshot: { game: next },
+      }),
+    );
     await expect.poll(() => attempts[2]?.result?.revision).toBe(3);
     expect(attempts).toHaveLength(3);
     expect(attempts[2].status).toBe(200);
@@ -1350,7 +1123,6 @@ test("same-user passkey re-verification retries an ambiguously committed autosav
 test("same-user passkey re-verification in a second tab preserves the first tab's automatic save link", async ({
   makeActor,
 }) => {
-  test.setTimeout(60_000);
   const first = await makeActor();
   const { user } = await register(first);
   const initial = legacyGame();
@@ -1384,9 +1156,12 @@ test("same-user passkey re-verification in a second tab preserves the first tab'
   // cloud bindings are independent. No new consent/link action is performed.
   await first.page.bringToFront();
   await openAccount(first);
-  await expect
-    .poll(async () => await savedCloud(first))
-    .toMatchObject({ revision: 1, snapshot: { game: initial } });
+  await syncUntil(first.page, async () =>
+    expect(await savedCloud(first)).toMatchObject({
+      revision: 1,
+      snapshot: { game: initial },
+    }),
+  );
   await expectCloudSaved(first);
   await first.page.evaluate(() => {
     const observed = window as typeof window & {
@@ -1433,6 +1208,7 @@ test("same-user passkey re-verification in a second tab preserves the first tab'
     isSaveWrite(response.request()),
   );
   const progress = await playGameMove(first.page, initial);
+  await flushSaves(first.page);
   const saved = await saveResponse;
   expect(saved.status()).toBe(200);
   expect(saved.request().headers()["x-csrf-token"]).toBe(auth.csrfToken);
@@ -1440,9 +1216,12 @@ test("same-user passkey re-verification in a second tab preserves the first tab'
     revision: 2,
     snapshot: { game: progress },
   });
-  await expect
-    .poll(async () => await savedCloud(first))
-    .toMatchObject({ revision: 2, snapshot: { game: progress } });
+  await syncUntil(first.page, async () =>
+    expect(await savedCloud(first)).toMatchObject({
+      revision: 2,
+      snapshot: { game: progress },
+    }),
+  );
   expect(success(await read<SocialSession>(first, "session")).user).toEqual(
     user,
   );
@@ -1454,19 +1233,21 @@ test("same-user passkey re-verification in a second tab preserves the first tab'
 test("offline ordinary play remains playable and a finished game's outbox survives New game and reload", async ({
   makeActor,
 }) => {
-  test.setTimeout(90_000);
   const actor = await makeActor();
   await register(actor);
   let game = newGame(219781);
   await openGame(actor, game);
-  await expect
-    .poll(async () => (await savedCloud(actor)).snapshot?.checkpoint)
-    .toMatchObject({ runId: expect.any(String), revision: 0, moves: 0 });
+  await syncUntil(actor.page, async () =>
+    expect((await savedCloud(actor)).snapshot?.checkpoint).toMatchObject({
+      runId: expect.any(String),
+      revision: 0,
+      moves: 0,
+    }),
+  );
   const runId = (await savedCloud(actor)).snapshot!.checkpoint!.runId;
   await actor.context.setOffline(true);
   try {
-    while (!game.over && game.moves < 200)
-      game = await playGameMove(actor.page, game);
+    game = await playMoves(actor.page, game, quickGame(game));
     expect(game.over).toBe(true);
     await actor.page
       .getByRole("button", { name: "Let's go again", exact: true })
@@ -1479,28 +1260,24 @@ test("offline ordinary play remains playable and a finished game's outbox surviv
     await actor.page.reload();
     await expect(actor.page.getByRole("grid")).toBeVisible();
     await expect.poll(() => localGame(actor.page)).toEqual(next);
-    await expect
-      .poll(
-        async () =>
-          success(
-            await read<PlayCheckpoint>(actor, `play/checkpoint?runId=${runId}`),
-          ),
-        { timeout: 20_000 },
-      )
-      .toMatchObject({ completed: true, state: game });
-    await expect
-      .poll(async () => success(await read<AccountRecords>(actor, "records")))
-      .toEqual({
+    await syncUntil(actor.page, async () =>
+      expect(
+        success(
+          await read<PlayCheckpoint>(actor, `play/checkpoint?runId=${runId}`),
+        ),
+      ).toMatchObject({ completed: true, state: game }),
+    );
+    await syncUntil(actor.page, async () =>
+      expect(success(await read<AccountRecords>(actor, "records"))).toEqual({
         best: game.score,
         games: 1,
         lines: game.lines,
         combo: game.bestCombo,
-      });
-    await expect
-      .poll(async () => (await savedCloud(actor)).snapshot?.game, {
-        timeout: 15_000,
-      })
-      .toEqual(next);
+      }),
+    );
+    await syncUntil(actor.page, async () =>
+      expect((await savedCloud(actor)).snapshot?.game).toEqual(next),
+    );
     expect(await localGame(actor.page)).toEqual(next);
     await expect(
       actor.page.getByRole("button", { name: /submit.*score|start ranked/i }),
@@ -1513,7 +1290,6 @@ test("offline ordinary play remains playable and a finished game's outbox surviv
 test("signed-in production PWA reloads and saves offline without caching account data", async ({
   makeActor,
 }) => {
-  test.setTimeout(90_000);
   const actor = await makeActor({ serviceWorkers: "allow" });
   // CDP's WebAuthn session can reset Chromium's online flag on an SW reload.
   // Keep the page's network state aligned with context-wide network blocking.
@@ -1537,9 +1313,9 @@ test("signed-in production PWA reloads and saves offline without caching account
   await expect
     .poll(() => actor.page.evaluate(() => !!navigator.serviceWorker.controller))
     .toBe(true);
-  await expect
-    .poll(async () => (await savedCloud(actor)).snapshot?.game)
-    .toEqual(game);
+  await syncUntil(actor.page, async () =>
+    expect((await savedCloud(actor)).snapshot?.game).toEqual(game),
+  );
   await setOffline(true);
   try {
     game = await playGameMove(actor.page, game);
@@ -1580,9 +1356,6 @@ test("signed-in production PWA reloads and saves offline without caching account
     await expect(
       board.getByRole("list", { name: "Top 50 scores" }),
     ).toHaveCount(0);
-    await board.screenshot({
-      path: test.info().outputPath("offline-leaderboard.png"),
-    });
     await navigation(actor.page)
       .getByRole("link", { name: "Classic", exact: true })
       .click();
@@ -1591,11 +1364,9 @@ test("signed-in production PWA reloads and saves offline without caching account
     await setOffline(false);
   }
   await actor.page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect
-    .poll(async () => (await savedCloud(actor)).snapshot?.game, {
-      timeout: 20_000,
-    })
-    .toEqual(game);
+  await syncUntil(actor.page, async () =>
+    expect((await savedCloud(actor)).snapshot?.game).toEqual(game),
+  );
   const checkpoint = (await savedCloud(actor)).snapshot!.checkpoint!;
   expect(
     success(
@@ -1612,7 +1383,6 @@ test("protected passkey actions prompt only when needed and resume without a ver
   makeActor,
   request: verification,
 }) => {
-  test.setTimeout(60_000);
   const actor = await makeActor();
   await actor.page.goto("/");
   const dialog = await openAccount(actor);
@@ -1688,9 +1458,6 @@ test("protected passkey actions prompt only when needed and resume without a ver
   await expect(dialog).not.toContainText("Passkey verified");
   await actor.page.unroute("**/api/social/login/verify");
   await actor.page.unroute("**/api/social/passkeys");
-  await dialog.screenshot({
-    path: test.info().outputPath("account-actions.png"),
-  });
   await requireRecentPasskey(actor, "logout-all");
   await dialog
     .getByRole("button", { name: "Sign out everywhere", exact: true })

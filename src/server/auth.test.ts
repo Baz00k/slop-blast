@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { eq, isNotNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { newGame } from "../game/engine";
 import { openDatabase } from "./db/client";
 import {
   challenges,
@@ -46,7 +48,9 @@ describe("real WebAuthn registration and discoverable sign-in", () => {
     expect(actor.cookie).toMatch(/^__Host-slop-preauth=/);
     expect(actor.csrfToken).toHaveLength(43);
     for (const headers of [
+      { Origin: "" },
       { Origin: "https://evil.example" },
+      { Origin: "https://game.example.evil.example" },
       { Origin: "https://game.example/" },
       { "x-csrf-token": "bad" },
       { "x-csrf-token": "é".repeat(43) },
@@ -605,6 +609,12 @@ describe("session and passkey lifecycle", () => {
   });
   it("logout-all revokes every session and pending ceremony; logout does not leave an auth cookie", async () => {
     const key = await actor.register("Alice");
+    const saved = await actor.request("PUT", "save", {
+      revision: 0,
+      mutationId: randomUUID(),
+      snapshot: { version: 1, mode: "classic", game: newGame(772) },
+    });
+    expect(saved.status).toBe(200);
     const second = new TestActor(api);
     await second.init();
     await second.login(key);
@@ -629,6 +639,11 @@ describe("session and passkey lifecycle", () => {
         .from(users)
         .get()!.authGeneration,
     ).toBe(1);
+    const returning = new TestActor(api);
+    expect((await returning.login(key)).status).toBe(200);
+    expect(await (await returning.request("GET", "save")).json()).toEqual(
+      await saved.json(),
+    );
   });
   it("bounds active sessions and rejects duplicate cookies", async () => {
     const key = await actor.register("Alice");

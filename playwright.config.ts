@@ -1,48 +1,43 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
-if (!Number.isInteger(port) || port < 1 || port > 65535)
-  throw new Error("PLAYWRIGHT_PORT must be an integer between 1 and 65535.");
-const baseURL = `http://localhost:${port}`;
+const ci = !!process.env.CI;
 
+// Each worker starts its own server; see e2e/support/test.ts.
 export default defineConfig({
   testDir: "./e2e",
+  globalSetup: "./e2e/support/build.ts",
   fullyParallel: true,
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
-  workers: 2,
-  timeout: 30_000,
-  globalTimeout: process.env.CI ? 8 * 60_000 : undefined,
-  expect: { timeout: 5_000 },
+  forbidOnly: ci,
+  retries: ci ? 1 : 0,
+  workers: 4,
+  timeout: 45_000,
+  globalTimeout: ci ? 8 * 60_000 : undefined,
+  // Shared runners stall for seconds at a time. Waiting only costs failing tests.
+  expect: { timeout: 10_000 },
   outputDir: "test-results",
-  reporter: [["list"], ["html", { open: "never" }]],
+  reporter: [
+    ["list"],
+    ["html", { open: "never" }],
+    // Annotates the run with flaky tests that a retry would otherwise hide.
+    ...(ci ? [["github"] as const] : []),
+  ],
   use: {
-    baseURL,
     serviceWorkers: "allow",
-    trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
+    trace: ci ? "on-first-retry" : "retain-on-failure",
     screenshot: "only-on-failure",
   },
+  // Desktop runs everything except touch-only tests. Phone runs only what depends
+  // on touch, viewport size or the mobile navigation.
   projects: [
-    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "phone-chromium", use: { ...devices["Pixel 7"] } },
-  ],
-  webServer: {
-    // CI downloads the exact build from this run; local runs still build first.
-    command:
-      process.env.PLAYWRIGHT_SKIP_BUILD === "1"
-        ? "node dist/server/server.js"
-        : "nub run build && node dist/server/server.js",
-    // Leave margin beyond srvx's own five-second graceful drain period.
-    gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
-    env: {
-      PORT: String(port),
-      HOST: "127.0.0.1",
-      PUBLIC_ORIGIN: baseURL,
-      RP_ID: "localhost",
-      DB_PATH: `/tmp/slop-social-e2e-${process.pid}.sqlite`,
+    {
+      name: "desktop-chromium",
+      grepInvert: /@phone-only/,
+      use: { ...devices["Desktop Chrome"] },
     },
-    url: baseURL,
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+    {
+      name: "phone-chromium",
+      grep: /@phone/,
+      use: { ...devices["Pixel 7"] },
+    },
+  ],
 });

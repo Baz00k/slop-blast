@@ -19,13 +19,17 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
 
 jobs:
-  quality:
+  # Everything else starts from this short job and runs in parallel.
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
     outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+      audit: ${{ steps.plan.outputs.audit }}
+      compose: ${{ steps.plan.outputs.compose }}
       browser: ${{ steps.plan.outputs.browser }}
       # Release images are built and smoke-tested by publish-images instead.
       container: ${{ steps.plan.outputs.container == 'true' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
@@ -52,6 +56,14 @@ jobs:
           [[ "$RELEASE_TAG" == "v$version" ]] ||
             { echo "::error::Tag $RELEASE_TAG must match package.json version $version"; exit 1; }
 
+  quality:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: nubjs/setup-nub@8c7bade1432a9acf9a7ad169aa7288713d046161 # v0
         with:
           nub-version: "0.9.6"
@@ -62,19 +74,40 @@ jobs:
       # itself, which would leave a required check pending forever.
       - run: nub run format:check
       - name: Audit production dependencies
-        if: steps.plan.outputs.audit == 'true'
+        if: needs.plan.outputs.audit == 'true'
         run: nub audit --prod
-      - name: Lint and unit/regression tests
-        if: steps.plan.outputs.checks == 'true'
+      - name: Lint
+        if: needs.plan.outputs.checks == 'true'
+        run: nub run lint
+      - name: Unit and script tests
+        if: needs.plan.outputs.checks == 'true'
         run: |
-          nub run lint
           nub run test
           nub run test:scripts
+      - name: Validate Compose examples
+        if: needs.plan.outputs.compose == 'true'
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml config --quiet
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.browser == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: nubjs/setup-nub@8c7bade1432a9acf9a7ad169aa7288713d046161 # v0
+        with:
+          nub-version: "0.9.6"
+          node-version-file: .nvmrc
+          cache-dependency-path: nub.lock
+      - run: nub ci
       - name: Build and typecheck once for all browser jobs
-        if: steps.plan.outputs.browser == 'true'
         run: nub run build
       - name: Share exact build (not a cross-run cache)
-        if: steps.plan.outputs.browser == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-build
@@ -82,30 +115,24 @@ jobs:
           # Match GitHub's failed-job rerun window; successful producers aren't rerun.
           retention-days: 30
           compression-level: 1
-      - name: Validate Compose examples
-        if: steps.plan.outputs.compose == 'true'
-        run: |
-          docker compose config --quiet
-          docker compose -f compose.yaml -f compose.build.yaml -f compose.local.yaml config --quiet
 
   browser:
-    needs: quality
-    if: needs.quality.outputs.browser == 'true'
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     strategy:
-      fail-fast: true
+      # Report both lanes, so one flaky engine cannot hide the other result.
+      fail-fast: false
       matrix:
         include:
-          - suite: chromium-1
-            engines: chromium
-            args: --config playwright.config.ts --shard=1/2
-          - suite: chromium-2
-            engines: chromium
-            args: --config playwright.config.ts --shard=2/2
+          # The runner image already has Chromium's libraries. Skipping apt also
+          # avoids slow mirrors, which have stalled this step for minutes.
+          - suite: chromium
+            install: chromium
+            config: playwright.config.ts
           - suite: cross-browser
-            engines: firefox webkit
-            args: --config playwright.cross-browser.config.ts
+            install: --with-deps firefox webkit
+            config: playwright.cross-browser.config.ts
     env:
       PLAYWRIGHT_SKIP_BUILD: "1"
     steps:
@@ -125,16 +152,15 @@ jobs:
       # Install only the engines in this lane (headless shell for Chromium).
       - name: Install required browser engines
         env:
-          ENGINES: ${{ matrix.engines }}
+          INSTALL: ${{ matrix.install }}
         run: |
-          read -r -a engines <<< "$ENGINES"
-          nub exec playwright install --with-deps --only-shell "${engines[@]}"
+          read -r -a install <<< "$INSTALL"
+          nub exec playwright install --only-shell "${install[@]}"
       - name: Browser tests
         env:
-          TEST_ARGS: ${{ matrix.args }}
-        run: |
-          read -r -a args <<< "$TEST_ARGS"
-          nub exec playwright test --max-failures=1 "${args[@]}"
+          CONFIG: ${{ matrix.config }}
+        # A few failures show whether a problem is isolated or widespread.
+        run: nub exec playwright test --max-failures=5 --config "$CONFIG"
       - name: Browser failure report and traces
         if: failure() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -147,8 +173,8 @@ jobs:
           retention-days: 7
 
   container:
-    needs: quality
-    if: needs.quality.outputs.container == 'true'
+    needs: plan
+    if: needs.plan.outputs.container == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -178,7 +204,7 @@ jobs:
   # Preserve the existing required-check name. A skipped optional lane is fine;
   # a failed/cancelled dependency must never produce a green aggregate check.
   check:
-    needs: [quality, browser, container]
+    needs: [plan, quality, build, browser, container]
     # A condition-skipped required job can count as success. Run the result
     # assertion even after cancellation so unfinished validation stays red.
     if: always()
@@ -191,9 +217,10 @@ jobs:
         run: |
           jq -e '
             all(.[]; .result == "success" or .result == "skipped") and
+            .plan.result == "success" and
             .quality.result == "success" and
-            (if .quality.outputs.browser == "true" then .browser.result == "success" else true end) and
-            (if .quality.outputs.container == "true" then .container.result == "success" else true end)
+            (if .plan.outputs.browser == "true" then .build.result == "success" and .browser.result == "success" else true end) and
+            (if .plan.outputs.container == "true" then .container.result == "success" else true end)
           ' <<< "$RESULTS"
 
   # Push only untagged digests here. Public version/SHA tags are assembled after

@@ -1,19 +1,84 @@
-import { expect, test } from "@playwright/test";
 import { newGame } from "../src/game/engine";
 import { SOCIAL_PREFIX } from "../src/social/proof";
+import { expect, test } from "./support/test";
 
-test("board, score animation, themed dialogs and switches work across engines", async ({
+test("score reels roll forward through a carry, a settled zero and an interruption", async ({
+  page,
+}) => {
+  const initial = newGame(12345);
+  initial.score = 99;
+  initial.tray = [1, 2, 3].map((color) => ({
+    id: `single-${color}`,
+    shape: [[1]],
+    color,
+  }));
+  await page.addInitScript((game) => {
+    localStorage.setItem("slop:alpha3:game:classic", JSON.stringify(game));
+  }, initial);
+  await page.goto("/");
+  await expect(page.getByRole("grid")).toBeVisible();
+  // Software-rendered engines can miss a whole 420ms roll. Stretch it so each
+  // roll waits to be inspected, then finish it explicitly.
+  await page.evaluate(() => {
+    const slow = new CSSStyleSheet();
+    slow.replaceSync(".score-reel-strip { transition-duration: 600s; }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, slow];
+  });
+  const place = async (turn: number) => {
+    // Keyboard activation avoids depending on engine-specific touch injection.
+    await page
+      .getByRole("button", { name: new RegExp(`^Piece ${turn},`) })
+      .press("Enter");
+    await page
+      .getByRole("gridcell", {
+        name: `Row 1, column ${turn}, empty`,
+        exact: true,
+      })
+      .press("Enter");
+    const score = page.getByRole("img", {
+      name: `Score ${99 + turn}`,
+      exact: true,
+    });
+    await expect(score).toBeVisible();
+    return score.locator(".score-reel");
+  };
+  // How many digits the units reel rolls. Engines may represent a settled zero
+  // at position 0 or just below 10.
+  const unitsTravel = (reels: Awaited<ReturnType<typeof place>>) =>
+    reels.last().evaluate((reel) => {
+      const [roll] = reel.querySelector(".score-reel-strip")!.getAnimations();
+      const frames = (roll.effect as KeyframeEffect).getKeyframes();
+      const [start, end] = [frames[0], frames.at(-1)!].map(
+        (frame) => new DOMMatrixReadOnly(String(frame.transform)).m42,
+      );
+      return (start - end) / reel.getBoundingClientRect().height;
+    });
+  const settledDigits = (reels: Awaited<ReturnType<typeof place>>) =>
+    reels.evaluateAll((elements) =>
+      elements.map((reel) => {
+        const strip = reel.querySelector(".score-reel-strip")!;
+        for (const roll of strip.getAnimations()) roll.finish();
+        const offset = new DOMMatrixReadOnly(getComputedStyle(strip).transform)
+          .m42;
+        return Math.round(-offset / reel.getBoundingClientRect().height) % 10;
+      }),
+    );
+  const carry = await place(1);
+  expect(await unitsTravel(carry)).toBeCloseTo(1, 1);
+  expect(await settledDigits(carry)).toEqual([1, 0, 0]);
+  const fromZero = await place(2);
+  expect(await unitsTravel(fromZero)).toBeCloseTo(1, 1);
+  // The unfinished roll has barely left zero, so the next one covers both steps.
+  const interrupted = await place(3);
+  expect(await unitsTravel(interrupted)).toBeCloseTo(2, 0);
+  expect(await settledDigits(interrupted)).toEqual([1, 0, 2]);
+});
+
+test("board layout, themes and switches work across engines", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const initial = newGame(12345);
-  initial.score = 99;
-  initial.tray[0] = { id: "single", shape: [[1]], color: 1 };
-  initial.tray[1] = { id: "next-single", shape: [[1]], color: 2 };
-  await page.addInitScript((game) => {
-    localStorage.setItem("slop:alpha3:game:classic", JSON.stringify(game));
-  }, initial);
   await page.goto("/");
   const board = page.getByRole("grid");
   await expect(board).toBeVisible();
@@ -22,67 +87,6 @@ test("board, score animation, themed dialogs and switches work across engines", 
   expect(Math.abs(box!.width - box!.height)).toBeLessThan(1);
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-
-  // Keyboard activation avoids depending on engine-specific touch injection.
-  await page.getByRole("button", { name: /^Piece 1,/ }).press("Enter");
-  await page
-    .getByRole("gridcell", { name: "Row 1, column 1, empty", exact: true })
-    .press("Enter");
-  const score = page.getByRole("img", { name: "Score 100", exact: true });
-  await expect(score).toBeVisible();
-  await expect
-    .poll(() =>
-      score.locator(".score-reel").evaluateAll((reels) =>
-        reels.every((reel) => {
-          const strip = reel.querySelector(".score-reel-strip")!;
-          const position =
-            -new DOMMatrixReadOnly(getComputedStyle(strip).transform).m42 /
-            reel.getBoundingClientRect().height;
-          return (
-            Math.abs(position - Math.round(position)) < 0.01 &&
-            Math.round(position) % 10 ===
-              Number(reel.getAttribute("data-digit"))
-          );
-        }),
-      ),
-    )
-    .toBe(true);
-
-  // After a completed rollover, the next transition must move forward one digit.
-  // Engines may represent the starting zero at position 0 or just below 10.
-  const units = score.locator('.score-reel[data-place="0"]');
-  await units.evaluate(async (reel) => {
-    const strip = reel.querySelector(".score-reel-strip")!;
-    await Promise.all(
-      strip.getAnimations().map((animation) => animation.finished),
-    );
-  });
-  await units.evaluate((reel) => {
-    const strip = reel.querySelector<HTMLElement>(".score-reel-strip")!;
-    strip.addEventListener(
-      "transitionrun",
-      () => {
-        const animation = strip.getAnimations()[0];
-        const frames = (animation.effect as KeyframeEffect).getKeyframes();
-        const start = new DOMMatrixReadOnly(String(frames[0].transform)).m42;
-        const end = new DOMMatrixReadOnly(String(frames.at(-1)!.transform)).m42;
-        const travel = (start - end) / reel.getBoundingClientRect().height;
-        reel.setAttribute("data-transition-travel", String(travel));
-      },
-      { once: true },
-    );
-  });
-  await page.getByRole("button", { name: /^Piece 2,/ }).press("Enter");
-  await page
-    .getByRole("gridcell", { name: "Row 1, column 2, empty", exact: true })
-    .press("Enter");
-  const nextUnits = page
-    .getByRole("img", { name: "Score 101", exact: true })
-    .locator('.score-reel[data-place="0"]');
-  await expect(nextUnits).toHaveAttribute("data-transition-travel");
-  expect(
-    Number(await nextUnits.getAttribute("data-transition-travel")),
-  ).toBeCloseTo(1, 2);
 
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("region", { name: "Settings", exact: true });
@@ -148,6 +152,7 @@ test("background identity checks preserve loaded results without refetching", as
   page,
 }) => {
   let reads = 0;
+  let sessionRequests = 0;
   let waitForRefresh: Promise<void> | undefined;
   await page.route("**/api/social/leaderboard?*", async (route) => {
     reads++;
@@ -168,6 +173,7 @@ test("background identity checks preserve loaded results without refetching", as
     });
   });
   await page.route("**/api/social/session", async (route) => {
+    sessionRequests++;
     await waitForRefresh;
     await route.continue();
   });
@@ -180,28 +186,27 @@ test("background identity checks preserve loaded results without refetching", as
   const initialReads = reads;
   for (const event of ["visibilitychange", "online"]) {
     let release!: () => void;
-    let requested!: () => void;
-    const sessionRequested = new Promise<void>((resolve) => {
-      requested = resolve;
-    });
     waitForRefresh = new Promise<void>((resolve) => {
       release = resolve;
     });
-    void page.waitForRequest("**/api/social/session").then(() => requested());
+    const before = sessionRequests;
     await results.evaluate((element) => {
       element.setAttribute("data-preserved", "true");
       element.setAttribute("tabindex", "0");
       (element as HTMLElement).focus();
     });
     try {
-      await page.evaluate(
-        (event) =>
-          (event === "visibilitychange" ? document : window).dispatchEvent(
-            new Event(event),
-          ),
-        event,
-      );
-      await sessionRequested;
+      // The app ignores the event while the previous check is still settling.
+      await expect(async () => {
+        await page.evaluate(
+          (event) =>
+            (event === "visibilitychange" ? document : window).dispatchEvent(
+              new Event(event),
+            ),
+          event,
+        );
+        expect(sessionRequests).toBeGreaterThan(before);
+      }).toPass();
       // Background checks keep the verified view and its controls stable.
       await expect(
         page.getByText("Refreshing your account connection…", { exact: true }),
@@ -249,10 +254,12 @@ test("background identity checks preserve loaded results without refetching", as
         ).ok,
     ),
   ).toBe(true);
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange")),
-  );
-  await expect.poll(() => reads).toBe(initialReads + 1);
+  await expect(async () => {
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    expect(reads).toBe(initialReads + 1);
+  }).toPass();
   await expect(results).toBeVisible();
   await expect(results).not.toHaveAttribute("data-preserved", "true");
 });
