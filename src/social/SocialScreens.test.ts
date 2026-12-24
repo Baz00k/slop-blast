@@ -1,7 +1,7 @@
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { newGame } from "../game/engine";
+import { newGame } from "../games/blast/engine";
 import type { AccountController } from "./useAccount";
 import SocialPanel, { type AccountSync } from "./SocialPanel";
 import { FriendsScreen, LeaderboardsScreen } from "./SocialScreens";

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame, placePiece } from "../game/engine";
-import type { PlayCheckpoint } from "../social-types";
+import { store } from "../games/testing/blast";
+import { newGame, placePiece, type GameState } from "../games/blast/engine";
+import type { PlayCheckpoint } from "../games/testing/blast";
 import { GameAutomation, type AutomationTransport } from "./automation";
 import { SocialError } from "./client";
 import { MemoryStorage, TestServer, terminal } from "./automation-test-support";
@@ -16,7 +17,7 @@ function setup(call?: AutomationTransport) {
   const server = new TestServer();
   let online = true;
   const changed = vi.fn();
-  const c = new GameAutomation("classic", newGame(42), {
+  const c = new GameAutomation(store, "classic", newGame(42), {
     call: call ?? server.call,
     replace: vi.fn(),
     changed,
@@ -29,10 +30,10 @@ function setup(call?: AutomationTransport) {
     setOnline: (value: boolean) => (online = value),
   };
 }
-const play = (c: GameAutomation) => {
+const play = (c: GameAutomation<GameState>) => {
   for (const s of steps) c.recordMove(s.before, s.after, s.move);
 };
-async function settle(c: GameAutomation) {
+async function settle(c: GameAutomation<GameState>) {
   for (let i = 0; i < 20 && c.needsWork(); i++) await c.retrySync();
 }
 function completed(runId: string): PlayCheckpoint {
@@ -97,7 +98,7 @@ describe("authoritative completion handoff", () => {
     expect(c.state.rankedFinish).not.toBeNull();
     c.dispose();
     for (let i = 0; i < 2; i++) {
-      const restored = new GameAutomation("classic", final, {
+      const restored = new GameAutomation(store, "classic", final, {
         call: server.call,
         replace: vi.fn(),
         changed: vi.fn(),
@@ -122,7 +123,7 @@ describe("authoritative completion handoff", () => {
     expect(c.state.rankedFinish).toBeNull();
     expect(server.records.games).toBe(1);
     c.dispose();
-    const restored = new GameAutomation("classic", final, {
+    const restored = new GameAutomation(store, "classic", final, {
       call: server.call,
       replace: vi.fn(),
       changed: vi.fn(),
@@ -132,7 +133,7 @@ describe("authoritative completion handoff", () => {
     await settle(restored);
     expect(restored.state.rankedFinish).toMatchObject({ score: final.score });
     restored.dispose();
-    const confirmed = new GameAutomation("classic", final, {
+    const confirmed = new GameAutomation(store, "classic", final, {
       call: server.call,
       replace: vi.fn(),
       changed: vi.fn(),

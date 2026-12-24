@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -86,9 +86,14 @@ test("converts a schema v4 database row for row into the Drizzle schema", async 
     .map((row) => row.name);
   assert.equal(tables.length, 15);
   for (const table of tables) {
+    const columns = converted
+      .prepare("SELECT name FROM pragma_table_info(?, 'legacy')")
+      .all(table)
+      .map((column) => `"${column.name}"`)
+      .join();
     const rows = (schema) =>
       converted
-        .prepare(`SELECT * FROM ${schema}."${table}" ORDER BY rowid`)
+        .prepare(`SELECT ${columns} FROM ${schema}."${table}" ORDER BY rowid`)
         .all();
     const copied = rows("main");
     assert.ok(copied.length > 0, table);
@@ -98,12 +103,24 @@ test("converts a schema v4 database row for row into the Drizzle schema", async 
     converted.prepare("PRAGMA main.foreign_key_check").all(),
     [],
   );
-  assert.equal(
+  for (const table of ["runs", "ranked_bests", "save_slots", "user_records"])
+    assert.deepEqual(
+      converted.prepare(`SELECT DISTINCT game_id FROM main.${table}`).all(),
+      [{ __proto__: null, game_id: "blast" }],
+      table,
+    );
+  const migrations = await readdir(new URL("drizzle/", root));
+  assert.deepEqual(
     converted
-      .prepare("SELECT count(*) AS n FROM main.__drizzle_migrations")
-      .get().n,
-    1,
+      .prepare("SELECT name FROM main.__drizzle_migrations ORDER BY id")
+      .all()
+      .map((row) => row.name),
+    migrations.sort(),
   );
+  assert.deepEqual((await readdir(directory)).sort(), [
+    "legacy.sqlite",
+    "next.sqlite",
+  ]);
   assert.throws(() =>
     converted.exec("INSERT INTO main.users VALUES ('u3','ALICE',0,3)"),
   );

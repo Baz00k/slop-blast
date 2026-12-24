@@ -1,11 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClientOnlyFn } from "@tanstack/react-start";
 import { lazy, Suspense } from "react";
+import { loadGame } from "../games/client";
+import { gameOfPath } from "../navigation";
 import { GameShell } from "../startup-shell";
 
 // The compiler removes this import from the server bundle altogether. Merely
 // skipping SSR would still evaluate its browser-only imports on the server.
-const Game = lazy(createClientOnlyFn(() => import("../game.client")));
+const App = lazy(
+  createClientOnlyFn(() => {
+    // The shell and the game it will show download together, not in turn. The
+    // shell asks for the same promise and reports a failed download.
+    loadGame(gameOfPath(location.pathname)).catch(() => {});
+    return import("../game.client");
+  }),
+);
 
 // Every page shares this layout, so the board, its save coordinator and the
 // account survive moving between pages. Child routes choose what it shows.
@@ -16,7 +25,7 @@ export const Route = createFileRoute("/_app")({
   pendingComponent: GameShell,
   component: () => (
     <Suspense fallback={<GameShell />}>
-      <Game />
+      <App />
     </Suspense>
   ),
 });

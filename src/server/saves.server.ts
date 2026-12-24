@@ -1,43 +1,40 @@
+import { DEFAULT_GAME, type Game } from "../games/game";
+import type { ServerGames } from "../games/server";
 import type { CloudSave, SaveSnapshot } from "../social-types";
-import { validateGameState } from "../game/engine";
-import { validateReplayMoves } from "../game/replay";
 import type { AuthService, Session } from "./auth.server";
 import type { Store } from "./db/store";
-import { canonical, fail, hash, object, uuid } from "./http.server";
+import {
+  canonical,
+  fail,
+  hash,
+  object,
+  requestedGame,
+  uuid,
+} from "./http.server";
 
-const GAME_FIELDS = [
-  "rulesVersion",
-  "board",
-  "tray",
-  "score",
-  "bestCombo",
-  "combo",
-  "movesSinceClear",
-  "moves",
-  "lines",
-  "seed",
-  "rng",
-  "round",
-  "over",
-];
 export function validateSnapshot(
+  game: Game,
   value: unknown,
 ): asserts value is SaveSnapshot {
-  object(value, ["version", "mode", "game"], ["proof", "checkpoint"]);
+  // Installed Blast clients read version 1 only, so Blast never leaves it.
+  if (game.legacy)
+    object(value, ["version", "mode", "game"], ["proof", "checkpoint"]);
+  else object(value, ["version", "gameId", "mode", "game"], ["checkpoint"]);
   if (
-    value.version !== 1 ||
-    !["classic", "daily", "challenge"].includes(value.mode as string)
+    value.version !== (game.legacy ? 1 : 2) ||
+    (!game.legacy && value.gameId !== game.id) ||
+    !Object.hasOwn(game.meta.modes, value.mode as string)
   )
     fail(400, "Unsupported save snapshot.", "SAVE_INVALID");
-  object(value.game, GAME_FIELDS);
-  if (!validateGameState(value.game))
+  if (
+    !game.validRun(value.game, value.mode as string) ||
+    (game.legacy && !game.legacy.exactState(value.game))
+  )
     fail(400, "Invalid saved game.", "SAVE_INVALID");
-  for (const piece of value.game.tray)
-    if (piece) object(piece, ["id", "shape", "color"]);
   if (Object.hasOwn(value, "proof")) {
     object(value.proof, ["runId", "moves"]);
     uuid(value.proof.runId);
-    if (!validateReplayMoves(value.proof.moves))
+    if (!game.legacy!.validateLog(value.proof.moves))
       fail(400, "Invalid ranked save proof.", "SAVE_INVALID");
   }
   if (Object.hasOwn(value, "checkpoint")) {
@@ -54,15 +51,20 @@ export function validateSnapshot(
   }
 }
 
-function saveMode(params: URLSearchParams): SaveSnapshot["mode"] | null {
+/** Only Blast has clients old enough to leave out the mode. */
+function saveSlot(games: ServerGames, params: URLSearchParams) {
+  const game = requestedGame(games, params.get("game"));
+  const mode = params.get("mode");
   if (
-    [...params.keys()].some((key) => key !== "mode") ||
+    [...params.keys()].some((key) => key !== "mode" && key !== "game") ||
     params.getAll("mode").length > 1 ||
-    (params.has("mode") &&
-      !["classic", "daily", "challenge"].includes(params.get("mode")!))
+    params.getAll("game").length > 1 ||
+    (mode === null
+      ? game.id !== DEFAULT_GAME
+      : !Object.hasOwn(game.meta.modes, mode))
   )
     fail(400, "Invalid save query.", "INVALID_QUERY");
-  return params.get("mode") as SaveSnapshot["mode"] | null;
+  return { game, mode };
 }
 
 export class SavesService {
@@ -72,10 +74,10 @@ export class SavesService {
     readonly now = Date.now,
   ) {}
   get(session: Session, params = new URLSearchParams()): CloudSave {
-    const mode = saveMode(params);
+    const { game, mode } = saveSlot(this.store.games, params);
     const user = this.auth.requireUser(session);
     const row = mode
-      ? this.store.saves.slot(user.userId, mode)
+      ? this.store.saves.slot(user.userId, game.id, mode)
       : this.store.saves.active(user.userId);
     if (!row) return { revision: 0, snapshot: null, updatedAt: null };
     const { snapshot } = row;
@@ -101,7 +103,7 @@ export class SavesService {
     body: unknown,
     params = new URLSearchParams(),
   ): CloudSave {
-    const mode = saveMode(params);
+    const { game, mode } = saveSlot(this.store.games, params);
     object(body, ["revision", "mutationId", "snapshot"]);
     if (
       !Number.isSafeInteger(body.revision) ||
@@ -111,8 +113,9 @@ export class SavesService {
       fail(400, "Invalid save revision.", "SAVE_INVALID");
     const revision = body.revision as number;
     const mutationId = uuid(body.mutationId);
-    validateSnapshot(body.snapshot);
-    let snapshot = body.snapshot;
+    const upload = body.snapshot;
+    validateSnapshot(game, upload);
+    let snapshot = upload;
     if (mode && mode !== snapshot.mode)
       fail(400, "Save mode does not match its snapshot.", "SAVE_INVALID");
     const fingerprint = hash(canonical({ revision, snapshot }));
@@ -140,6 +143,7 @@ export class SavesService {
         if (
           run &&
           (run.userId !== user.userId ||
+            run.gameId !== game.id ||
             run.mode !== snapshot.mode ||
             run.seed !== snapshot.game.seed ||
             run.rulesVersion !== snapshot.game.rulesVersion ||
@@ -162,6 +166,7 @@ export class SavesService {
           !row ||
           row.expiresAt <= this.now() ||
           row.userId !== user.userId ||
+          row.gameId !== game.id ||
           row.seed !== snapshot.game.seed ||
           row.mode !== snapshot.mode ||
           reference.moves !== snapshot.game.moves
@@ -198,7 +203,8 @@ export class SavesService {
           );
       }
       const current =
-        this.store.saves.slot(user.userId, snapshot.mode)?.revision ?? 0;
+        this.store.saves.slot(user.userId, game.id, snapshot.mode)?.revision ??
+        0;
       if (current !== revision)
         fail(
           409,
@@ -207,7 +213,13 @@ export class SavesService {
         );
       const updatedAt = this.now();
       const result = { revision: current + 1, snapshot, updatedAt };
-      this.store.saves.write(user.userId, snapshot, result.revision, updatedAt);
+      this.store.saves.write(
+        user.userId,
+        game.id,
+        snapshot,
+        result.revision,
+        updatedAt,
+      );
       // Retries for the latest 20 acknowledged mutations are retained for <=30 days.
       this.store.saves.addReceipt(
         user.userId,

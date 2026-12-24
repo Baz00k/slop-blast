@@ -15,8 +15,8 @@ import {
   newGame,
   placePiece,
   type GameState,
-} from "../src/game/engine";
-import { MAX_PROGRESS_MOVES } from "../src/game/progress";
+} from "../src/games/blast/engine";
+import { MAX_PROGRESS_MOVES } from "../src/games/game";
 import { dailySeed } from "../src/storage";
 import type {
   AccountRecords,
@@ -28,7 +28,7 @@ import type {
   ReplayMove,
   SaveSnapshot,
   SocialSession,
-} from "../src/social-types";
+} from "../src/games/testing/blast";
 
 // These are public-surface integration tests, not an authentication bypass.
 // Chromium generates credentials and signs assertions; the application must

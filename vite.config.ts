@@ -6,17 +6,23 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { generateSW, type GenerateSWOptions } from "workbox-build";
+import { gameChunks } from "./src/games/chunks.ts";
+
+const games = gameChunks();
 
 const workboxOptions = {
   globDirectory: "dist/client",
-  globPatterns: ["**/*.{js,css,html,svg,png,woff2,webmanifest}"],
+  // A file a game emits in any other format fails the build below.
+  globPatterns: [
+    "**/*.{js,css,html,svg,png,webp,woff2,json,mp3,m4a,ogg,wav,webmanifest}",
+  ],
   // Only the browser's install sheet shows these, so offline play skips them.
   globIgnores: ["screenshots/**"],
   navigateFallback: "/offline.html",
   // Every app page falls back to the offline shell; the client router then
   // loads whichever page the shell was not rendered for.
   navigateFallbackAllowlist: [
-    /^\/(?:daily|leaderboards|friends|records|account|settings|challenge\/\d{1,10})?(?:\?.*)?$/,
+    /^\/(?:daily|leaderboards|friends|records|account|settings|challenge\/\d{1,10}|play\/[a-z][a-z0-9-]*)?(?:\?.*)?$/,
   ],
   cleanupOutdatedCaches: true,
   runtimeCaching: [],
@@ -71,11 +77,14 @@ function offlineShell(): Plugin {
         const worker = await readFile("dist/client/sw.js", "utf8");
         if (
           !worker.includes("offline.html") ||
-          !worker.includes("game.client-")
+          !worker.includes("assets/shell-")
         )
           throw new Error(
             "Offline precache is missing the shell or lazy game bundle",
           );
+        const missing = await games.missingFrom(worker, "dist/client/assets");
+        if (missing.length)
+          throw new Error(`Offline precache is missing ${missing.join(", ")}`);
         this.info(
           `Offline shell and ${count} precached assets (${size} bytes) ready.`,
         );
@@ -141,6 +150,7 @@ export default defineConfig({
       },
       workbox: workboxOptions,
     }),
+    games.plugin,
     offlineShell(),
   ],
 });

@@ -1,13 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame } from "./game/engine";
-import {
-  dailySeed,
-  loadGame,
-  loadSettings,
-  loadStats,
-  save,
-  STORAGE_PREFIX,
-} from "./storage";
+import { loadGame, loadStats } from "./games/testing/blast";
+import { newGame } from "./games/blast/engine";
+import { dailySeed, loadSettings, save, STORAGE_PREFIX } from "./storage";
 
 describe("local persistence", () => {
   let values: Map<string, string>;

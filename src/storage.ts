@@ -1,15 +1,13 @@
-import { validateGameState, type GameState } from "./game/engine";
+import type { GameId } from "./games/contract";
+import { DEFAULT_GAME } from "./games/game";
 export const STORAGE_PREFIX = "slop:alpha3:";
 
 export type Theme = "classic" | "bloom" | "mono";
 export type Settings = { theme: Theme; sound: boolean; haptics: boolean };
-export type Stats = {
-  best: number;
-  games: number;
-  lines: number;
-  combo: number;
-};
-export const defaultStats: Stats = { best: 0, games: 0, lines: 0, combo: 0 };
+/** Every browser key that belongs to a game is built here. Blast keeps the
+ * bare names it had when it was alone; any other game gets its own namespace. */
+export const gameKey = (id: GameId, key: string) =>
+  id === DEFAULT_GAME ? key : `${id}:${key}`;
 
 export function validSettings(value: unknown): value is Settings {
   return (
@@ -24,16 +22,6 @@ export function validSettings(value: unknown): value is Settings {
     "haptics" in value &&
     typeof value.haptics === "boolean"
   );
-}
-
-export function validStats(value: unknown): value is Stats {
-  if (typeof value !== "object" || value === null) return false;
-  return ["best", "games", "lines", "combo"].every((key) => {
-    const count: unknown = Reflect.get(value, key);
-    return (
-      typeof count === "number" && Number.isSafeInteger(count) && count >= 0
-    );
-  });
 }
 
 export function read<T>(
@@ -58,20 +46,12 @@ export function save(key: string, value: unknown): boolean {
     return false;
   }
 }
-export function loadGame(key: string): GameState | null {
-  return read<GameState | null>(`game:${key}`, null, (v): v is GameState =>
-    validateGameState(v),
-  );
-}
 export function loadSettings(): Settings {
   return read(
     "settings",
     { theme: "classic", sound: false, haptics: true },
     validSettings,
   );
-}
-export function loadStats(): Stats {
-  return read("stats", defaultStats, validStats);
 }
 export function dailySeed(date = new Date()): number {
   return Number(date.toISOString().slice(0, 10).replaceAll("-", ""));

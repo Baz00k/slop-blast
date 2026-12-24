@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame } from "../game/engine";
-import type { PlayCheckpoint, SaveSnapshot } from "../social-types";
+import { MoveJournal, recentArchives, store } from "../games/testing/blast";
+import { newGame, type GameState } from "../games/blast/engine";
+import type { PlayCheckpoint, SaveSnapshot } from "../games/testing/blast";
 import {
   GameAutomation,
   MAX_JOURNAL_OUTBOX,
@@ -14,13 +15,8 @@ import {
   witnessed,
 } from "./automation-test-support";
 import { SocialError } from "./client";
-import { MoveJournal } from "./journal";
-import {
-  readSocial,
-  recentArchives,
-  SOCIAL_PREFIX,
-  writeSocial,
-} from "./proof";
+
+import { readSocial, SOCIAL_PREFIX, writeSocial } from "./proof";
 
 beforeEach(() => vi.stubGlobal("localStorage", new MemoryStorage()));
 afterEach(() => {
@@ -41,7 +37,7 @@ function tab(
   seed: number,
   overrides: Partial<AutomationOptions> = {},
 ) {
-  return new GameAutomation(mode, newGame(seed), {
+  return new GameAutomation(store, mode, newGame(seed), {
     call: server.call,
     changed: () => {},
     replace: () => {},
@@ -49,10 +45,13 @@ function tab(
     ...overrides,
   });
 }
-async function settle(c: GameAutomation) {
+async function settle(c: GameAutomation<GameState>) {
   for (let i = 0; i < 12 && c.needsWork(); i++) await c.retrySync();
 }
-function play(c: GameAutomation, steps: ReturnType<typeof witnessed>) {
+function play(
+  c: GameAutomation<GameState>,
+  steps: ReturnType<typeof witnessed>,
+) {
   for (const s of steps) c.recordMove(s.before, s.after, s.move);
 }
 async function queuedTerminal(server: TestServer, seed = 20261016) {

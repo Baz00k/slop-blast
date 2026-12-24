@@ -1,4 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { DEFAULT_GAME, type Game } from "../games/game";
+import type { ServerGames } from "../games/server";
 
 export class ApiError extends Error {
   constructor(
@@ -39,6 +41,11 @@ export function object(
     Object.keys(record).some((key) => !allowed.has(key))
   )
     fail(400, "Unexpected or missing fields.", "INVALID_BODY");
+}
+/** Requests from before other games existed name none and mean Blast. */
+export function requestedGame(games: ServerGames, id: unknown): Game {
+  const game = games.get((id ?? DEFAULT_GAME) as string);
+  return game ?? fail(400, "Unknown game.", "UNKNOWN_GAME");
 }
 export function uuid(value: unknown): string {
   if (

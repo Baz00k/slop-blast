@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { newGame } from "../src/game/engine";
+import { newGame } from "../src/games/blast/engine";
 import { SOCIAL_PREFIX } from "../src/social/proof";
 
 test("board, score animation, themed dialogs and switches work across engines", async ({

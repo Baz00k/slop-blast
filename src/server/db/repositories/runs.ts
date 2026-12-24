@@ -10,10 +10,14 @@ import {
   isNull,
   lte,
   notExists,
+  or,
   sql,
 } from "drizzle-orm";
 import { union } from "drizzle-orm/sqlite-core";
-import { RULES_VERSIONS } from "../../../game/engine";
+import type { GameId } from "../../../games/contract";
+import { DEFAULT_GAME } from "../../../games/game";
+import type { ServerGames } from "../../../games/server";
+import { addRecords } from "../../../games/records";
 import type { AccountRecords } from "../../../social-types";
 import type { Db } from "../client";
 import {
@@ -28,16 +32,49 @@ import {
   type Run,
 } from "../schema";
 
-const ranked = inArray(runs.rulesVersion, [...RULES_VERSIONS]);
 const excluded = (column: string) => sql.raw(`excluded.${column}`);
-type Result = Pick<Run, "score" | "lines" | "moves" | "bestCombo"> & {
+type Stats = Record<string, number>;
+type Result = {
   proofHash: string;
+  score: number;
+  moves: number;
+  stats: Stats;
   submittedAt: number;
 };
 
+// Blast's stats keep the columns they had before other games existed. Only
+// these helpers know: every other game's stats are one JSON value.
+const runStats = (gameId: GameId, stats: Stats) =>
+  gameId === DEFAULT_GAME
+    ? { lines: stats.lines, bestCombo: stats.combo }
+    : { statsJson: stats };
+const recordStats = (gameId: GameId, stats: Stats) =>
+  gameId === DEFAULT_GAME
+    ? { lines: stats.lines, combo: stats.combo }
+    : { statsJson: stats };
+const readStats = (
+  json: Stats | null,
+  lines: number | null,
+  combo: number | null,
+) => json ?? { lines: lines ?? 0, combo: combo ?? 0 };
+
 /** Ranked runs, their verified results, checkpoints and play receipts. */
 export class RunsRepo {
-  constructor(private readonly db: Db) {}
+  /** Runs whose rules their game still verifies. */
+  private readonly ranked;
+  constructor(
+    private readonly db: Db,
+    private readonly games: ServerGames,
+  ) {
+    this.ranked = or(
+      ...[...games.values()].map((game) =>
+        and(
+          eq(runs.gameId, game.id),
+          inArray(runs.rulesVersion, [...game.rules.supported]),
+        ),
+      ),
+    );
+  }
   findOwned(id: string, userId: string): Run | undefined {
     return this.db
       .select()
@@ -49,6 +86,7 @@ export class RunsRepo {
     return this.db
       .select({
         id: runs.id,
+        gameId: runs.gameId,
         seed: runs.seed,
         mode: runs.mode,
         rulesVersion: runs.rulesVersion,
@@ -62,13 +100,14 @@ export class RunsRepo {
     return this.db
       .select({
         userId: runs.userId,
+        gameId: runs.gameId,
         seed: runs.seed,
         mode: runs.mode,
         rulesVersion: runs.rulesVersion,
         expiresAt: runs.expiresAt,
       })
       .from(runs)
-      .where(and(eq(runs.id, id), ranked))
+      .where(and(eq(runs.id, id), this.ranked))
       .get();
   }
   /** Whether the user's run still accepts ranked eligibility. */
@@ -98,20 +137,22 @@ export class RunsRepo {
     this.db.insert(runs).values(run).run();
   }
   /** Records a verified replay unless the run already has a proof. */
-  submitProof(id: string, userId: string, result: Result) {
+  submitProof(gameId: GameId, id: string, userId: string, result: Result) {
+    const { stats, ...columns } = result;
     this.db
       .update(runs)
-      .set(result)
+      .set({ ...columns, ...runStats(gameId, stats) })
       .where(
         and(eq(runs.id, id), eq(runs.userId, userId), isNull(runs.proofHash)),
       )
       .run();
   }
   /** Records a finished checkpointed game unless it was already finished. */
-  complete(id: string, userId: string, result: Result) {
+  complete(gameId: GameId, id: string, userId: string, result: Result) {
+    const { stats, ...columns } = result;
     this.db
       .update(runs)
-      .set(result)
+      .set({ ...columns, ...runStats(gameId, stats) })
       .where(
         and(eq(runs.id, id), eq(runs.userId, userId), isNull(runs.submittedAt)),
       )
@@ -126,6 +167,7 @@ export class RunsRepo {
         this.db
           .select({
             userId: runs.userId,
+            gameId: runs.gameId,
             mode: runs.mode,
             day: sql<string>`coalesce(${runs.day},'')`.as("day"),
             runId: runs.id,
@@ -133,18 +175,27 @@ export class RunsRepo {
             lines: runs.lines,
             moves: runs.moves,
             submittedAt: runs.submittedAt,
+            statsJson: runs.statsJson,
           })
           .from(runs)
-          .where(and(eq(runs.id, runId), ranked, isNotNull(runs.submittedAt))),
+          .where(
+            and(eq(runs.id, runId), this.ranked, isNotNull(runs.submittedAt)),
+          ),
       )
       .onConflictDoUpdate({
-        target: [rankedBests.userId, rankedBests.mode, rankedBests.day],
+        target: [
+          rankedBests.userId,
+          rankedBests.gameId,
+          rankedBests.mode,
+          rankedBests.day,
+        ],
         set: {
           runId: excluded("run_id"),
           score: excluded("score"),
           lines: excluded("lines"),
           moves: excluded("moves"),
           submittedAt: excluded("submitted_at"),
+          statsJson: excluded("stats_json"),
         },
         setWhere: sql`${excluded("score")}>${rankedBests.score} OR
           (${excluded("score")}=${rankedBests.score} AND
@@ -156,49 +207,59 @@ export class RunsRepo {
   /** Apply only on a run's first verified completion, in its scoring
    * transaction. Local scores never enter account records. */
   recordStats(runId: string) {
+    const run = this.db
+      .select()
+      .from(runs)
+      .where(and(eq(runs.id, runId), this.ranked, isNotNull(runs.submittedAt)))
+      .get();
+    const game = run && this.games.get(run.gameId);
+    if (!game) return;
+    const { best, games, ...totals } = addRecords(
+      game.meta,
+      this.records(run.userId, run.gameId),
+      {
+        score: run.score ?? 0,
+        games: 1,
+        stats: readStats(run.statsJson, run.lines, run.bestCombo),
+      },
+    );
+    const row = {
+      best: best!,
+      games: games!,
+      ...recordStats(run.gameId, totals),
+    };
     this.db
       .insert(userRecords)
-      .select(
-        this.db
-          .select({
-            userId: runs.userId,
-            best: runs.score,
-            games: sql<number>`1`.as("games"),
-            lines: runs.lines,
-            combo: sql<number>`coalesce(${runs.bestCombo},0)`.as("combo"),
-          })
-          .from(runs)
-          .where(and(eq(runs.id, runId), ranked, isNotNull(runs.submittedAt))),
-      )
+      .values({ userId: run.userId, gameId: run.gameId, ...row })
       .onConflictDoUpdate({
-        target: userRecords.userId,
-        set: {
-          best: sql`max(${userRecords.best},${excluded("best")})`,
-          games: sql`${userRecords.games}+1`,
-          lines: sql`${userRecords.lines}+${excluded("lines")}`,
-          combo: sql`max(${userRecords.combo},${excluded("combo")})`,
-        },
+        target: [userRecords.userId, userRecords.gameId],
+        set: row,
       })
       .run();
   }
-  records(userId: string): AccountRecords | undefined {
-    return this.db
-      .select({
-        best: userRecords.best,
-        games: userRecords.games,
-        lines: userRecords.lines,
-        combo: userRecords.combo,
-      })
+  records(userId: string, gameId: GameId): AccountRecords | undefined {
+    const row = this.db
+      .select()
       .from(userRecords)
-      .where(eq(userRecords.userId, userId))
+      .where(
+        and(eq(userRecords.userId, userId), eq(userRecords.gameId, gameId)),
+      )
       .get();
+    if (!row) return undefined;
+    const { best, games, lines, combo, statsJson } = row;
+    return {
+      best,
+      games,
+      ...readStats(statsJson, lines, combo),
+    };
   }
 
-  /** The top 50 ranked bests for a mode and day ('' for Classic). Reads walk
+  /** The top 50 ranked bests for a game, mode and day ('' unless Daily). Reads walk
    * the ranking index, never run history. Friends reads first bound the
    * candidates to self and accepted friends, then use the best's primary key. */
   leaderboard(
-    mode: "classic" | "daily",
+    gameId: GameId,
+    mode: string,
     day: string,
     viewerId: string | null,
     friendsOnly: boolean,
@@ -210,8 +271,10 @@ export class RunsRepo {
       lines: rankedBests.lines,
       moves: rankedBests.moves,
       submittedAt: rankedBests.submittedAt,
+      stats: rankedBests.statsJson,
     };
     const filter = and(
+      eq(rankedBests.gameId, gameId),
       eq(rankedBests.mode, mode),
       eq(rankedBests.day, day),
       viewerId ? this.visibleTo(viewerId) : undefined,
@@ -302,6 +365,7 @@ export class RunsRepo {
       .select({
         id: runs.id,
         clientRunId: runs.clientRunId,
+        gameId: runs.gameId,
         seed: runs.seed,
         mode: runs.mode,
         submittedAt: runs.submittedAt,
@@ -311,7 +375,7 @@ export class RunsRepo {
       })
       .from(runs)
       .innerJoin(runCheckpoints, eq(runCheckpoints.runId, runs.id))
-      .where(and(eq(runs.id, runId), eq(runs.userId, userId), ranked))
+      .where(and(eq(runs.id, runId), eq(runs.userId, userId), this.ranked))
       .get();
   }
   /** Any user's ranked checkpoint, for checking a save's reference. */
@@ -319,6 +383,7 @@ export class RunsRepo {
     return this.db
       .select({
         userId: runs.userId,
+        gameId: runs.gameId,
         seed: runs.seed,
         mode: runs.mode,
         revision: runCheckpoints.revision,
@@ -327,7 +392,7 @@ export class RunsRepo {
       })
       .from(runs)
       .innerJoin(runCheckpoints, eq(runCheckpoints.runId, runs.id))
-      .where(and(eq(runs.id, runId), ranked))
+      .where(and(eq(runs.id, runId), this.ranked))
       .get();
   }
   hasCheckpoint(runId: string): boolean {

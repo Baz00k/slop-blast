@@ -8,9 +8,13 @@ import {
   solveTray,
   type GameState,
   type RulesVersion,
-} from "../game/engine";
-import { MAX_PROGRESS_MOVES } from "../game/progress";
-import type { PlayCheckpoint, ReplayMove, SaveSnapshot } from "../social-types";
+} from "../games/blast/engine";
+import { MAX_PROGRESS_MOVES } from "../games/game";
+import type {
+  PlayCheckpoint,
+  ReplayMove,
+  SaveSnapshot,
+} from "../games/testing/blast";
 import { readSocialConfig } from "./config.server";
 import { openDatabase } from "./db/client";
 import {

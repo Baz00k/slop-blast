@@ -1,56 +1,42 @@
-import {
-  newGame,
-  placePiece,
-  validateGameState,
-  type GameState,
-} from "../game/engine";
-import { MAX_PROGRESS_MOVES } from "../game/progress";
-import type { PlayCheckpoint, ReplayMove, SaveSnapshot } from "../social-types";
+import { sameRun, type BaseRun } from "../games/game";
+import type { PlayCheckpoint, SaveSnapshot } from "../social-types";
 import { clientId } from "./id";
-import {
-  readSocial,
-  sameGame,
-  socialKeys,
-  SOCIAL_PREFIX,
-  writeSocial,
-} from "./proof";
+import type { GameStore } from "./proof";
 
-export type JournalMeta = {
+export type JournalMeta<R extends BaseRun = BaseRun> = {
   id: string;
   owner: string | null;
-  mode: "classic" | "daily";
+  mode: string;
   seed: number;
-  checkpoint: PlayCheckpoint | null;
+  checkpoint: PlayCheckpoint<R> | null;
   end: number;
-  state: GameState;
+  state: R;
   eligible: boolean;
   ended: boolean;
   pending: {
     runId: string;
     revision: number;
     mutationId: string;
-    moves: ReplayMove[];
+    moves: unknown[];
   } | null;
 };
-export function applyMoves(base: GameState, moves: ReplayMove[]): GameState {
+export function applyMoves<R extends BaseRun>(
+  game: GameStore<R>["game"],
+  base: R,
+  moves: unknown[],
+): R {
   let state = base;
   for (const move of moves) {
-    if (
-      !move ||
-      !Number.isInteger(move.index) ||
-      !Number.isInteger(move.row) ||
-      !Number.isInteger(move.col)
-    )
-      throw new Error("Invalid move journal");
-    const next = placePiece(state, move.index, move.row, move.col);
+    const next = game.play(state, move);
     if (!next) throw new Error("Invalid move journal");
-    state = next.state;
+    state = next;
   }
   return state;
 }
-export function validCheckpoint(
-  value: PlayCheckpoint,
-  mode: SaveSnapshot["mode"],
+export function validCheckpoint<R extends BaseRun>(
+  game: GameStore<R>["game"],
+  value: PlayCheckpoint<R>,
+  mode: string,
   seed: number,
 ): boolean {
   return (
@@ -61,7 +47,7 @@ export function validCheckpoint(
     value.seed === seed &&
     Number.isSafeInteger(value.revision) &&
     value.revision >= 0 &&
-    validateGameState(value.state) &&
+    game.validRun(value.state, mode) &&
     value.state.seed === seed &&
     value.completed === value.state.over
   );
@@ -69,140 +55,16 @@ export function validCheckpoint(
 /** A segment is at most one request. Only the last segment is rewritten on a move.
  * Metadata is committed last; acknowledged segments are removed only afterwards.
  * No counter or history-length limit is imposed on play. */
-export class MoveJournal {
-  constructor(public meta: JournalMeta) {}
-  static fresh(
-    mode: SaveSnapshot["mode"],
-    state: GameState,
-  ): MoveJournal | null {
-    if (
-      mode === "challenge" ||
-      !sameGame(state, newGame(state.seed, state.rulesVersion))
-    )
-      return null;
-    const journal = new MoveJournal({
-      id: clientId(),
-      owner: null,
-      mode,
-      seed: state.seed,
-      checkpoint: null,
-      end: 0,
-      state,
-      eligible: true,
-      ended: false,
-      pending: null,
-    });
-    journal.persist();
-    return journal;
+export class MoveJournal<R extends BaseRun = BaseRun> {
+  constructor(
+    readonly store: GameStore<R>,
+    public meta: JournalMeta<R>,
+  ) {}
+  private get game() {
+    return this.store.game;
   }
-  static fromCheckpoint(
-    owner: string,
-    checkpoint: PlayCheckpoint,
-  ): MoveJournal {
-    const journal = new MoveJournal({
-      id: checkpoint.clientRunId,
-      owner,
-      mode: checkpoint.mode,
-      seed: checkpoint.seed,
-      checkpoint,
-      end: checkpoint.state.moves,
-      state: checkpoint.state,
-      eligible: true,
-      ended: checkpoint.completed,
-      pending: null,
-    });
-    journal.persist();
-    return journal;
-  }
-  static load(id: string, state?: GameState): MoveJournal | null {
-    const meta = readSocial<JournalMeta>(`journal:${id}`);
-    if (
-      !meta ||
-      meta.id !== id ||
-      (meta.owner !== null &&
-        (typeof meta.owner !== "string" || !meta.owner)) ||
-      typeof meta.eligible !== "boolean" ||
-      typeof meta.ended !== "boolean" ||
-      !["classic", "daily"].includes(meta.mode) ||
-      !validateGameState(meta.state) ||
-      meta.state.seed !== meta.seed ||
-      !Number.isSafeInteger(meta.end) ||
-      meta.end !== meta.state.moves ||
-      (state && (state.seed !== meta.seed || state.moves > meta.end))
-    )
-      return null;
-    const journal = new MoveJournal(meta);
-    try {
-      const base = meta.checkpoint;
-      if (
-        base &&
-        (!validCheckpoint(base, meta.mode, meta.seed) ||
-          base.clientRunId !== id)
-      )
-        return null;
-      let cursor = base?.state ?? newGame(meta.seed, meta.state.rulesVersion);
-      while (cursor.moves < meta.end)
-        cursor = applyMoves(
-          cursor,
-          journal.read(
-            cursor.moves,
-            Math.min(MAX_PROGRESS_MOVES, meta.end - cursor.moves),
-          ),
-        );
-      if (!sameGame(cursor, meta.state)) return null;
-      if (state && !sameGame(meta.state, state)) {
-        if (
-          state.moves < journal.start ||
-          (meta.pending &&
-            journal.start + meta.pending.moves.length > state.moves)
-        )
-          return null;
-        let persisted =
-          meta.checkpoint?.state ?? newGame(meta.seed, meta.state.rulesVersion);
-        while (persisted.moves < state.moves)
-          persisted = applyMoves(
-            persisted,
-            journal.read(
-              persisted.moves,
-              Math.min(MAX_PROGRESS_MOVES, state.moves - persisted.moves),
-            ),
-          );
-        if (!sameGame(persisted, state)) return null;
-        const previousEnd = meta.end;
-        meta.end = state.moves;
-        meta.state = state;
-        meta.ended = state.over;
-        if (!journal.persist()) return null;
-        const last = Math.floor(state.moves / MAX_PROGRESS_MOVES);
-        if (state.moves % MAX_PROGRESS_MOVES) {
-          const segment = readSocial<ReplayMove[]>(journal.key(last));
-          if (segment)
-            writeSocial(
-              journal.key(last),
-              segment.slice(0, state.moves % MAX_PROGRESS_MOVES),
-            );
-        }
-        for (
-          let index = last + (state.moves % MAX_PROGRESS_MOVES ? 1 : 0);
-          index <= Math.floor(previousEnd / MAX_PROGRESS_MOVES);
-          index++
-        )
-          writeSocial(journal.key(index), null);
-      }
-      if (
-        meta.pending &&
-        (meta.pending.runId !== base?.runId ||
-          meta.pending.revision !== base.revision ||
-          JSON.stringify(meta.pending.moves) !==
-            JSON.stringify(
-              journal.read(base.state.moves, meta.pending.moves.length),
-            ))
-      )
-        return null;
-      return journal;
-    } catch {
-      return null;
-    }
+  private get size() {
+    return this.game.maxMovesPerBatch;
   }
   get start() {
     return this.meta.checkpoint?.state.moves ?? 0;
@@ -210,11 +72,11 @@ export class MoveJournal {
   get remaining() {
     return this.meta.end - this.start;
   }
-  private key(index: number) {
+  key(index: number) {
     return `journal:${this.meta.id}:segment:${index}`;
   }
   persist(): boolean {
-    if (!writeSocial(`journal:${this.meta.id}`, this.meta)) {
+    if (!this.store.writeKey(`journal:${this.meta.id}`, this.meta)) {
       this.meta.eligible = false;
       return false;
     }
@@ -223,47 +85,39 @@ export class MoveJournal {
   /** Compare metadata only: reads never truncate or rewrite a foreign tail. */
   matchesDisk(): boolean {
     return (
-      JSON.stringify(readSocial(`journal:${this.meta.id}`)) ===
+      JSON.stringify(this.store.readKey(`journal:${this.meta.id}`)) ===
       JSON.stringify(this.meta)
     );
   }
-  read(offset: number, count: number): ReplayMove[] {
-    const moves: ReplayMove[] = [];
+  read(offset: number, count: number): unknown[] {
+    const moves: unknown[] = [];
     while (moves.length < count) {
       const absolute = offset + moves.length;
-      const segment = readSocial<ReplayMove[]>(
-        this.key(Math.floor(absolute / MAX_PROGRESS_MOVES)),
+      const segment = this.store.readKey<unknown[]>(
+        this.key(Math.floor(absolute / this.size)),
       );
       if (!Array.isArray(segment))
         throw new Error("Move history is unavailable");
       const slice = segment.slice(
-        absolute % MAX_PROGRESS_MOVES,
-        Math.min(
-          MAX_PROGRESS_MOVES,
-          (absolute % MAX_PROGRESS_MOVES) + count - moves.length,
-        ),
+        absolute % this.size,
+        Math.min(this.size, (absolute % this.size) + count - moves.length),
       );
       if (!slice.length) throw new Error("Move history is unavailable");
       for (const move of slice) {
-        if (
-          !move ||
-          !Number.isInteger(move.index) ||
-          !Number.isInteger(move.row) ||
-          !Number.isInteger(move.col)
-        )
-          throw new Error("Invalid move journal");
+        if (!this.game.validMove(move)) throw new Error("Invalid move journal");
         moves.push(move);
       }
     }
     return moves;
   }
   /** The first board of this journal's game, under the rules it started with. */
-  private origin(): GameState {
-    return newGame(this.meta.seed, this.meta.state.rulesVersion);
+  private origin(): R {
+    const { mode, seed, state } = this.meta;
+    return this.game.newRun(mode, seed, state.rulesVersion);
   }
   /** Prove that a saved board is an ancestor of this journal's current tail.
    * Matching a move count/seed alone is not enough to retain an account link. */
-  contains(state: GameState): boolean {
+  contains(state: R): boolean {
     if (
       !this.meta.eligible ||
       state.seed !== this.meta.seed ||
@@ -275,36 +129,37 @@ export class MoveJournal {
       let cursor = this.meta.checkpoint?.state ?? this.origin();
       while (cursor.moves < state.moves)
         cursor = applyMoves(
+          this.game,
           cursor,
           this.read(
             cursor.moves,
-            Math.min(MAX_PROGRESS_MOVES, state.moves - cursor.moves),
+            Math.min(this.size, state.moves - cursor.moves),
           ),
         );
-      return sameGame(cursor, state);
+      return sameRun(cursor, state);
     } catch {
       return false;
     }
   }
-  append(before: GameState, after: GameState, move: ReplayMove): boolean {
+  append(before: R, after: R, move: unknown): boolean {
     if (!this.meta.eligible) return false;
     try {
       if (
-        !sameGame(before, this.meta.state) ||
-        !sameGame(applyMoves(before, [move]), after)
+        !sameRun(before, this.meta.state) ||
+        !sameRun(applyMoves(this.game, before, [move]), after)
       )
         throw new Error("Move history changed");
-      const index = Math.floor(before.moves / MAX_PROGRESS_MOVES);
+      const index = Math.floor(before.moves / this.size);
       const segment =
-        before.moves % MAX_PROGRESS_MOVES
-          ? readSocial<ReplayMove[]>(this.key(index))
+        before.moves % this.size
+          ? this.store.readKey<unknown[]>(this.key(index))
           : [];
       // A resumed checkpoint may start partway through a segment: earlier entries
       // are unused, never replayed or sent. Preserve absolute indexing.
-      const next =
-        segment ?? Array<ReplayMove>(before.moves % MAX_PROGRESS_MOVES);
-      next[before.moves % MAX_PROGRESS_MOVES] = move;
-      if (!writeSocial(this.key(index), next)) throw new Error("Storage full");
+      const next = segment ?? Array<unknown>(before.moves % this.size);
+      next[before.moves % this.size] = move;
+      if (!this.store.writeKey(this.key(index), next))
+        throw new Error("Storage full");
       this.meta.end = after.moves;
       this.meta.state = after;
       this.meta.ended = after.over;
@@ -323,98 +178,222 @@ export class MoveJournal {
       runId: checkpoint.runId,
       revision: checkpoint.revision,
       mutationId: clientId(),
-      moves: this.read(
-        this.start,
-        Math.min(this.remaining, MAX_PROGRESS_MOVES),
-      ),
+      moves: this.read(this.start, Math.min(this.remaining, this.size)),
     };
     if (!this.persist()) return null;
     return this.meta.pending;
   }
-  acknowledge(checkpoint: PlayCheckpoint): void {
+  acknowledge(checkpoint: PlayCheckpoint<R>): void {
     if (
-      !validCheckpoint(checkpoint, this.meta.mode, this.meta.seed) ||
+      !validCheckpoint(this.game, checkpoint, this.meta.mode, this.meta.seed) ||
       checkpoint.clientRunId !== this.meta.id ||
       (this.meta.checkpoint &&
         (checkpoint.runId !== this.meta.checkpoint.runId ||
           checkpoint.revision < this.meta.checkpoint.revision ||
           (checkpoint.revision === this.meta.checkpoint.revision &&
-            !sameGame(checkpoint.state, this.meta.checkpoint.state)))) ||
+            !sameRun(checkpoint.state, this.meta.checkpoint.state)))) ||
       checkpoint.state.moves < this.start ||
       checkpoint.state.moves > this.meta.end
     )
       throw new Error("Invalid game acknowledgement");
     const expected = applyMoves(
+      this.game,
       this.meta.checkpoint?.state ?? this.origin(),
       this.read(this.start, checkpoint.state.moves - this.start),
     );
-    if (!sameGame(expected, checkpoint.state))
+    if (!sameRun(expected, checkpoint.state))
       throw new Error("Another copy of this game changed");
     const previous = this.start;
     this.meta.checkpoint = checkpoint;
     this.meta.pending = null;
     if (!this.persist()) return;
     for (
-      let index = Math.floor(previous / MAX_PROGRESS_MOVES);
-      index < Math.floor(this.start / MAX_PROGRESS_MOVES);
+      let index = Math.floor(previous / this.size);
+      index < Math.floor(this.start / this.size);
       index++
     )
-      writeSocial(this.key(index), null);
-    if (!this.remaining && this.start % MAX_PROGRESS_MOVES)
-      writeSocial(this.key(Math.floor(this.start / MAX_PROGRESS_MOVES)), null);
+      this.store.writeKey(this.key(index), null);
+    if (!this.remaining && this.start % this.size)
+      this.store.writeKey(this.key(Math.floor(this.start / this.size)), null);
   }
   restart(): void {
     if (this.start !== 0) throw new Error("History has already been compacted");
     const previousId = this.meta.id;
     const segments = [];
-    for (
-      let index = 0;
-      index < Math.ceil(this.meta.end / MAX_PROGRESS_MOVES);
-      index++
-    )
-      segments.push(readSocial<ReplayMove[]>(this.key(index)));
+    for (let index = 0; index < Math.ceil(this.meta.end / this.size); index++)
+      segments.push(this.store.readKey<unknown[]>(this.key(index)));
     const id = clientId();
     for (let index = 0; index < segments.length; index++) {
       if (
         !segments[index] ||
-        !writeSocial(`journal:${id}:segment:${index}`, segments[index])
+        !this.store.writeKey(`journal:${id}:segment:${index}`, segments[index])
       )
         throw new Error("Couldn't preserve move history");
     }
     this.meta = { ...this.meta, id, checkpoint: null, pending: null };
     if (!this.persist()) throw new Error("Couldn't preserve move history");
-    writeSocial(`journal:${previousId}`, null);
+    this.store.writeKey(`journal:${previousId}`, null);
     for (let index = 0; index < segments.length; index++)
-      writeSocial(`journal:${previousId}:segment:${index}`, null);
+      this.store.writeKey(`journal:${previousId}:segment:${index}`, null);
   }
   discard() {
     // Enumerate rather than trusting damaged counters or an interrupted trim.
-    for (const key of socialKeys(`journal:${this.meta.id}`)) {
-      const suffix = key.slice(SOCIAL_PREFIX.length);
-      if (
-        suffix === `journal:${this.meta.id}` ||
-        suffix.startsWith(`journal:${this.meta.id}:segment:`)
-      )
-        writeSocial(suffix, null);
-    }
+    const own = `journal:${this.meta.id}`;
+    for (const key of this.store.keys(own))
+      if (key === own || key.startsWith(`${own}:segment:`))
+        this.store.writeKey(key, null);
   }
-  snapshot(): SaveSnapshot | null {
+  snapshot(): SaveSnapshot<R> | null {
     if (
       !this.meta.eligible ||
       !this.meta.checkpoint ||
       this.remaining ||
-      !sameGame(this.meta.checkpoint.state, this.meta.state)
+      !sameRun(this.meta.checkpoint.state, this.meta.state)
     )
       return null;
-    return {
-      version: 1,
-      mode: this.meta.mode,
-      game: this.meta.state,
-      checkpoint: {
-        runId: this.meta.checkpoint.runId,
-        revision: this.meta.checkpoint.revision,
-        moves: this.meta.end,
-      },
-    };
+    return this.store.snapshotOf(this.meta.mode, this.meta.state, {
+      runId: this.meta.checkpoint.runId,
+      revision: this.meta.checkpoint.revision,
+      moves: this.meta.end,
+    });
   }
+}
+
+/** Creates and reads back one game's journals. */
+export function journals<R extends BaseRun>(store: GameStore<R>) {
+  const { game } = store;
+  const size = game.maxMovesPerBatch;
+  function fresh(mode: string, state: R): MoveJournal<R> | null {
+    if (
+      !game.isRanked(mode) ||
+      !sameRun(state, game.newRun(mode, state.seed, state.rulesVersion))
+    )
+      return null;
+    const journal = new MoveJournal<R>(store, {
+      id: clientId(),
+      owner: null,
+      mode,
+      seed: state.seed,
+      checkpoint: null,
+      end: 0,
+      state,
+      eligible: true,
+      ended: false,
+      pending: null,
+    });
+    journal.persist();
+    return journal;
+  }
+  function fromCheckpoint(
+    owner: string,
+    checkpoint: PlayCheckpoint<R>,
+  ): MoveJournal<R> {
+    const journal = new MoveJournal<R>(store, {
+      id: checkpoint.clientRunId,
+      owner,
+      mode: checkpoint.mode,
+      seed: checkpoint.seed,
+      checkpoint,
+      end: checkpoint.state.moves,
+      state: checkpoint.state,
+      eligible: true,
+      ended: checkpoint.completed,
+      pending: null,
+    });
+    journal.persist();
+    return journal;
+  }
+  function load(id: string, state?: R): MoveJournal<R> | null {
+    const meta = store.readKey<JournalMeta<R>>(`journal:${id}`);
+    if (
+      !meta ||
+      meta.id !== id ||
+      (meta.owner !== null &&
+        (typeof meta.owner !== "string" || !meta.owner)) ||
+      typeof meta.eligible !== "boolean" ||
+      typeof meta.ended !== "boolean" ||
+      !game.isRanked(meta.mode) ||
+      !game.validRun(meta.state, meta.mode) ||
+      meta.state.seed !== meta.seed ||
+      !Number.isSafeInteger(meta.end) ||
+      meta.end !== meta.state.moves ||
+      (state && (state.seed !== meta.seed || state.moves > meta.end))
+    )
+      return null;
+    const journal = new MoveJournal<R>(store, meta);
+    try {
+      const base = meta.checkpoint;
+      if (
+        base &&
+        (!validCheckpoint(game, base, meta.mode, meta.seed) ||
+          base.clientRunId !== id)
+      )
+        return null;
+      let cursor =
+        base?.state ??
+        game.newRun(meta.mode, meta.seed, meta.state.rulesVersion);
+      while (cursor.moves < meta.end)
+        cursor = applyMoves(
+          game,
+          cursor,
+          journal.read(cursor.moves, Math.min(size, meta.end - cursor.moves)),
+        );
+      if (!sameRun(cursor, meta.state)) return null;
+      if (state && !sameRun(meta.state, state)) {
+        if (
+          state.moves < journal.start ||
+          (meta.pending &&
+            journal.start + meta.pending.moves.length > state.moves)
+        )
+          return null;
+        let persisted =
+          meta.checkpoint?.state ??
+          game.newRun(meta.mode, meta.seed, meta.state.rulesVersion);
+        while (persisted.moves < state.moves)
+          persisted = applyMoves(
+            game,
+            persisted,
+            journal.read(
+              persisted.moves,
+              Math.min(size, state.moves - persisted.moves),
+            ),
+          );
+        if (!sameRun(persisted, state)) return null;
+        const previousEnd = meta.end;
+        meta.end = state.moves;
+        meta.state = state;
+        meta.ended = state.over;
+        if (!journal.persist()) return null;
+        const last = Math.floor(state.moves / size);
+        if (state.moves % size) {
+          const segment = store.readKey<unknown[]>(journal.key(last));
+          if (segment)
+            store.writeKey(
+              journal.key(last),
+              segment.slice(0, state.moves % size),
+            );
+        }
+        for (
+          let index = last + (state.moves % size ? 1 : 0);
+          index <= Math.floor(previousEnd / size);
+          index++
+        )
+          store.writeKey(journal.key(index), null);
+      }
+      if (
+        meta.pending &&
+        (meta.pending.runId !== base?.runId ||
+          meta.pending.revision !== base.revision ||
+          JSON.stringify(meta.pending.moves) !==
+            JSON.stringify(
+              journal.read(base.state.moves, meta.pending.moves.length),
+            ))
+      )
+        return null;
+      return journal;
+    } catch {
+      return null;
+    }
+  }
+  return { fresh, load, fromCheckpoint };
 }

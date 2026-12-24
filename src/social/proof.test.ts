@@ -1,20 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame, placePiece, type GameState } from "../game/engine";
-import type { SaveSnapshot } from "../social-types";
-import { parseBackup } from "../backup";
+import {
+  archiveBackup,
+  archiveLocal,
+  initialDailySeed,
+  loadProof,
+  parseBackup,
+  recentArchives,
+  validProof,
+  validateSnapshot,
+} from "../games/testing/blast";
+import { sameRun } from "../games/game";
+import { newGame, placePiece, type GameState } from "../games/blast/engine";
+import type { SaveSnapshot } from "../games/testing/blast";
+
 import { STORAGE_PREFIX } from "../storage";
 import { witnessed } from "./automation-test-support";
 import {
   SOCIAL_PREFIX,
   MAX_LOCAL_ARCHIVES,
-  initialDailySeed,
-  archiveBackup,
-  archiveLocal,
-  loadProof,
-  recentArchives,
-  sameGame,
-  validProof,
-  validateSnapshot,
   writeSocial,
   type OwnedProof,
 } from "./proof";
@@ -86,7 +89,7 @@ describe("legacy proof read compatibility", () => {
     expect(loadProof("daily", after)).toBeNull();
     expect(loadProof("classic", { ...after, score: 999 })).toBeNull();
     expect(loadProof("classic", { ...after, rng: 9 })).toBeNull();
-    expect(sameGame(after, structuredClone(after))).toBe(true);
+    expect(sameRun(after, structuredClone(after))).toBe(true);
   });
   it("verifies a log under the rules its game was dealt with", () => {
     const steps = witnessed(123, 9, 3);

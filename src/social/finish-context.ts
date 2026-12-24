@@ -1,3 +1,5 @@
+import type { GameMeta } from "../games/contract";
+import { defaultGame } from "../games/registry";
 import {
   visibleEntries,
   type FinishLeaderboard,
@@ -27,6 +29,7 @@ export function friendNote(
   run: FinishedRun,
   owner: string,
   board: FinishLeaderboard | null,
+  game: GameMeta = defaultGame,
 ): string | null {
   const entries = visibleEntries(run, board).toSorted(
     (a, b) => a.rank - b.rank,
@@ -43,7 +46,7 @@ export function friendNote(
     ? "this score"
     : run.mode === "daily"
       ? "your best today"
-      : "your Classic best";
+      : `your ${game.modes[run.mode]} best`;
   const next = friends
     .filter((entry) => entry.score > standing)
     .reduce<(typeof friends)[number] | null>(

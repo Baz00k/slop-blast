@@ -6,28 +6,48 @@ import {
   TabsList,
   TabsTrigger,
 } from "../components/ui/tabs";
-import type { LeaderboardSearch } from "../navigation";
+import type { GameMeta } from "../games/contract";
+import { defaultGame, gameQuery } from "../games/registry";
 import type { LeaderboardEntry } from "../social-types";
 import type { AccountController } from "./useAccount";
 import DailyCountdown from "./DailyCountdown";
+import type { LeaderboardScope } from "./rank-feedback";
 import { useSocialQuery } from "./useSocialQuery";
+
+export type LeaderboardView = {
+  /** Whose boards these are. */
+  game?: GameMeta;
+  /** Undefined when the game has no boards. */
+  mode?: string;
+  scope?: LeaderboardScope;
+};
 
 export default function LeaderboardPanel({
   account,
-  mode = "classic",
+  game = defaultGame,
+  mode: selectedMode,
   scope: selectedScope = "global",
   onChange,
-}: LeaderboardSearch & {
+}: LeaderboardView & {
   account: AccountController;
-  onChange?: (view: LeaderboardSearch) => void;
+  onChange?: (view: LeaderboardView) => void;
 }) {
+  const mode = selectedMode ?? game.rankedModes[0];
   const user = account.session?.user;
   const scope = user ? selectedScope : "global";
   const disabled = !account.online || !account.ready || !!account.busy;
   const query = useSocialQuery<{
     entries: LeaderboardEntry[];
     day: string | null;
-  }>(account, `leaderboard?mode=${mode}&scope=${scope}`);
+  }>(
+    account,
+    `leaderboard?mode=${mode}&scope=${scope}${gameQuery(game.id)}`,
+    !!mode,
+  );
+  if (!mode)
+    return (
+      <p className="social-empty my-3">{game.title} has no leaderboard.</p>
+    );
 
   return (
     <>
@@ -41,22 +61,22 @@ export default function LeaderboardPanel({
       <Tabs
         value={mode}
         onValueChange={(value) => {
-          if (value === "classic" || value === "daily")
-            onChange?.({ mode: value });
+          if (typeof value === "string") onChange?.({ mode: value });
         }}
       >
-        <TabsList
-          aria-label="Leaderboard mode"
-          activateOnFocus
-          className="grid w-full grid-cols-2 group-data-horizontal/tabs:h-auto"
-        >
-          <TabsTrigger value="classic" className="min-h-11">
-            Classic
-          </TabsTrigger>
-          <TabsTrigger value="daily" className="min-h-11">
-            Daily
-          </TabsTrigger>
-        </TabsList>
+        {game.rankedModes.length > 1 && (
+          <TabsList
+            aria-label="Leaderboard mode"
+            activateOnFocus
+            className="grid w-full auto-cols-fr grid-flow-col group-data-horizontal/tabs:h-auto"
+          >
+            {game.rankedModes.map((value) => (
+              <TabsTrigger key={value} value={value} className="min-h-11">
+                {game.modes[value]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        )}
         <div className="social-filters">
           <div className="social-scope" role="group" aria-label="Players">
             {(["global", "friends"] as const).map((value) => (
@@ -124,7 +144,12 @@ export default function LeaderboardPanel({
                         {entry.user.id === user?.id ? " (you)" : ""}
                       </strong>
                       <small>
-                        {entry.lines.toLocaleString()} lines ·{" "}
+                        {Object.entries(game.stats)
+                          .filter(([, { board }]) => board)
+                          .map(
+                            ([stat, { board }]) =>
+                              `${Number(entry[stat] ?? 0).toLocaleString()} ${board} · `,
+                          )}
                         {entry.moves.toLocaleString()} moves
                       </small>
                     </span>

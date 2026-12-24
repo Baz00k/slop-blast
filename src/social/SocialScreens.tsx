@@ -1,5 +1,5 @@
-import type { LeaderboardSearch } from "../navigation";
 import SocialPanel from "./SocialPanel";
+import type { LeaderboardView } from "./LeaderboardPanel";
 import type { AccountController } from "./useAccount";
 
 export function FriendsScreen(props: {
@@ -13,9 +13,9 @@ export function LeaderboardsScreen({
   account,
   onChange,
   ...leaderboard
-}: LeaderboardSearch & {
+}: LeaderboardView & {
   account: AccountController;
-  onChange: (view: LeaderboardSearch) => void;
+  onChange: (view: LeaderboardView) => void;
 }) {
   return (
     <SocialPanel

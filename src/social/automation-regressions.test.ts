@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame } from "../game/engine";
+import {
+  MoveJournal,
+  applyMoves,
+  recentArchives,
+  store,
+} from "../games/testing/blast";
+import { newGame, type GameState } from "../games/blast/engine";
 import { STORAGE_PREFIX, save } from "../storage";
-import type { CloudSave, SaveSnapshot } from "../social-types";
+import type { CloudSave, SaveSnapshot } from "../games/testing/blast";
 import {
   GameAutomation,
   MAX_JOURNAL_OUTBOX,
@@ -16,13 +22,8 @@ import {
   type SaveRequest,
 } from "./automation-test-support";
 import { SocialError } from "./client";
-import { applyMoves, MoveJournal } from "./journal";
-import {
-  readSocial,
-  recentArchives,
-  SOCIAL_PREFIX,
-  writeSocial,
-} from "./proof";
+
+import { readSocial, SOCIAL_PREFIX, writeSocial } from "./proof";
 
 beforeEach(() => vi.stubGlobal("localStorage", new MemoryStorage()));
 afterEach(() => {
@@ -36,7 +37,7 @@ function setup(
   call: AutomationTransport = server.call,
 ) {
   const replace = vi.fn();
-  const c = new GameAutomation(mode, newGame(seed), {
+  const c = new GameAutomation(store, mode, newGame(seed), {
     call,
     replace,
     changed: () => {},
@@ -44,7 +45,7 @@ function setup(
   });
   return { c, server, replace };
 }
-async function settle(c: GameAutomation, count = 20) {
+async function settle(c: GameAutomation<GameState>, count = 20) {
   for (let i = 0; i < count && c.needsWork(); i++) await c.retrySync();
 }
 const journalKeys = () =>
@@ -244,7 +245,7 @@ describe("definitive play refusals", () => {
     await settle(first.c);
     first.server.runs.clear();
     first.c.dispose();
-    const reloaded = new GameAutomation("classic", s.after, {
+    const reloaded = new GameAutomation(store, "classic", s.after, {
       call: first.server.call,
       replace: vi.fn(),
       changed: () => {},
@@ -379,7 +380,7 @@ describe("bounded journal lifecycle", () => {
     c.recordMove(steps[0]!.before, steps[0]!.after, steps[0]!.move);
     await settle(c);
     c.dispose();
-    const reloaded = new GameAutomation("classic", steps[0]!.after, {
+    const reloaded = new GameAutomation(store, "classic", steps[0]!.after, {
       call: server.call,
       replace: vi.fn(),
       changed: () => {},
@@ -509,7 +510,7 @@ describe("fork choices and unrelated terminal outbox", () => {
     };
     expect(writeSocial(bindingKey, { ...binding, pending })).toBe(true);
     first.dispose();
-    const c = new GameAutomation("classic", s.after, {
+    const c = new GameAutomation(store, "classic", s.after, {
       call: server.call,
       replace: vi.fn(),
       changed: () => {},

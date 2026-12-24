@@ -1,12 +1,14 @@
 import { and, desc, eq, notInArray, sql } from "drizzle-orm";
+import type { GameId } from "../../../games/contract";
+import { DEFAULT_GAME } from "../../../games/game";
 import type { SaveSnapshot } from "../../../social-types";
 import type { Db } from "../client";
 import { saveMutations, saveSlots, saves, type SaveReceipt } from "../schema";
 
-/** Per-mode cloud save slots, the legacy active game and save receipts. */
+/** Per-game, per-mode cloud save slots, the legacy active game and save receipts. */
 export class SavesRepo {
   constructor(private readonly db: Db) {}
-  slot(userId: string, mode: SaveSnapshot["mode"]) {
+  slot(userId: string, gameId: GameId, mode: string) {
     return this.db
       .select({
         revision: saveSlots.revision,
@@ -14,7 +16,13 @@ export class SavesRepo {
         updatedAt: saveSlots.updatedAt,
       })
       .from(saveSlots)
-      .where(and(eq(saveSlots.userId, userId), eq(saveSlots.mode, mode)))
+      .where(
+        and(
+          eq(saveSlots.userId, userId),
+          eq(saveSlots.gameId, gameId),
+          eq(saveSlots.mode, mode),
+        ),
+      )
       .get();
   }
   /** The last-written slot, served to mode-less legacy reads. */
@@ -29,9 +37,11 @@ export class SavesRepo {
       .where(eq(saves.userId, userId))
       .get();
   }
-  /** Writes a slot and makes it the active game. */
+  /** Writes a slot. Blast's also becomes the active game that its clients from
+   * before save slots read. */
   write(
     userId: string,
+    gameId: GameId,
     snapshot: SaveSnapshot,
     revision: number,
     updatedAt: number,
@@ -45,13 +55,18 @@ export class SavesRepo {
       .insert(saveSlots)
       .values({
         userId,
+        gameId,
         mode: snapshot.mode,
         revision,
         snapshotJson: snapshot,
         updatedAt,
       })
-      .onConflictDoUpdate({ target: [saveSlots.userId, saveSlots.mode], set })
+      .onConflictDoUpdate({
+        target: [saveSlots.userId, saveSlots.gameId, saveSlots.mode],
+        set,
+      })
       .run();
+    if (gameId !== DEFAULT_GAME) return;
     this.db
       .insert(saves)
       .values({ userId, revision, snapshotJson: snapshot, updatedAt })

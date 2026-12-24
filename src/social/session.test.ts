@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SocialSession } from "../social-types";
+import type { SocialSession } from "../games/testing/blast";
 import { SupersededError } from "./client";
 import { SessionAccess } from "./session";
 

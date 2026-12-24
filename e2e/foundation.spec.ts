@@ -6,7 +6,7 @@ import {
   newGame,
   placePiece,
   type GameState,
-} from "../src/game/engine";
+} from "../src/games/blast/engine";
 
 const classicKey = "slop:alpha3:game:classic";
 const challengeKey = (seed: number) => `slop:alpha3:game:challenge:${seed}`;
@@ -172,7 +172,7 @@ async function delayGame(page: Page) {
     releaseGame = resolve;
   });
   await page.route(/\/assets\/[^/]+\.js(?:\?.*)?$/, async (route) => {
-    if (/\/game\.client-[^/]+\.js(?:\?.*)?$/.test(route.request().url())) {
+    if (/\/shell-[^/]+\.js(?:\?.*)?$/.test(route.request().url())) {
       gameRequested = true;
       await game;
     } else {
@@ -475,6 +475,10 @@ test("the warmed production worker opens offline seed links without caching API 
       await expectSave(page, challengeKey(seed), played);
     }
     await playMove(page, played, challengeKey(seed));
+    // A game's own address opens offline too, without ever having been visited.
+    await page.goto("/play/blast", { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page).toHaveURL(/\/play\/blast$/);
     expect(errors).toEqual([]);
   } finally {
     await context.setOffline(false);

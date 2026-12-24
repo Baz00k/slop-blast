@@ -1,10 +1,12 @@
+import type { GameMeta } from "../games/contract";
+import { defaultGame, gameQuery } from "../games/registry";
 import type { LeaderboardEntry } from "../social-types";
 
 /** A completed checkpoint proved by automation, never a local game-over claim. */
 export type RankedFinish = {
   runId: string;
   owner: string;
-  mode: "classic" | "daily";
+  mode: string;
   seed: number;
   score: number;
 };
@@ -19,8 +21,11 @@ export type RankFeedback = {
   milestone: boolean;
 };
 const MILESTONE_RANK = 10;
-export const savedScoreLabel = (finish: RankedFinish): string =>
-  `${finish.mode === "daily" ? "Daily" : "Classic"} score saved: ${finish.score.toLocaleString()}.`;
+export const savedScoreLabel = (
+  finish: RankedFinish,
+  game: GameMeta = defaultGame,
+): string =>
+  `${game.modes[finish.mode]} score saved: ${finish.score.toLocaleString()}.`;
 
 /** Valid rows of the returned top 50, or none when a Daily board is for
  * another day than the run's seed. */
@@ -89,10 +94,13 @@ export function rankFeedback(
 export async function readRankFeedback(
   finish: RankedFinish,
   call: (path: string) => Promise<FinishLeaderboard>,
+  game: GameMeta = defaultGame,
 ): Promise<RankFeedback> {
   const [global, friends] = await Promise.allSettled(
     (["global", "friends"] as const).map((scope) =>
-      call(`leaderboard?mode=${finish.mode}&scope=${scope}`),
+      call(
+        `leaderboard?mode=${finish.mode}&scope=${scope}${gameQuery(game.id)}`,
+      ),
     ),
   );
   return rankFeedback(

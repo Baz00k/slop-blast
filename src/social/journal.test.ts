@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newGame } from "../game/engine";
-import type { PlayCheckpoint } from "../social-types";
-import { MoveJournal, applyMoves } from "./journal";
 import {
+  MoveJournal,
+  applyMoves,
   initialDailySeed,
-  readSocial,
-  writeSocial,
-  SOCIAL_PREFIX,
-} from "./proof";
+} from "../games/testing/blast";
+import { newGame } from "../games/blast/engine";
+import type { PlayCheckpoint } from "../games/testing/blast";
+
+import { readSocial, writeSocial, SOCIAL_PREFIX } from "./proof";
 import { STORAGE_PREFIX } from "../storage";
 import { MemoryStorage, terminal, witnessed } from "./automation-test-support";
 const long = witnessed(99, 2307);

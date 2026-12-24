@@ -1,11 +1,10 @@
 import { Check, WifiOff } from "lucide-react";
 import { Button } from "../components/ui/button";
-import type { LeaderboardSearch } from "../navigation";
 import type { AccountController } from "./useAccount";
 import type { GameSocialController } from "./useGameSocial";
 import AccountPanel from "./AccountPanel";
 import FriendsPanel from "./FriendsPanel";
-import LeaderboardPanel from "./LeaderboardPanel";
+import LeaderboardPanel, { type LeaderboardView } from "./LeaderboardPanel";
 import "./social.css";
 
 export type AccountSync = Pick<
@@ -31,8 +30,8 @@ export default function SocialPanel({
 }: {
   account: AccountController;
   section?: Section;
-  leaderboard?: LeaderboardSearch;
-  onLeaderboardChange?: (view: LeaderboardSearch) => void;
+  leaderboard?: LeaderboardView;
+  onLeaderboardChange?: (view: LeaderboardView) => void;
   onAccount?: () => void;
   social?: AccountSync;
 }) {

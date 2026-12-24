@@ -1,45 +1,42 @@
 import { setImmediate as yieldTurn } from "node:timers/promises";
 import {
-  RULES_VERSIONS,
-  newGame,
-  placePiece,
-  type GameState,
-  type RulesVersion,
-} from "../game/engine";
-import {
-  MAX_REPLAY_MOVES,
-  validateReplayMoves,
-  type ReplayMove,
-} from "../game/replay";
+  DEFAULT_GAME,
+  validSeed,
+  type BaseRun,
+  type Game,
+} from "../games/game";
+import { serverGames } from "../games/server";
 import { ApiError, fail } from "./http.server";
 
-// No pending queue or unbounded synchronous 2,000-placement request. Each
-// placement itself is bounded by the engine's fixed dealing work: six
+// No pending queue or unbounded synchronous whole-game request. Each move is
+// bounded by its game's own rules: a Blast placement deals with six
 // 1,500-node searches (rules 3) or 32 catalogue scans (rules 4).
-// This gate is process-wide, not per user/service instance.
+// This gate is process-wide and shared by every game, not per user/service.
 let active = false;
 export const REPLAY_BUDGET_MS = 2_000;
 export const REPLAY_BATCH_SIZE = 25;
-export { MAX_REPLAY_MOVES };
 
+/** Whole-game logs from clients before checkpoints. Blast only. */
 export async function replayRankedRun(
   seed: number,
-  rulesVersion: RulesVersion,
+  rulesVersion: number,
   moves: unknown,
   signal?: AbortSignal,
-): Promise<GameState> {
-  if (!validateReplayMoves(moves))
+): Promise<BaseRun> {
+  const blast = serverGames.get(DEFAULT_GAME)!;
+  const legacy = blast.legacy!;
+  if (!legacy.validateLog(moves))
     fail(
       400,
-      `Invalid replay (maximum ${MAX_REPLAY_MOVES} moves).`,
+      `Invalid replay (maximum ${legacy.maxLogMoves} moves).`,
       "REPLAY_INVALID",
     );
-  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
-    fail(400, "Invalid run seed.", "REPLAY_INVALID");
-  if (!RULES_VERSIONS.includes(rulesVersion))
+  if (!validSeed(seed)) fail(400, "Invalid run seed.", "REPLAY_INVALID");
+  if (!blast.rules.supported.includes(rulesVersion))
     fail(400, "Unsupported ranked rules version.", "REPLAY_INVALID");
-  return verifyPlacements(
-    newGame(seed, rulesVersion),
+  return verifyMoves(
+    blast,
+    blast.newRun("classic", seed, rulesVersion),
     moves,
     true,
     false,
@@ -49,22 +46,24 @@ export async function replayRankedRun(
 
 /** Checkpoint batches share the legacy verifier's process-wide active gate. */
 export async function replayCheckpoint(
-  state: GameState,
-  moves: ReplayMove[],
+  game: Game,
+  state: BaseRun,
+  moves: unknown[],
   signal?: AbortSignal,
   onAcquired?: () => void,
-): Promise<GameState> {
-  return verifyPlacements(state, moves, false, true, signal, onAcquired);
+): Promise<BaseRun> {
+  return verifyMoves(game, state, moves, false, true, signal, onAcquired);
 }
 
-async function verifyPlacements(
-  initial: GameState,
-  moves: ReplayMove[],
+async function verifyMoves(
+  game: Game,
+  initial: BaseRun,
+  moves: unknown[],
   requireTerminal: boolean,
   yieldFirst: boolean,
   signal?: AbortSignal,
   onAcquired?: () => void,
-): Promise<GameState> {
+): Promise<BaseRun> {
   if (active)
     throw new ApiError(
       429,
@@ -92,15 +91,14 @@ async function verifyPlacements(
     if (yieldFirst) await yieldTurn();
     for (let index = 0; index < moves.length; index++) {
       check();
-      const move = moves[index]!;
-      const next = placePiece(state, move.index, move.row, move.col);
+      const next = game.play(state, moves[index]);
       if (!next)
-        fail(
+        return fail(
           400,
-          "Replay contains an illegal placement or moves after game over.",
+          "Replay contains an illegal move or moves after game over.",
           "REPLAY_INVALID",
         );
-      state = next!.state;
+      state = next;
       if ((index + 1) % REPLAY_BATCH_SIZE === 0) {
         await yieldTurn(undefined, signal ? { signal } : undefined).catch(() =>
           fail(408, "Replay request was cancelled.", "REPLAY_CANCELLED"),

@@ -1,50 +1,46 @@
-import { newGame, type GameState } from "../game/engine";
+import { sameRun, type BaseRun } from "../games/game";
+import { validRecords } from "../games/records";
+import { gameQuery } from "../games/registry";
 import type {
   AccountRecords,
   CloudSave,
   PlayCheckpoint,
-  ReplayMove,
   SaveSnapshot,
   SocialSession,
 } from "../social-types";
 import { SocialError, SupersededError, errorMessage } from "./client";
 import { clientId } from "./id";
-import { MoveJournal, validCheckpoint } from "./journal";
+import { MoveJournal, journals, validCheckpoint } from "./journal";
 import {
-  archiveLocal,
-  localSlot,
   readSocial,
-  sameGame,
   socialKeys,
   SOCIAL_PREFIX,
-  validateSnapshot,
-  writeSocial,
+  type GameStore,
   type LocalArchive,
 } from "./proof";
-import { loadGame, save } from "../storage";
+import { gameKey, read, save, STORAGE_PREFIX } from "../storage";
 import type { RankedFinish } from "./rank-feedback";
 
-type Mode = SaveSnapshot["mode"];
-type PendingSave = {
+type PendingSave<R extends BaseRun> = {
   revision: number;
   mutationId: string;
-  snapshot: SaveSnapshot;
+  snapshot: SaveSnapshot<R>;
 };
-type Binding = {
+type Binding<R extends BaseRun> = {
   owner: string;
   writer: string;
-  base: CloudSave;
-  local: SaveSnapshot;
-  pending: PendingSave | null;
+  base: CloudSave<R>;
+  local: SaveSnapshot<R>;
+  pending: PendingSave<R> | null;
 };
-type LocalLink = {
+type LocalLink<R extends BaseRun> = {
   owner: string | null;
   journalId: string | null;
-  game: GameState;
+  game: R;
   writer?: string;
   leaseUntil?: number;
 };
-export type AutomationState = {
+export type AutomationState<R extends BaseRun = BaseRun> = {
   rankedFinish: RankedFinish | null;
   records: AccountRecords | null;
   syncState:
@@ -55,49 +51,101 @@ export type AutomationState = {
     | "queued"
     | "conflict"
     | "error";
-  conflict: { local: SaveSnapshot; remote: SaveSnapshot } | null;
+  conflict: { local: SaveSnapshot<R>; remote: SaveSnapshot<R> } | null;
   notice: string;
   error: string;
-  archive: LocalArchive | null;
+  archive: LocalArchive<R> | null;
 };
 export type AutomationTransport = <T>(
   path: string,
   method?: string,
   body?: unknown,
 ) => Promise<T>;
-export type AutomationOptions = {
+export type AutomationOptions<R extends BaseRun = BaseRun> = {
   call: AutomationTransport;
-  replace: (snapshot: SaveSnapshot) => void;
+  replace: (snapshot: SaveSnapshot<R>) => void;
   changed: () => void;
   online: () => boolean;
   /** All mutations are serialized across same-origin tabs, including their identity read. */
   lock?: <T>(work: () => Promise<T>) => Promise<T>;
 };
-const ordinary = (mode: Mode, game: GameState): SaveSnapshot => ({
-  version: 1,
-  mode,
-  game,
-});
-const equal = (a: SaveSnapshot | null, b: SaveSnapshot | null) =>
-  !!a && !!b && a.mode === b.mode && sameGame(a.game, b.game);
-const linkKey = (mode: Mode, game: GameState) =>
-  `automation:local:${localSlot(mode, game.seed)}`;
-const bindingKey = (owner: string, mode: Mode) =>
+const equal = <R extends BaseRun>(
+  a: SaveSnapshot<R> | null,
+  b: SaveSnapshot<R> | null,
+) => !!a && !!b && a.mode === b.mode && sameRun(a.game, b.game);
+const bindingKey = (owner: string, mode: string) =>
   `automation:binding:${owner}:${mode}`;
 const outboxKey = "automation:outbox";
-/** A cap on retained games, never on moves in the selected game. Overflow is
- * preserved as ordinary recovery copies before its ranking history is removed. */
+/** Games retained per device across every game, never a cap on moves in the
+ * selected one. Overflow is preserved as ordinary recovery copies before its
+ * ranking history is removed. */
 export const MAX_JOURNAL_OUTBOX = 32;
 const WRITER_LEASE_MS = 5 * 60_000;
 // A transition (or another coordinator on this page) must not reclaim a packet
 // while its request still owns the journal. Settlement runs pruning again.
-const inFlightJournals = new Set<MoveJournal>();
+const inFlightJournals = new Set<MoveJournal<never>>();
+/** Journals other games still hold against the shared cap. */
+function retainedElsewhere(own: string) {
+  let count = 0;
+  for (const key of socialKeys("")) {
+    const name = key.slice(SOCIAL_PREFIX.length);
+    if (name === own || !/^(?:[a-z0-9-]+:)?automation:outbox$/.test(name))
+      continue;
+    const ids = readSocial<unknown>(name);
+    if (Array.isArray(ids)) count += ids.length;
+  }
+  return count;
+}
+
+/** How long to wait before sending what a game that is not on screen still owes
+ * this account, or null if it owes nothing. Reads stored data only: finding
+ * nothing must not load the engine. A live writer is another tab with the game
+ * open, which sends it itself, or a page that closed without letting go. */
+export function syncDelay(id: string, owner: string): number | null {
+  const readKey = <T>(key: string) => readSocial<T>(gameKey(id, key));
+  const session = read<{ mode?: unknown; seed?: unknown } | null>(
+    gameKey(id, "session"),
+    null,
+    (value): value is { mode?: unknown; seed?: unknown } =>
+      typeof value === "object",
+  );
+  const mode = session?.mode;
+  if (typeof mode !== "string") return null;
+  const link =
+    readKey<LocalLink<BaseRun>>(`automation:local:${mode}`) ??
+    readKey<LocalLink<BaseRun>>(
+      `automation:local:${mode}:${String(session?.seed)}`,
+    );
+  if (link?.owner !== owner) return null;
+  const delay = link.writer
+    ? Math.max(0, (link.leaseUntil ?? 0) - Date.now())
+    : 0;
+  const binding = readKey<Binding<BaseRun>>(bindingKey(owner, mode));
+  const saved = binding?.base?.snapshot?.game;
+  if (binding?.pending || !saved || !link.game || !sameRun(saved, link.game))
+    return delay;
+  const ids = readKey<unknown>(outboxKey);
+  const unsent =
+    Array.isArray(ids) &&
+    ids.some((journalId) => {
+      const meta = readKey<MoveJournal["meta"]>(`journal:${journalId}`);
+      return (
+        meta?.owner === owner &&
+        meta.eligible &&
+        meta.ended &&
+        (!meta.checkpoint ||
+          !!meta.pending ||
+          meta.end > meta.checkpoint.state.moves)
+      );
+    });
+  return unsent ? delay : null;
+}
 
 /** Owns asynchronous side effects, not React or gameplay. Every operation captures
  * the owner generation; rotation preserves packets, account changes invalidate work.
  * All mutable logs live in request-sized disk segments, never in render state. */
-export class GameAutomation {
-  state: AutomationState = {
+export class GameAutomation<R extends BaseRun = BaseRun> {
+  state: AutomationState<R> = {
     rankedFinish: null,
     records: null,
     syncState: "off",
@@ -107,77 +155,96 @@ export class GameAutomation {
     archive: null,
   };
   owner: string | null = null;
-  mode: Mode;
-  game: GameState;
-  journal: MoveJournal | null = null;
+  mode: string;
+  game: R;
+  journal: MoveJournal<R> | null = null;
   localOwner: string | null = null;
   writer = clientId();
   stale = false;
   private generation = 0;
   private selection = 0;
-  private binding: Binding | null = null;
+  private binding: Binding<R> | null = null;
   private bootstrapped = false;
   private busy: Promise<void> | null = null;
   private live = true;
   private retryAt = 0;
   private failures = 0;
   private seenOwner = false;
-  private outbox = new Map<string, MoveJournal>();
+  private outbox = new Map<string, MoveJournal<R>>();
+  private readonly journals;
   constructor(
-    mode: Mode,
-    game: GameState,
-    private options: AutomationOptions,
+    private readonly store: GameStore<R>,
+    mode: string,
+    game: R,
+    private options: AutomationOptions<R>,
   ) {
+    this.journals = journals(store);
     this.mode = mode;
     this.game = game;
     this.loadLocal();
     this.pruneJournals();
   }
+  get rules() {
+    return this.store.game;
+  }
+  /** Names this game in requests; empty for Blast, as it always was. */
+  private query(separator = "&") {
+    return gameQuery(this.rules.id, separator);
+  }
+  private linkKey(mode: string, game: R) {
+    return `automation:local:${this.rules.slot(mode, game.seed)}`;
+  }
+  /** Requests in flight for this game; other games' journals never mix. */
+  private inFlight() {
+    return ([...inFlightJournals] as unknown as MoveJournal<R>[]).filter(
+      (journal) => journal.store.game.id === this.rules.id,
+    );
+  }
   /** Refresh foreign journals before classifying links: another tab may have
    * appended or compacted since our previous sweep. Only our selected journal
    * and requests still in flight are allowed to keep their in-memory metadata. */
   private pruneJournals() {
-    const protectedIds = new Set([...inFlightJournals].map((j) => j.meta.id));
+    const protectedIds = new Set(this.inFlight().map((j) => j.meta.id));
     if (this.journal) protectedIds.add(this.journal.meta.id);
-    const indexed = readSocial<unknown>(outboxKey);
+    const indexed = this.store.readKey<unknown>(outboxKey);
     const ids = new Set(this.outbox.keys());
     if (Array.isArray(indexed))
       for (const id of indexed) if (typeof id === "string") ids.add(id);
     for (const id of ids) {
       if (protectedIds.has(id)) continue;
-      const journal = MoveJournal.load(id);
+      const journal = this.journals.load(id);
       if (journal) this.outbox.set(id, journal);
       else this.outbox.delete(id);
     }
-    const bindings = new Map<string, Binding>();
-    for (const key of socialKeys("automation:binding:")) {
-      const binding = readSocial<Binding>(key.slice(SOCIAL_PREFIX.length));
+    const bindings = new Map<string, Binding<R>>();
+    for (const key of this.store.keys("automation:binding:")) {
+      const binding = this.store.readKey<Binding<R>>(key);
       if (
         binding &&
         typeof binding.owner === "string" &&
-        validateSnapshot(binding.local) &&
-        key === SOCIAL_PREFIX + bindingKey(binding.owner, binding.local.mode)
+        this.store.validateSnapshot(binding.local) &&
+        key === bindingKey(binding.owner, binding.local.mode)
       )
         bindings.set(bindingKey(binding.owner, binding.local.mode), binding);
     }
     const active = new Set<string>();
     const liveWriters = new Set<string>();
-    const links: { key: string; link: LocalLink }[] = [];
-    for (const key of socialKeys("automation:local:")) {
-      const link = readSocial<LocalLink>(key.slice(SOCIAL_PREFIX.length));
+    const links: { key: string; link: LocalLink<R> }[] = [];
+    for (const key of this.store.keys("automation:local:")) {
+      const link = this.store.readKey<LocalLink<R>>(key);
       if (!link || typeof link.journalId !== "string" || !link.game) continue;
       links.push({ key, link });
-      for (const mode of ["classic", "daily"] as const) {
-        if (key !== SOCIAL_PREFIX + linkKey(mode, link.game)) continue;
+      for (const mode of this.rules.meta.rankedModes) {
+        if (key !== this.linkKey(mode, link.game)) continue;
         let journal = this.outbox.get(link.journalId);
         if (!journal) {
-          journal = MoveJournal.load(link.journalId) ?? undefined;
+          journal = this.journals.load(link.journalId) ?? undefined;
           if (journal) this.outbox.set(link.journalId, journal);
         }
         if (
           journal?.meta.owner === link.owner &&
           journal.meta.mode === mode &&
-          (sameGame(journal.meta.state, link.game) ||
+          (sameRun(journal.meta.state, link.game) ||
             journal.contains(link.game))
         ) {
           // The journal write can beat its link by a move. A proved ancestor
@@ -191,22 +258,20 @@ export class GameAutomation {
     for (const binding of bindings.values()) {
       const ref = binding.local.checkpoint;
       if (!ref) continue;
-      for (const key of socialKeys("journal:")) {
+      for (const key of this.store.keys("journal:")) {
         if (key.includes(":segment:")) continue;
-        const meta = readSocial<MoveJournal["meta"]>(
-          key.slice(SOCIAL_PREFIX.length),
-        );
+        const meta = this.store.readKey<MoveJournal<R>["meta"]>(key);
         if (
           !meta ||
           meta.owner !== binding.owner ||
           meta.checkpoint?.runId !== ref.runId
         )
           continue;
-        const journal = this.outbox.get(meta.id) ?? MoveJournal.load(meta.id);
+        const journal = this.outbox.get(meta.id) ?? this.journals.load(meta.id);
         if (
           journal &&
           journal.meta.mode === binding.local.mode &&
-          (sameGame(journal.meta.state, binding.local.game) ||
+          (sameRun(journal.meta.state, binding.local.game) ||
             journal.contains(binding.local.game))
         ) {
           this.outbox.set(meta.id, journal);
@@ -214,7 +279,7 @@ export class GameAutomation {
         }
       }
     }
-    for (const journal of inFlightJournals)
+    for (const journal of this.inFlight())
       this.outbox.set(journal.meta.id, journal);
     if (this.journal) this.outbox.set(this.journal.meta.id, this.journal);
     // Signing into another account can overwrite the mode's local-link key.
@@ -226,7 +291,7 @@ export class GameAutomation {
       );
       if (
         binding &&
-        (sameGame(binding.local.game, journal.meta.state) ||
+        (sameRun(binding.local.game, journal.meta.state) ||
           journal.contains(binding.local.game))
       )
         active.add(id);
@@ -251,10 +316,14 @@ export class GameAutomation {
       ([id]) => !protectedIds.has(id) && !liveWriters.has(id),
     );
     overflow.sort(([a], [b]) => Number(active.has(a)) - Number(active.has(b)));
+    const limit =
+      MAX_JOURNAL_OUTBOX - retainedElsewhere(gameKey(this.rules.id, outboxKey));
     for (const [id, journal] of overflow) {
-      if (this.outbox.size <= MAX_JOURNAL_OUTBOX) break;
+      if (this.outbox.size <= limit) break;
       try {
-        archiveLocal(ordinary(journal.meta.mode, journal.meta.state));
+        this.store.archiveLocal(
+          this.store.snapshotOf(journal.meta.mode, journal.meta.state),
+        );
         this.outbox.delete(id);
         this.state.notice =
           "Older games were kept as ordinary recovery copies on this device.";
@@ -268,20 +337,19 @@ export class GameAutomation {
     }
     for (const { key, link } of links)
       if (link.journalId && !this.outbox.has(link.journalId))
-        writeSocial(key.slice(SOCIAL_PREFIX.length), {
+        this.store.writeKey(key, {
           ...link,
           journalId: null,
         });
     // Includes corrupt metadata, interrupted writes, and IDs missing from the
     // index. Never touch ordinary game keys, another mode's board, or backups.
-    for (const key of socialKeys("journal:")) {
-      const suffix = key.slice(SOCIAL_PREFIX.length);
-      const id = suffix.slice("journal:".length).split(":")[0]!;
-      if (!this.outbox.has(id)) writeSocial(suffix, null);
+    for (const key of this.store.keys("journal:")) {
+      const id = key.slice("journal:".length).split(":")[0]!;
+      if (!this.outbox.has(id)) this.store.writeKey(key, null);
     }
-    writeSocial(outboxKey, [...this.outbox.keys()]);
+    this.store.writeKey(outboxKey, [...this.outbox.keys()]);
   }
-  updateOptions(options: AutomationOptions) {
+  updateOptions(options: AutomationOptions<R>) {
     this.options = options;
   }
   private emit() {
@@ -292,7 +360,9 @@ export class GameAutomation {
     this.emit();
   }
   private loadLocal() {
-    const local = readSocial<LocalLink>(linkKey(this.mode, this.game));
+    const local = this.store.readKey<LocalLink<R>>(
+      this.linkKey(this.mode, this.game),
+    );
     const matches =
       local &&
       local.game?.seed === this.game.seed &&
@@ -301,22 +371,22 @@ export class GameAutomation {
     this.localOwner = local?.game?.seed === this.game.seed ? local.owner : null;
     this.journal =
       matches && local.journalId
-        ? MoveJournal.load(local.journalId, this.game)
+        ? this.journals.load(local.journalId, this.game)
         : null;
     if (!this.journal && !this.localOwner)
-      this.journal = MoveJournal.fresh(this.mode, this.game);
+      this.journal = this.journals.fresh(this.mode, this.game);
     this.persistLocal();
   }
   private persistLocal() {
     if (this.stale) return;
     if (
-      !writeSocial(linkKey(this.mode, this.game), {
+      !this.store.writeKey(this.linkKey(this.mode, this.game), {
         owner: this.localOwner,
         journalId: this.journal?.meta.id ?? null,
         game: this.game,
         writer: this.writer,
         leaseUntil: Date.now() + WRITER_LEASE_MS,
-      } satisfies LocalLink)
+      } satisfies LocalLink<R>)
     ) {
       if (this.journal) {
         this.journal.meta.eligible = false;
@@ -327,35 +397,35 @@ export class GameAutomation {
         "This device is low on storage. Keep playing; some progress may not sync.";
     }
     if (!this.localOwner)
-      writeSocial(
+      this.store.writeKey(
         `automation:guest:${this.mode}`,
-        ordinary(this.mode, this.game),
+        this.store.snapshotOf(this.mode, this.game),
       );
   }
   private touchLocal(release = false) {
-    const key = linkKey(this.mode, this.game);
-    const link = readSocial<LocalLink>(key);
+    const key = this.linkKey(this.mode, this.game);
+    const link = this.store.readKey<LocalLink<R>>(key);
     if (
       this.stale ||
       link?.writer !== this.writer ||
       link.journalId !== (this.journal?.meta.id ?? null) ||
       link.owner !== this.localOwner ||
-      !sameGame(link.game, this.game)
+      !sameRun(link.game, this.game)
     )
       return;
-    writeSocial(key, {
+    this.store.writeKey(key, {
       ...link,
       leaseUntil: release ? 0 : Date.now() + WRITER_LEASE_MS,
     });
   }
-  private hasOtherWriter(journal: MoveJournal) {
-    const link = readSocial<LocalLink>(
-      linkKey(journal.meta.mode, journal.meta.state),
+  private hasOtherWriter(journal: MoveJournal<R>) {
+    const link = this.store.readKey<LocalLink<R>>(
+      this.linkKey(journal.meta.mode, journal.meta.state),
     );
     return !!(
       link?.journalId === journal.meta.id &&
       link.owner === journal.meta.owner &&
-      sameGame(link.game, journal.meta.state) &&
+      sameRun(link.game, journal.meta.state) &&
       link.writer &&
       link.writer !== this.writer &&
       (link.leaseUntil ?? 0) > Date.now()
@@ -363,7 +433,7 @@ export class GameAutomation {
   }
   private persistBinding() {
     if (!this.binding || this.stale) return false;
-    const ok = writeSocial(
+    const ok = this.store.writeKey(
       bindingKey(this.binding.owner, this.mode),
       this.binding,
     );
@@ -372,36 +442,43 @@ export class GameAutomation {
         "This device is low on storage. Your game is still playable.";
     return ok;
   }
-  private remember(journal: MoveJournal) {
+  private remember(journal: MoveJournal<R>) {
     this.outbox.set(journal.meta.id, journal);
     // Index contains IDs only, never a total-history array.
-    const indexed = readSocial<unknown>(outboxKey);
+    const indexed = this.store.readKey<unknown>(outboxKey);
     const ids = new Set(this.outbox.keys());
     if (Array.isArray(indexed))
       for (const id of indexed) if (typeof id === "string") ids.add(id);
-    if (!writeSocial(outboxKey, [...ids])) {
+    if (!this.store.writeKey(outboxKey, [...ids])) {
       journal.meta.eligible = false;
       journal.persist();
       this.state.notice =
         "This device is low on storage. Some progress may not sync.";
     }
   }
-  private capture(snapshot: SaveSnapshot) {
-    this.state.archive = archiveLocal(snapshot);
+  private capture(snapshot: SaveSnapshot<R>) {
+    this.state.archive = this.store.archiveLocal(snapshot);
   }
   private adopt(
-    snapshot: SaveSnapshot,
+    snapshot: SaveSnapshot<R>,
     owner: string | null,
-    journal: MoveJournal | null = null,
+    journal: MoveJournal<R> | null = null,
   ) {
-    const preserved = archiveLocal(ordinary(this.mode, this.game));
-    const losing = loadGame(localSlot(snapshot.mode, snapshot.game.seed));
+    const preserved = this.store.archiveLocal(
+      this.store.snapshotOf(this.mode, this.game),
+    );
+    const losing = this.store.loadGame(
+      this.rules.slot(snapshot.mode, snapshot.game.seed),
+    );
     if (
       losing &&
-      !sameGame(losing, this.game) &&
-      !sameGame(losing, snapshot.game)
+      !sameRun(losing, this.game) &&
+      !sameRun(losing, snapshot.game)
     )
-      archiveLocal(ordinary(snapshot.mode, losing), preserved);
+      this.store.archiveLocal(
+        this.store.snapshotOf(snapshot.mode, losing),
+        preserved,
+      );
     this.state.archive = preserved;
     this.touchLocal(true);
     this.mode = snapshot.mode;
@@ -413,8 +490,17 @@ export class GameAutomation {
     // Persist before asking React to replace, so an interrupted reload cannot
     // misidentify an account-owned board as a guest.
     if (
-      !save("session", { mode: this.mode, seed: this.game.seed }) ||
-      !save(`game:${localSlot(this.mode, this.game.seed)}`, this.game)
+      !save(gameKey(this.rules.id, "session"), {
+        mode: this.mode,
+        seed: this.game.seed,
+      }) ||
+      !save(
+        gameKey(
+          this.rules.id,
+          `game:${this.rules.slot(this.mode, this.game.seed)}`,
+        ),
+        this.game,
+      )
     )
       throw new Error(
         "Couldn't save this game on the device. Your recovery copy is safe.",
@@ -436,14 +522,19 @@ export class GameAutomation {
     this.state.error = "";
     // Sign-out/account-switch never carries an owned board into a new identity.
     if (this.localOwner && this.localOwner !== owner) {
-      const guest = readSocial<SaveSnapshot>(`automation:guest:${this.mode}`);
+      const guest = this.store.readKey<SaveSnapshot<R>>(
+        `automation:guest:${this.mode}`,
+      );
       try {
         const snapshot =
-          guest && validateSnapshot(guest)
+          guest && this.store.validateSnapshot(guest)
             ? guest
-            : ordinary(this.mode, newGame(this.game.seed));
+            : this.store.snapshotOf(
+                this.mode,
+                this.rules.newRun(this.mode, this.game.seed),
+              );
         this.adopt(snapshot, null);
-        this.journal = MoveJournal.fresh(this.mode, this.game);
+        this.journal = this.journals.fresh(this.mode, this.game);
         this.persistLocal();
       } catch (error) {
         this.state.error = errorMessage(error);
@@ -455,8 +546,8 @@ export class GameAutomation {
     this.state.syncState = owner ? "loading" : "off";
     this.emit();
   }
-  recordMove(before: GameState, after: GameState, move: ReplayMove) {
-    if (!sameGame(this.game, before)) return;
+  recordMove(before: R, after: R, move: unknown) {
+    if (!sameRun(this.game, before)) return;
     if (this.journal && !this.journal.append(before, after, move))
       this.state.notice =
         "Your game is safe to play, but its score can no longer be verified on this device.";
@@ -464,7 +555,7 @@ export class GameAutomation {
     this.selection++;
     this.persistLocal();
     if (this.binding && this.bootstrapped && this.localOwner === this.owner) {
-      this.binding.local = ordinary(this.mode, after);
+      this.binding.local = this.store.snapshotOf(this.mode, after);
       this.persistBinding();
     }
     if (this.journal) this.remember(this.journal);
@@ -472,7 +563,7 @@ export class GameAutomation {
       this.state.syncState = "queued";
     this.emit();
   }
-  transition(mode: Mode, game: GameState, resume: boolean) {
+  transition(mode: string, game: R, resume: boolean) {
     this.touchLocal(true);
     if (this.journal) {
       if (this.game.over) this.journal.meta.ended = true;
@@ -493,7 +584,7 @@ export class GameAutomation {
     if (resume) this.loadLocal();
     else {
       this.localOwner = null;
-      this.journal = MoveJournal.fresh(mode, game);
+      this.journal = this.journals.fresh(mode, game);
       this.persistLocal();
     }
     if (this.journal) this.remember(this.journal);
@@ -502,7 +593,7 @@ export class GameAutomation {
     if (!resume && sameMode && binding?.owner === this.owner && this.owner) {
       this.binding = binding;
       this.localOwner = this.owner;
-      this.binding.local = ordinary(mode, game);
+      this.binding.local = this.store.snapshotOf(mode, game);
       this.bootstrapped = true;
       this.claimJournal();
       this.persistLocal();
@@ -613,15 +704,19 @@ export class GameAutomation {
   private async getCloud(
     owner: string,
     epoch: number,
-    mode: Mode,
-  ): Promise<CloudSave> {
-    const cloud = await this.call<CloudSave>(owner, epoch, `save?mode=${mode}`);
+    mode: string,
+  ): Promise<CloudSave<R>> {
+    const cloud = await this.call<CloudSave<R>>(
+      owner,
+      epoch,
+      `save?mode=${mode}${this.query()}`,
+    );
     if (!cloud || !Number.isSafeInteger(cloud.revision) || cloud.revision < 0)
       throw new Error("Couldn't read your saved game.");
-    if (cloud.snapshot && !validateSnapshot(cloud.snapshot)) {
-      const damaged = cloud.snapshot as SaveSnapshot;
-      const plain = ordinary(damaged.mode, damaged.game);
-      if (!validateSnapshot(plain))
+    if (cloud.snapshot && !this.store.validateSnapshot(cloud.snapshot)) {
+      const damaged = cloud.snapshot as SaveSnapshot<R>;
+      const plain = this.store.snapshotOf(damaged.mode, damaged.game);
+      if (!this.store.validateSnapshot(plain))
         throw new Error("Couldn't read your saved game.");
       cloud.snapshot = plain;
     }
@@ -632,15 +727,23 @@ export class GameAutomation {
   private async remoteJournal(
     owner: string,
     epoch: number,
-    snapshot: SaveSnapshot,
+    snapshot: SaveSnapshot<R>,
   ) {
-    if (!snapshot.checkpoint || snapshot.mode === "challenge") return null;
-    const checkpoint = await this.call<PlayCheckpoint>(
+    if (!snapshot.checkpoint || !this.rules.isRanked(snapshot.mode))
+      return null;
+    const checkpoint = await this.call<PlayCheckpoint<R>>(
       owner,
       epoch,
       `play/checkpoint?runId=${encodeURIComponent(snapshot.checkpoint.runId)}`,
     );
-    if (!validCheckpoint(checkpoint, snapshot.mode, snapshot.game.seed))
+    if (
+      !validCheckpoint(
+        this.rules,
+        checkpoint,
+        snapshot.mode,
+        snapshot.game.seed,
+      )
+    )
       throw new Error("Couldn't read the saved game's progress.");
     // Cloud can lag behind a successful progress acknowledgement. Never replay
     // from the stale cloud board or upload it over a newer server checkpoint.
@@ -651,12 +754,19 @@ export class GameAutomation {
       throw new Error("Couldn't read the saved game's progress.");
     if (
       checkpoint.revision === snapshot.checkpoint.revision &&
-      !sameGame(checkpoint.state, snapshot.game)
+      !sameRun(checkpoint.state, snapshot.game)
     )
       throw new Error("Couldn't verify the saved game's progress.");
     return checkpoint;
   }
-  private conflict(local: SaveSnapshot, cloud: CloudSave) {
+  private remoteSnapshot(remote: PlayCheckpoint<R>) {
+    return this.store.snapshotOf(remote.mode, remote.state, {
+      runId: remote.runId,
+      revision: remote.revision,
+      moves: remote.state.moves,
+    });
+  }
+  private conflict(local: SaveSnapshot<R>, cloud: CloudSave<R>) {
     if (!cloud.snapshot)
       throw new Error("Your saved game changed. Please try again.");
     this.capture(local);
@@ -683,11 +793,11 @@ export class GameAutomation {
   private async acceptRemote(
     owner: string,
     epoch: number,
-    cloud: CloudSave,
+    cloud: CloudSave<R>,
     expectedSelection: number,
   ) {
     if (!cloud.snapshot) return;
-    let checkpoint: PlayCheckpoint | null = null;
+    let checkpoint: PlayCheckpoint<R> | null = null;
     try {
       checkpoint = await this.remoteJournal(owner, epoch, cloud.snapshot);
     } catch (error) {
@@ -698,14 +808,15 @@ export class GameAutomation {
         "This saved game can continue, but its score can no longer be verified.";
     }
     if (this.selection !== expectedSelection) {
-      this.conflict(ordinary(this.mode, this.game), cloud);
+      this.conflict(this.store.snapshotOf(this.mode, this.game), cloud);
       return;
     }
     const journal = checkpoint
-      ? MoveJournal.fromCheckpoint(owner, checkpoint)
+      ? this.journals.fromCheckpoint(owner, checkpoint)
       : null;
     const snapshot =
-      journal?.snapshot() ?? ordinary(cloud.snapshot.mode, cloud.snapshot.game);
+      journal?.snapshot() ??
+      this.store.snapshotOf(cloud.snapshot.mode, cloud.snapshot.game);
     this.adopt(snapshot, owner, journal);
     this.binding = {
       owner,
@@ -729,8 +840,8 @@ export class GameAutomation {
   private async bootstrap(owner: string, epoch: number) {
     const mode = this.mode;
     const selection = this.selection;
-    const initial = ordinary(mode, this.game);
-    const stored = readSocial<Binding>(bindingKey(owner, mode));
+    const initial = this.store.snapshotOf(mode, this.game);
+    const stored = this.store.readKey<Binding<R>>(bindingKey(owner, mode));
     const own =
       this.localOwner === owner &&
       stored?.owner === owner &&
@@ -740,7 +851,7 @@ export class GameAutomation {
         // proves both the stored ancestor and the complete current board.
         (stored.local.mode === mode &&
           this.journal?.meta.owner === owner &&
-          sameGame(this.journal.meta.state, initial.game) &&
+          sameRun(this.journal.meta.state, initial.game) &&
           this.journal.contains(stored.local.game)));
     if (own) {
       this.binding = { ...stored, writer: this.writer };
@@ -751,10 +862,10 @@ export class GameAutomation {
       if (binding.pending) {
         const request = binding.pending;
         try {
-          const result = await this.call<CloudSave>(
+          const result = await this.call<CloudSave<R>>(
             owner,
             epoch,
-            `save?mode=${mode}`,
+            `save?mode=${mode}${this.query()}`,
             "PUT",
             request,
           );
@@ -776,9 +887,9 @@ export class GameAutomation {
     }
     let cloud = await this.getCloud(owner, epoch, mode);
     if (this.mode !== mode || this.game.seed !== initial.game.seed) return;
-    const local = ordinary(mode, this.game);
-    const matchesRequest = (value: CloudSave) =>
-      mode === "classic" ||
+    const local = this.store.snapshotOf(mode, this.game);
+    const matchesRequest = (value: CloudSave<R>) =>
+      !this.rules.isSeeded(mode) ||
       !value.snapshot ||
       value.snapshot.game.seed === local.game.seed;
     if (!own && cloud.snapshot && matchesRequest(cloud)) {
@@ -803,7 +914,7 @@ export class GameAutomation {
         owner,
         writer: this.writer,
         base: cloud,
-        local: ordinary(mode, this.game),
+        local: this.store.snapshotOf(mode, this.game),
         pending: null,
       };
       this.bootstrapped = true;
@@ -857,16 +968,19 @@ export class GameAutomation {
     this.set({ syncState: "queued", error: "" });
   }
   private async refreshRecords(owner: string, epoch: number) {
-    const records = await this.call<AccountRecords>(owner, epoch, "records");
-    if (
-      ![records.best, records.games, records.lines, records.combo].every(
-        (value) => Number.isSafeInteger(value) && value >= 0,
-      )
-    )
+    // Unranked games have no account records to read.
+    const { meta } = this.rules;
+    if (!meta.rankedModes.length) return;
+    const records = await this.call<AccountRecords>(
+      owner,
+      epoch,
+      `records${this.query("?")}`,
+    );
+    if (!validRecords(meta, records))
       throw new Error("Couldn't read your records.");
     this.set({ records });
   }
-  private disableJournal(journal: MoveJournal) {
+  private disableJournal(journal: MoveJournal<R>) {
     journal.meta.eligible = false;
     journal.persist();
     this.state.notice =
@@ -875,7 +989,7 @@ export class GameAutomation {
   }
   /** Only called after the journal proved the server checkpoint is our branch.
    * This is an in-memory, single-event handoff; ranking reads never join sync. */
-  private completed(journal: MoveJournal, checkpoint: PlayCheckpoint) {
+  private completed(journal: MoveJournal<R>, checkpoint: PlayCheckpoint<R>) {
     if (
       !checkpoint.completed ||
       !this.owner ||
@@ -893,7 +1007,7 @@ export class GameAutomation {
       },
     });
   }
-  private acknowledge(journal: MoveJournal, checkpoint: PlayCheckpoint) {
+  private acknowledge(journal: MoveJournal<R>, checkpoint: PlayCheckpoint<R>) {
     const wasCompleted = journal.meta.checkpoint?.completed;
     try {
       journal.acknowledge(checkpoint);
@@ -906,7 +1020,7 @@ export class GameAutomation {
       return false;
     }
   }
-  private async drain(owner: string, epoch: number, journal: MoveJournal) {
+  private async drain(owner: string, epoch: number, journal: MoveJournal<R>) {
     if (
       !journal.meta.eligible ||
       (journal.meta.checkpoint?.completed &&
@@ -918,17 +1032,17 @@ export class GameAutomation {
     if (!journal.matchesDisk()) {
       // A background tab may have acknowledged this exact tail while our lease
       // expired. Reuse its persisted packet/checkpoint, never our stale copy.
-      const fresh = MoveJournal.load(journal.meta.id);
+      const fresh = this.journals.load(journal.meta.id);
       if (
         !fresh ||
         fresh.meta.owner !== journal.meta.owner ||
         fresh.meta.mode !== journal.meta.mode ||
-        !sameGame(fresh.meta.state, journal.meta.state)
+        !sameRun(fresh.meta.state, journal.meta.state)
       )
         throw new SupersededError();
       journal.meta = fresh.meta;
     }
-    inFlightJournals.add(journal);
+    inFlightJournals.add(journal as unknown as MoveJournal<never>);
     try {
       await this.drainJournal(owner, epoch, journal);
     } catch (error) {
@@ -950,13 +1064,13 @@ export class GameAutomation {
         this.disableJournal(journal);
       } else throw error;
     } finally {
-      inFlightJournals.delete(journal);
+      inFlightJournals.delete(journal as unknown as MoveJournal<never>);
     }
   }
   private async drainJournal(
     owner: string,
     epoch: number,
-    journal: MoveJournal,
+    journal: MoveJournal<R>,
   ) {
     if (
       !journal.meta.eligible ||
@@ -972,7 +1086,7 @@ export class GameAutomation {
     }
     try {
       if (!journal.meta.checkpoint) {
-        const checkpoint = await this.call<PlayCheckpoint>(
+        const checkpoint = await this.call<PlayCheckpoint<R>>(
           owner,
           epoch,
           "play/start",
@@ -982,6 +1096,7 @@ export class GameAutomation {
             mode: journal.meta.mode,
             seed: journal.meta.seed,
             rulesVersion: journal.meta.state.rulesVersion,
+            ...(this.query() ? { game: this.rules.id } : {}),
           },
           () =>
             !journal.meta.checkpoint &&
@@ -1002,7 +1117,7 @@ export class GameAutomation {
         return;
       }
       if (packet) {
-        const checkpoint = await this.call<PlayCheckpoint>(
+        const checkpoint = await this.call<PlayCheckpoint<R>>(
           owner,
           epoch,
           "play/progress",
@@ -1024,7 +1139,7 @@ export class GameAutomation {
       ) {
         const runId = journal.meta.checkpoint?.runId;
         if (!runId) throw error;
-        const remote = await this.call<PlayCheckpoint>(
+        const remote = await this.call<PlayCheckpoint<R>>(
           owner,
           epoch,
           `play/checkpoint?runId=${encodeURIComponent(runId)}`,
@@ -1039,23 +1154,21 @@ export class GameAutomation {
           this.disableJournal(journal);
           // A rejected old branch is not a conflict in the selected board.
           if (journal !== this.journal) return;
-          if (!validCheckpoint(remote, journal.meta.mode, journal.meta.seed))
+          if (
+            !validCheckpoint(
+              this.rules,
+              remote,
+              journal.meta.mode,
+              journal.meta.seed,
+            )
+          )
             return;
           const selected = this.selection;
           const cloud = await this.getCloud(owner, epoch, this.mode);
           if (journal !== this.journal || selected !== this.selection) return;
-          this.conflict(ordinary(this.mode, this.game), {
+          this.conflict(this.store.snapshotOf(this.mode, this.game), {
             ...cloud,
-            snapshot: {
-              version: 1,
-              mode: remote.mode,
-              game: remote.state,
-              checkpoint: {
-                runId: remote.runId,
-                revision: remote.revision,
-                moves: remote.state.moves,
-              },
-            },
+            snapshot: this.remoteSnapshot(remote),
           });
         }
         if (remote.completed) await this.refreshRecords(owner, epoch);
@@ -1095,7 +1208,8 @@ export class GameAutomation {
     )
       return;
     const mode = this.mode;
-    const snapshot = this.journal?.snapshot() ?? ordinary(mode, this.game);
+    const snapshot =
+      this.journal?.snapshot() ?? this.store.snapshotOf(mode, this.game);
     if (
       !binding.pending &&
       equal(snapshot, binding.base.snapshot) &&
@@ -1119,16 +1233,16 @@ export class GameAutomation {
       }
     }
     const request = binding.pending;
-    const disk = readSocial<Binding>(bindingKey(owner, mode));
+    const disk = this.store.readKey<Binding<R>>(bindingKey(owner, mode));
     if (disk?.writer !== this.writer) {
       this.markStale();
       return;
     }
     try {
-      const cloud = await this.call<CloudSave>(
+      const cloud = await this.call<CloudSave<R>>(
         owner,
         epoch,
-        `save?mode=${mode}`,
+        `save?mode=${mode}${this.query()}`,
         "PUT",
         request,
       );
@@ -1137,7 +1251,10 @@ export class GameAutomation {
       binding.pending = null;
       this.persistBinding();
       this.set({
-        syncState: equal(cloud.snapshot, ordinary(this.mode, this.game))
+        syncState: equal(
+          cloud.snapshot,
+          this.store.snapshotOf(this.mode, this.game),
+        )
           ? "saved"
           : "queued",
         error: "",
@@ -1151,11 +1268,11 @@ export class GameAutomation {
         const cloud = await this.getCloud(owner, epoch, mode);
         if (this.binding !== binding) return;
         binding.pending = null;
-        if (equal(cloud.snapshot, ordinary(mode, this.game))) {
+        if (equal(cloud.snapshot, this.store.snapshotOf(mode, this.game))) {
           binding.base = cloud;
           this.persistBinding();
           this.set({ syncState: "saved" });
-        } else this.conflict(ordinary(mode, this.game), cloud);
+        } else this.conflict(this.store.snapshotOf(mode, this.game), cloud);
       } else throw error;
     }
   }
@@ -1164,9 +1281,9 @@ export class GameAutomation {
     const checkpoint = journal?.meta.checkpoint;
     if (!journal || !checkpoint)
       throw new Error("Your saved game changed. Please try again.");
-    let remote: PlayCheckpoint;
+    let remote: PlayCheckpoint<R>;
     try {
-      remote = await this.call<PlayCheckpoint>(
+      remote = await this.call<PlayCheckpoint<R>>(
         owner,
         epoch,
         `play/checkpoint?runId=${encodeURIComponent(checkpoint.runId)}`,
@@ -1184,7 +1301,9 @@ export class GameAutomation {
       } else this.disableJournal(journal);
       return;
     }
-    if (!validCheckpoint(remote, journal.meta.mode, journal.meta.seed))
+    if (
+      !validCheckpoint(this.rules, remote, journal.meta.mode, journal.meta.seed)
+    )
       throw new Error("Couldn't read your saved game's progress.");
     if (journal !== this.journal) return;
     if (
@@ -1201,7 +1320,7 @@ export class GameAutomation {
     }
     if (
       remote.revision === checkpoint.revision &&
-      sameGame(remote.state, checkpoint.state)
+      sameRun(remote.state, checkpoint.state)
     )
       return;
     if (!journal.remaining) {
@@ -1211,7 +1330,7 @@ export class GameAutomation {
         this.set({ syncState: "queued" });
         return;
       }
-      const resumed = MoveJournal.fromCheckpoint(owner, remote);
+      const resumed = this.journals.fromCheckpoint(owner, remote);
       const snapshot = resumed.snapshot()!;
       this.adopt(snapshot, owner, resumed);
       this.binding = {
@@ -1241,18 +1360,9 @@ export class GameAutomation {
         const cloud = await this.getCloud(owner, epoch, this.mode);
         // A cloud slot may still point at the shared ancestor. The remote choice
         // must show the actual authoritative branch, not that stale ancestor.
-        this.conflict(ordinary(this.mode, this.game), {
+        this.conflict(this.store.snapshotOf(this.mode, this.game), {
           ...cloud,
-          snapshot: {
-            version: 1,
-            mode: remote.mode,
-            game: remote.state,
-            checkpoint: {
-              runId: remote.runId,
-              revision: remote.revision,
-              moves: remote.state.moves,
-            },
-          },
+          snapshot: this.remoteSnapshot(remote),
         });
       }
     }
@@ -1372,7 +1482,7 @@ export class GameAutomation {
     this.state.conflict = null;
     this.state.error = "";
     this.localOwner = this.owner;
-    this.binding.local = ordinary(this.mode, this.game);
+    this.binding.local = this.store.snapshotOf(this.mode, this.game);
     this.binding.pending = null;
     this.bootstrapped = true;
     this.claimJournal();
@@ -1391,4 +1501,39 @@ export class GameAutomation {
       this.set({ error: errorMessage(error) });
     }
   }
+}
+
+/** All account mutations are serialized across this origin's tabs. */
+export const syncLock = <T>(work: () => Promise<T>): Promise<T> =>
+  navigator.locks ? navigator.locks.request("slop-sync", work) : work();
+
+/** Stops a coordinator as soon as another tab takes over its game. */
+export function watchOtherTabs<R extends BaseRun>(
+  coordinator: GameAutomation<R>,
+): () => void {
+  const { id } = coordinator.rules;
+  const storage = (event: StorageEvent) => {
+    const slot = coordinator.rules.slot(
+      coordinator.mode,
+      coordinator.game.seed,
+    );
+    if (
+      event.key === null ||
+      event.key === SOCIAL_PREFIX + gameKey(id, `automation:local:${slot}`) ||
+      event.key === STORAGE_PREFIX + gameKey(id, `game:${slot}`)
+    )
+      coordinator.markStale();
+    if (!coordinator.owner) return;
+    const binding = gameKey(
+      id,
+      bindingKey(coordinator.owner, coordinator.mode),
+    );
+    if (
+      event.key === SOCIAL_PREFIX + binding &&
+      readSocial<{ writer: string }>(binding)?.writer !== coordinator.writer
+    )
+      coordinator.markStale();
+  };
+  window.addEventListener("storage", storage);
+  return () => window.removeEventListener("storage", storage);
 }

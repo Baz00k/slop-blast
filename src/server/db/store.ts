@@ -1,3 +1,4 @@
+import { serverGames, type ServerGames } from "../../games/server";
 import type { Db } from "./client";
 import { MaintenanceRepo } from "./repositories/maintenance";
 import { QuotasRepo } from "./repositories/quotas";
@@ -17,11 +18,14 @@ export class Store {
   readonly saves: SavesRepo;
   readonly quotas: QuotasRepo;
   readonly maintenance: MaintenanceRepo;
-  constructor(readonly db: Db) {
+  constructor(
+    readonly db: Db,
+    readonly games: ServerGames = serverGames,
+  ) {
     this.users = new UsersRepo(db);
     this.sessions = new SessionsRepo(db);
     this.socialGraph = new SocialGraphRepo(db);
-    this.runs = new RunsRepo(db);
+    this.runs = new RunsRepo(db, games);
     this.saves = new SavesRepo(db);
     this.quotas = new QuotasRepo(db);
     this.maintenance = new MaintenanceRepo(db);

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { newGame, placePiece } from "../src/game/engine";
+import { newGame, placePiece } from "../src/games/blast/engine";
 
 test("a rejected native install prompt falls back to installation instructions", async ({
   page,

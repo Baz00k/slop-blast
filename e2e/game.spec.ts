@@ -6,9 +6,9 @@ import {
   validateGameState,
   type GameState,
   type Piece,
-} from "../src/game/engine";
-import { DRAG_GAIN, dragLift } from "../src/interaction";
-import { skins } from "../src/skins";
+} from "../src/games/blast/engine";
+import { DRAG_GAIN, dragLift } from "../src/games/blast/ui/drag";
+import { skins } from "../src/games/blast/ui/skins";
 
 const classicKey = "slop:alpha3:game:classic";
 const pieceButton = (page: Page, index = 0) =>
