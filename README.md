@@ -22,5 +22,3 @@ Drag three blocks at a time onto an 8×8 grid. Fill a row or column to clear it,
 ## Licence
 
 [MIT](LICENSE), except the bundled [DM Sans](public/LICENSE-DM-Sans.txt) and [Manrope](public/LICENSE-Manrope.txt) fonts.
-
-Built in [T3 Code](https://t3.codes).
