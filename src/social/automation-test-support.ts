@@ -1,4 +1,4 @@
-import { applyMoves, validateSnapshot } from "../games/testing/blast";
+import { applyMoves, blast, validateSnapshot } from "../games/testing/blast";
 import {
   RULES_VERSION,
   RULES_VERSIONS,
@@ -87,7 +87,8 @@ function isStartRequest(body: unknown): body is StartRequest {
   return (
     isObject(body) &&
     typeof body.clientRunId === "string" &&
-    (body.mode === "classic" || body.mode === "daily") &&
+    typeof body.mode === "string" &&
+    blast.isRanked(body.mode) &&
     typeof body.seed === "number" &&
     Number.isSafeInteger(body.seed) &&
     RULES_VERSIONS.includes(body.rulesVersion as RulesVersion)

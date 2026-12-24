@@ -1,5 +1,5 @@
 import type { GameId } from "./games/contract";
-import type { BaseRun } from "./games/game";
+import { DEFAULT_GAME, type BaseRun } from "./games/game";
 import {
   socialKeys,
   SOCIAL_PREFIX,
@@ -63,6 +63,22 @@ export function backups(stores: readonly GameStore<never>[]) {
     return false;
   }
 
+  /** Blast's retired modes. Older backups hold their games under bare keys. */
+  function retiredEntry(key: string, raw: unknown): boolean {
+    const legacy = byId.get(DEFAULT_GAME)?.game;
+    if (!legacy || typeof raw !== "string" || !key.startsWith(STORAGE_PREFIX))
+      return false;
+    const [name, mode = ""] = key.slice(STORAGE_PREFIX.length).split(":");
+    if (name === "game") return legacy.isRetired(mode);
+    if (name !== "session") return false;
+    const session: unknown = JSON.parse(raw);
+    return (
+      record(session) &&
+      typeof session.mode === "string" &&
+      legacy.isRetired(session.mode)
+    );
+  }
+
   function parseBackup(text: string): Backup {
     if (text.length > MAX_BYTES) throw new Error("Backup is too large.");
     const backup: unknown = JSON.parse(text);
@@ -102,10 +118,15 @@ export function backups(stores: readonly GameStore<never>[]) {
       throw new Error("Invalid backup size.");
     const entries: Record<string, string> = {};
     for (const [key, raw] of found) {
+      if (retiredEntry(key, raw)) continue;
       if (!validEntry(key, raw))
         throw new Error("Backup contains invalid game data.");
       Object.defineProperty(entries, key, { value: raw, enumerable: true });
     }
+    if (!Object.keys(entries).length)
+      throw new Error(
+        "This backup only holds games that are no longer offered.",
+      );
     return {
       format: FORMAT,
       version: backup.version as 2 | 3,

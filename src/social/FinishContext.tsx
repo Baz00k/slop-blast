@@ -9,7 +9,6 @@ type Props = {
   account: AccountController;
   game: GameMeta;
   mode: string;
-  seed: number;
   score: number;
   /** The best shown before this game ended, or null when unknown. */
   previousBest: number | null;
@@ -21,12 +20,11 @@ export default function FinishContext({
   account,
   game,
   mode,
-  seed,
   score,
   previousBest,
 }: Props) {
   const owner = account.session?.user?.id ?? null;
-  // Unranked modes have no board; Daily boards cover today only.
+  // Unranked modes have no board.
   const ranked = game.rankedModes.includes(mode);
   const board = useSocialQuery<FinishLeaderboard>(
     account,
@@ -36,7 +34,7 @@ export default function FinishContext({
   const best = bestNote(score, previousBest);
   const friend =
     ranked && owner && board.data
-      ? friendNote({ mode, seed, score }, owner, board.data, game)
+      ? friendNote({ mode, score }, owner, board.data, game)
       : null;
   if (!best && !friend) return null;
   return (

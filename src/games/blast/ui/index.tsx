@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { linkRules } from "../../../navigation";
 import GameFrame, { scoreSide, toolbarButton } from "../../../shell/GameFrame";
-import DailyCountdown from "../../../social/DailyCountdown";
 import type { GameProps, GameUi } from "../../ui";
 import { canPlace, placePiece, previewLines, type GameState } from "../engine";
 import type { ReplayMove } from "../replay";
@@ -76,7 +75,6 @@ function cellClass(
 
 function Board({
   state: game,
-  run: { mode },
   active,
   dispatch,
   feedback,
@@ -292,18 +290,14 @@ function Board({
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   async function share() {
-    // A shared Classic game becomes a challenge; a Daily stays on its day.
-    const seed = game.seed;
-    const link =
-      mode === "daily"
-        ? router.buildLocation({ to: "/daily", search: { seed } })
-        : router.buildLocation({
-            to: "/challenge/$seed",
-            params: { seed },
-            search: { rules: linkRules(game.rulesVersion) },
-          });
+    // A shared Classic game becomes a challenge.
+    const link = router.buildLocation({
+      to: "/challenge/$seed",
+      params: { seed: game.seed },
+      search: { rules: linkRules(game.rulesVersion) },
+    });
     const url = new URL(link.href, location.origin);
-    const text = `I scored ${format(game.score)} in Slop Blast${mode === "daily" ? " Daily" : ""}. Same seed. Your move!`;
+    const text = `I scored ${format(game.score)} in Slop Blast. Same seed. Your move!`;
     setShareUrl(url.href);
     if (navigator.share) {
       try {
@@ -329,18 +323,6 @@ function Board({
     <>
       <GameFrame
         label="Block puzzle game"
-        modeLabel={
-          mode === "daily"
-            ? "DAILY CHALLENGE"
-            : mode === "challenge"
-              ? "FRIEND CHALLENGE"
-              : undefined
-        }
-        topline={
-          mode === "daily" && (
-            <DailyCountdown className="text-2xs text-muted-foreground" />
-          )
-        }
         side={
           <div
             className={cn(

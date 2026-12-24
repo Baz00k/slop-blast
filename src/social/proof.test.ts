@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   archiveBackup,
   archiveLocal,
-  initialDailySeed,
   loadProof,
   parseBackup,
   recentArchives,
@@ -86,7 +85,7 @@ describe("legacy proof read compatibility", () => {
     const value = { ...owned(), proof: { runId: "run-a", moves: [move] } };
     persistLegacy(value);
     expect(loadProof("classic", after)).toEqual(value);
-    expect(loadProof("daily", after)).toBeNull();
+    expect(loadProof("seeded", after)).toBeNull();
     expect(loadProof("classic", { ...after, score: 999 })).toBeNull();
     expect(loadProof("classic", { ...after, rng: 9 })).toBeNull();
     expect(sameRun(after, structuredClone(after))).toBe(true);
@@ -163,7 +162,7 @@ describe("recoverable local archives", () => {
       vi.spyOn(Date, "now").mockReturnValue(1000 + index);
       archiveLocal({
         version: 1,
-        mode: "daily",
+        mode: "seeded",
         game: newGame(20261016 + index),
       });
     }
@@ -177,7 +176,7 @@ describe("recoverable local archives", () => {
     ).toBe(true);
     expect(
       Object.keys(parseBackup(archiveBackup(recentArchives()[0])).entries),
-    ).toContain(`${STORAGE_PREFIX}game:daily:20261022`);
+    ).toContain(`${STORAGE_PREFIX}game:seeded:20261022`);
     vi.restoreAllMocks();
   });
   it("refuses replacement when storage cannot preserve the losing game", () => {
@@ -190,7 +189,7 @@ describe("recoverable local archives", () => {
   });
 });
 
-describe("bounded social storage and UTC Daily recovery", () => {
+describe("bounded social storage", () => {
   it("migrates thirty legacy proof-bearing archives to at most five unranked recovery copies on write", () => {
     for (let index = 0; index < 30; index++)
       localStorage.setItem(
@@ -237,34 +236,13 @@ describe("bounded social storage and UTC Daily recovery", () => {
     ).toEqual(newGame(1));
     expect(recentArchives()).toHaveLength(1);
   });
-  it("resumes yesterday's valid ranked Daily only; ordinary Daily still rolls forward", () => {
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-17T00:01:00Z"));
-    const game = newGame(20261016);
-    localStorage.setItem(
-      `${STORAGE_PREFIX}game:daily:${game.seed}`,
-      JSON.stringify(game),
-    );
-    expect(initialDailySeed(game.seed, 20261017)).toBe(20261017);
-    persistLegacy({
-      ...owned(game.seed),
-      mode: "daily",
-      expiresAt: Date.now() + 86400000,
-    });
-    expect(initialDailySeed(game.seed, 20261017)).toBe(20261016);
-    persistLegacy({
-      ...owned(game.seed),
-      mode: "daily",
-      expiresAt: Date.now() - 1,
-    });
-    expect(initialDailySeed(game.seed, 20261017)).toBe(20261017);
-  });
 });
 
 describe("multi-slot archive replacement under quota", () => {
   it("does not evict the current recovery copy to make room for the second losing slot", () => {
     const active = archiveLocal({
       version: 1,
-      mode: "daily",
+      mode: "seeded",
       game: newGame(20261016),
     });
     const original = localStorage.setItem.bind(localStorage);

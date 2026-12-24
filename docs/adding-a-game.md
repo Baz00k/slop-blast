@@ -161,7 +161,7 @@ Leaderboards accept only scores the server can work out itself. Choose one:
 
 Higher scores always rank first. For a game where fewer is better, turn the result into points.
 
-A mode in `seededModes` keeps one save per seed and replays that seed on New game. The mode id `daily` belongs to Blast.
+A mode in `seededModes` keeps one save per seed and replays that seed on New game.
 
 ## Interface
 

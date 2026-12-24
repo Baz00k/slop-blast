@@ -241,7 +241,8 @@ export const rateLimits = table(
   (t) => [index("rate_limits_expiry").on(t.expiresAt)],
 );
 
-/** One verified best per user, game, mode and UTC day ('' unless Daily). */
+/** One verified best per user, game, mode and UTC day ('' outside Blast's
+ * retired Daily). */
 export const rankedBests = table(
   "ranked_bests",
   {

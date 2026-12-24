@@ -49,7 +49,6 @@ it("knows which game an address needs before the router loads", async () => {
   const nav = await visit("arrows");
   expect(nav.gameOfPath("/play/blast")).toBe("blast");
   expect(nav.gameOfPath("/play/arrows")).toBe("arrows");
-  expect(nav.gameOfPath("/daily")).toBe("blast");
   expect(nav.gameOfPath("/challenge/12")).toBe("blast");
   for (const page of ["/", "/records", "/leaderboards"])
     expect(nav.gameOfPath(page)).toBe("arrows");
@@ -58,10 +57,6 @@ it("knows which game an address needs before the router loads", async () => {
 it("keeps Blast's own addresses and gives other games /play", async () => {
   const nav = await visit("arrows");
   expect(target(nav, "/_app/")).toEqual({ game: "blast", mode: "classic" });
-  expect(target(nav, "/_app/daily")).toMatchObject({
-    game: "blast",
-    mode: "daily",
-  });
   expect(target(nav, "/_app/challenge/$seed", { seed: 7 })).toMatchObject({
     game: "blast",
     mode: "challenge",
@@ -77,7 +72,9 @@ it("keeps Blast's own addresses and gives other games /play", async () => {
   // Unknown modes, inherited names and modes with a seed fall back.
   for (const mode of ["nope", "toString"])
     expect(play("arrows", { mode })).toMatchObject({ mode: "sprint" });
-  expect(play("blast", { mode: "daily" })).toMatchObject({ mode: "classic" });
+  expect(play("blast", { mode: "challenge" })).toMatchObject({
+    mode: "classic",
+  });
   expect(play("nope")).toBeNull();
   expect(target(nav, "/_app/records")).toBeNull();
 });
@@ -85,7 +82,6 @@ it("keeps Blast's own addresses and gives other games /play", async () => {
 it("links runs to the address that opens them", async () => {
   const { gameAddress } = await visit();
   expect(gameAddress("blast", "classic", 1, 4)).toEqual({ to: "/" });
-  expect(gameAddress("blast", "daily", 1, 4)).toEqual({ to: "/daily" });
   expect(gameAddress("blast", "challenge", 9, 3)).toMatchObject({
     params: { seed: 9 },
     search: { rules: 3 },
@@ -108,7 +104,12 @@ it("reads old leaderboard links as Blast's, whatever was played last", async () 
     );
     return [meta.id, mode, scope];
   };
-  expect(view({ mode: "daily" })).toEqual(["blast", "daily", "global"]);
+  // Blast's retired Daily board falls back like any unknown one.
+  expect(view({ game: "blast", mode: "daily" })).toEqual([
+    "blast",
+    "classic",
+    "global",
+  ]);
   expect(view({ mode: "classic", scope: "friends" })).toEqual([
     "blast",
     "classic",

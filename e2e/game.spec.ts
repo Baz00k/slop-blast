@@ -392,48 +392,33 @@ test("all skins and sound/haptic preferences persist", async ({ page }) => {
   await expectSaved(page, basicFixture());
 });
 
-test("daily mode preserves Classic and resumes its own progress", async ({
+test("a challenge preserves Classic and resumes its own progress", async ({
   page,
 }) => {
   const initial = basicFixture();
   await loadFixture(page, initial);
   await selectAndPlace(page, 0, 0, 0);
   const classic = placePiece(initial, 0, 0, 0)!.state;
-  const dailyButton = page
-    .getByRole("navigation", {
-      name: test.info().project.name.startsWith("phone")
-        ? "Mobile navigation"
-        : "Main navigation",
-    })
-    .getByRole("link", { name: "Daily", exact: true });
-  await dailyButton.click();
-  await expect(page).toHaveURL(/\/daily$/);
-  const dailyKey = `slop:alpha3:game:daily:${await page.evaluate(() =>
-    new Date().toISOString().slice(0, 10).replaceAll("-", ""),
-  )}`;
-  await expect.poll(() => saved(page, dailyKey)).not.toBeNull();
-  const daily = await saved(page, dailyKey);
-  const move = nextMove(daily);
+  await page.goto("/challenge/711");
+  const key = "slop:alpha3:game:challenge:711";
+  const challenge = newGame(711);
+  await expectSaved(page, challenge, key);
+  const move = nextMove(challenge);
   await selectAndPlace(page, move.index, move.row, move.col);
-  const expectedDaily = placePiece(
-    daily,
-    move.index,
-    move.row,
-    move.col,
-  )!.state;
-  await expectSaved(page, expectedDaily, dailyKey);
-  const classicButton = page
+  const expected = placePiece(challenge, move.index, move.row, move.col)!.state;
+  await expectSaved(page, expected, key);
+  await page
     .getByRole("navigation", {
       name: test.info().project.name.startsWith("phone")
         ? "Mobile navigation"
         : "Main navigation",
     })
-    .getByRole("link", { name: "Classic", exact: true });
-  await classicButton.click();
+    .getByRole("link", { name: "Classic", exact: true })
+    .click();
   await expect(page).toHaveURL(/\/$/);
   await expectSaved(page, classic);
-  await dailyButton.click();
-  await expectSaved(page, expectedDaily, dailyKey);
+  await page.goBack();
+  await expectSaved(page, expected, key);
   expect(await saved(page)).toEqual(classic);
 });
 
@@ -674,43 +659,6 @@ test("phone widths keep the board, tray and dialogs inside the viewport", async 
   }
 });
 
-test("Daily replays its original seed overnight and selects today on reload", async ({
-  page,
-}) => {
-  await page.clock.install({ time: new Date("2026-10-15T23:59:50Z") });
-  await loadFixture(page);
-  const dailyButton = page
-    .getByRole("navigation", {
-      name: test.info().project.name.startsWith("phone")
-        ? "Mobile navigation"
-        : "Main navigation",
-    })
-    .getByRole("link", {
-      name: "Daily",
-      exact: true,
-    });
-  await dailyButton.click();
-  await expect(page).toHaveURL(/\/daily$/);
-  await expect(page.locator(".game-topline")).toContainText(
-    "Resets in 1 minute",
-  );
-  await expect(page.locator(".game-topline")).not.toContainText("00:00 UTC");
-  const key = "slop:alpha3:game:daily:20261015";
-  await expectSaved(page, newGame(20261015), key);
-  await expect(page.locator(".game-topline")).not.toContainText("20261015");
-  await page.clock.setSystemTime(new Date("2026-10-16T00:00:10Z"));
-  await page.getByRole("button", { name: "New game", exact: true }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Replay the same seed" })
-    .click();
-  await expectSaved(page, newGame(20261015), key);
-  await page.reload();
-  await expect(page.locator(".mode-label")).toHaveText("DAILY CHALLENGE");
-  await expectSaved(page, newGame(20261016), "slop:alpha3:game:daily:20261016");
-  expect(await saved(page, key)).toEqual(newGame(20261015));
-});
-
 test("leaving a challenge clears its URL and restores Classic after reload", async ({
   page,
   baseURL,
@@ -769,19 +717,12 @@ test("other pointers cannot commit a drag and Escape cancels it", async ({
   await expectSaved(page, initial);
 });
 
-test("Daily starts empty, refills after three uses and reproduces moves after replay", async ({
+test("A challenge starts empty, refills after three uses and reproduces moves after replay", async ({
   page,
 }) => {
-  await page.clock.install({ time: new Date("2026-10-15T12:00:00Z") });
   const seed = 20261015;
-  const key = `slop:alpha3:game:daily:${seed}`;
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      "slop:alpha3:session",
-      JSON.stringify({ mode: "daily", seed: 20261015 }),
-    ),
-  );
-  await page.goto("/daily");
+  const key = `slop:alpha3:game:challenge:${seed}`;
+  await page.goto(`/challenge/${seed}`);
   const initial = newGame(seed);
   await expectSaved(page, initial, key);
   await expect(page.getByRole("gridcell", { name: /occupied$/ })).toHaveCount(
@@ -1212,28 +1153,4 @@ test("reduced motion snaps score reels to the new digits without a transition", 
   expect(reels.map(({ position }) => Math.round(position) || 0)).toEqual([
     1, 0, 0,
   ]);
-});
-
-test("Daily explains the next UTC reset in hours and minutes without board seed metadata", async ({
-  page,
-}) => {
-  await page.clock.setFixedTime(new Date("2026-10-16T22:30:00Z"));
-  await page.goto("/");
-  const navigation = page.getByRole("navigation", {
-    name: test.info().project.name.startsWith("phone")
-      ? "Mobile navigation"
-      : "Main navigation",
-  });
-  const topline = page.locator(".game-topline");
-  await navigation.getByRole("link", { name: "Daily", exact: true }).click();
-  await expect(topline).toContainText("Resets in 2 hours");
-  await navigation.getByRole("link", { name: "Classic", exact: true }).click();
-  await expect(topline).not.toContainText("Resets in");
-  await page.clock.setFixedTime(new Date("2026-10-16T23:41:00Z"));
-  await navigation.getByRole("link", { name: "Daily", exact: true }).click();
-  await expect(topline).toContainText("Resets in 19 minutes");
-  await expectSaved(page, newGame(20261016), "slop:alpha3:game:daily:20261016");
-  await expect(page.locator(".game-topline")).not.toContainText(
-    /20261016|UTC|ranked|submit/i,
-  );
 });

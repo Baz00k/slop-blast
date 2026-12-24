@@ -13,7 +13,6 @@ export type RankedFinish = {
 export type LeaderboardScope = "global" | "friends";
 export type FinishLeaderboard = {
   entries: LeaderboardEntry[];
-  day: string | null;
 };
 export type RankFeedback = {
   detail: string;
@@ -27,21 +26,11 @@ export const savedScoreLabel = (
 ): string =>
   `${game.modes[finish.mode]} score saved: ${finish.score.toLocaleString()}.`;
 
-/** Valid rows of the returned top 50, or none when a Daily board is for
- * another day than the run's seed. */
+/** Valid rows of the returned top 50. */
 export function visibleEntries(
-  finish: Pick<RankedFinish, "mode" | "seed">,
   board: FinishLeaderboard | null,
 ): LeaderboardEntry[] {
-  if (
-    !board ||
-    !Array.isArray(board.entries) ||
-    (finish.mode === "daily" &&
-      (typeof board.day !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(board.day) ||
-        Number(board.day.replaceAll("-", "")) !== finish.seed))
-  )
-    return [];
+  if (!board || !Array.isArray(board.entries)) return [];
   // Use actual returned top-50 positions, never an array index or estimated rank.
   return board.entries
     .slice(0, 50)
@@ -63,8 +52,8 @@ export function rankFeedback(
   global: FinishLeaderboard | null = null,
   friends: FinishLeaderboard | null = null,
 ): RankFeedback {
-  const globalEntries = visibleEntries(finish, global);
-  const friendEntries = visibleEntries(finish, friends);
+  const globalEntries = visibleEntries(global);
+  const friendEntries = visibleEntries(friends);
   const competingFriends = friendEntries.some(
     (entry) => entry.user.id !== finish.owner,
   );

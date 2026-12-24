@@ -254,9 +254,10 @@ export class RunsRepo {
     };
   }
 
-  /** The top 50 ranked bests for a game, mode and day ('' unless Daily). Reads walk
-   * the ranking index, never run history. Friends reads first bound the
-   * candidates to self and accepted friends, then use the best's primary key. */
+  /** The top 50 ranked bests for a game, mode and day ('' outside Blast's
+   * retired Daily). Reads walk the ranking index, never run history. Friends
+   * reads first bound the candidates to self and accepted friends, then use
+   * the best's primary key. */
   leaderboard(
     gameId: GameId,
     mode: string,

@@ -310,7 +310,7 @@ export class GameAutomation<R extends BaseRun = BaseRun> {
     // Oldest queued games first, then old per-owner/mode bindings. A foreign
     // owner's legitimate pending game is never silently thrown away.
     // A short writer lease protects real open tabs from overflow eviction. It
-    // is released on navigation/disposal, so historical Daily links still fit
+    // is released on navigation/disposal, so links to old seeds still fit
     // the same bound. As with in-flight requests, >32 live writers defer eviction.
     const overflow = [...this.outbox].filter(
       ([id]) => !protectedIds.has(id) && !liveWriters.has(id),
@@ -906,7 +906,7 @@ export class GameAutomation<R extends BaseRun = BaseRun> {
       !matchesRequest(cloud) &&
       (!this.localOwner || this.localOwner === owner)
     ) {
-      // Daily dates and challenge URLs are deliberate selections. Keep the old
+      // A challenge URL is a deliberate selection. Keep the old
       // cloud board recoverable, then use its revision as the normal CAS base.
       this.capture(cloud.snapshot!);
       this.localOwner = owner;
@@ -993,6 +993,7 @@ export class GameAutomation<R extends BaseRun = BaseRun> {
     if (
       !checkpoint.completed ||
       !this.owner ||
+      this.rules.isRetired(checkpoint.mode) ||
       journal.meta.owner !== this.owner ||
       this.state.rankedFinish?.runId === checkpoint.runId
     )

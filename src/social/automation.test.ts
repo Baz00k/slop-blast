@@ -430,9 +430,9 @@ describe("automatic account continuation", () => {
     const { server, coordinator } = setup();
     coordinator.setOwner("a");
     await coordinator.flush();
-    coordinator.transition("daily", newGame(20261016), true);
+    coordinator.transition("seeded", newGame(20261016), true);
     await settle(coordinator);
-    expect(server.cloud("daily").snapshot?.mode).toBe("daily");
+    expect(server.cloud("seeded").snapshot?.mode).toBe("seeded");
     expect(server.cloud("classic").snapshot?.mode).toBe("classic");
     coordinator.markStale();
     const count = server.calls.length;

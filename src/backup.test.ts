@@ -140,15 +140,27 @@ describe("portable save backups", () => {
       ).toThrow("invalid game data");
     }
   });
-  it("round-trips an empty-board seeded Daily run", () => {
-    const game = newGame(20261015);
-    values.set("slop:alpha3:game:daily:20261015", JSON.stringify(game));
+  it("round-trips an empty-board challenge run", () => {
+    const game = newGame(711);
+    values.set("slop:alpha3:game:challenge:711", JSON.stringify(game));
     const text = exportBackup();
     values.clear();
     restoreBackup(text);
-    expect(JSON.parse(values.get("slop:alpha3:game:daily:20261015")!)).toEqual(
+    expect(JSON.parse(values.get("slop:alpha3:game:challenge:711")!)).toEqual(
       game,
     );
+  });
+  it("restores a backup from before Daily was removed without its Daily games", () => {
+    const classic = JSON.stringify(newGame(1));
+    const daily = {
+      "slop:alpha3:game:daily:20261015": JSON.stringify(newGame(20261015)),
+      "slop:alpha3:session": JSON.stringify({ mode: "daily", seed: 20261015 }),
+    };
+    const file = (entries: Record<string, string>) =>
+      JSON.stringify({ format: "slop-blast-backup", version: 2, entries });
+    restoreBackup(file({ ...daily, "slop:alpha3:game:classic": classic }));
+    expect([...values]).toEqual([["slop:alpha3:game:classic", classic]]);
+    expect(() => restoreBackup(file(daily))).toThrow("no longer offered");
   });
   it("validates every entry before writing any entry", () => {
     const original = JSON.stringify(newGame(1));

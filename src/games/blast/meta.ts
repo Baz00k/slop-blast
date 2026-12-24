@@ -5,9 +5,9 @@ export const meta: GameMeta = {
   id: "blast",
   title: "Slop Blast",
   rules: { current: RULES_VERSION, supported: RULES_VERSIONS },
-  modes: { classic: "Classic", daily: "Daily", challenge: "Friend challenge" },
-  rankedModes: ["classic", "daily"],
-  seededModes: ["daily", "challenge"],
+  modes: { classic: "Classic", challenge: "Friend challenge" },
+  rankedModes: ["classic"],
+  seededModes: ["challenge"],
   verification: "replay",
   stats: {
     combo: { label: "Best combo", records: "max", icon: "flame", prefix: "×" },
@@ -18,7 +18,7 @@ export const meta: GameMeta = {
       board: "lines",
     },
   },
-  recordsNote: "Device records include Classic, Daily and friend challenges.",
+  recordsNote: "Device records include Classic and friend challenges.",
   recordsUpdate: "per-move",
   headlines: [
     "Make a little room.",

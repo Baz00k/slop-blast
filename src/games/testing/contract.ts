@@ -66,8 +66,6 @@ export function testGame<State, Move>(
       expect(Object.keys(meta.modes).length).toBeGreaterThan(0);
       for (const mode of Object.keys(meta.modes))
         expect(mode).toMatch(/^[a-z][a-z0-9-]*$/);
-      // Daily's dates, windows and boards belong to Blast alone.
-      if (!core.legacy) expect(Object.keys(meta.modes)).not.toContain("daily");
       for (const mode of [...meta.rankedModes, ...(meta.seededModes ?? [])])
         expect(meta.modes).toHaveProperty(mode);
       for (const stat of Object.keys(meta.stats))

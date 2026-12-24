@@ -156,7 +156,7 @@ export class RankingsService {
         : session?.userId
           ? this.auth.requireUser(session)
           : null;
-    const day = mode === "daily" ? utcDay(this.now()) : null;
+    const day = game.isRetired(mode) ? utcDay(this.now()) : null;
     const entries = this.store.runs.leaderboard(
       game.id,
       mode,

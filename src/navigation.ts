@@ -18,8 +18,6 @@ export type LeaderboardSearch = {
   mode?: string;
   scope?: LeaderboardScope;
 };
-/** Share links name a Daily's day; without one, Daily opens today's game. */
-export type DailySearch = { seed?: number };
 /** Challenge links omit the current rules; older rules keep their own dealer. */
 export type ChallengeSearch = { rules?: number };
 
@@ -33,12 +31,6 @@ export function parseSeed(value: unknown): number | undefined {
 /** Links name only rules that differ from the current dealer. */
 export const linkRules = (rules: number) =>
   rules === defaultGame.rules.current ? undefined : rules;
-
-export function validateDailySearch(
-  search: Record<string, unknown>,
-): DailySearch {
-  return { seed: parseSeed(search.seed) };
-}
 
 export function validateChallengeSearch(
   search: Record<string, unknown>,
@@ -89,7 +81,7 @@ export function leaderboardView({ game, mode, scope }: LeaderboardSearch) {
 export function gameOfPath(path: string): GameId {
   const [, page, id] = path.split("/");
   if (page === "play") return gameMeta(id)?.id ?? DEFAULT_GAME;
-  return page === "daily" || page === "challenge" ? DEFAULT_GAME : lastGame();
+  return page === "challenge" ? DEFAULT_GAME : lastGame();
 }
 
 type Matches = RouterState<RegisteredRouter["routeTree"]>["matches"];
@@ -100,8 +92,6 @@ export function gameTarget(matches: Matches): GameTarget | null {
     switch (match.routeId) {
       case "/_app/":
         return { game: DEFAULT_GAME, mode: "classic" };
-      case "/_app/daily":
-        return { game: DEFAULT_GAME, mode: "daily", seed: match.search.seed };
       case "/_app/challenge/$seed":
         return {
           game: DEFAULT_GAME,
@@ -141,7 +131,6 @@ export function gameAddress(
       params: { game: id },
       search: mode === defaultMode(gameMeta(id)!) ? {} : { mode },
     } as const;
-  if (mode === "daily") return { to: "/daily" } as const;
   if (mode === "challenge")
     return {
       to: "/challenge/$seed",

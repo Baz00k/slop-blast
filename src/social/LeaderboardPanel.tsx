@@ -10,7 +10,6 @@ import type { GameMeta } from "../games/contract";
 import { defaultGame, gameQuery } from "../games/registry";
 import type { LeaderboardEntry } from "../social-types";
 import type { AccountController } from "./useAccount";
-import DailyCountdown from "./DailyCountdown";
 import type { LeaderboardScope } from "./rank-feedback";
 import { useSocialQuery } from "./useSocialQuery";
 
@@ -36,10 +35,7 @@ export default function LeaderboardPanel({
   const user = account.session?.user;
   const scope = user ? selectedScope : "global";
   const disabled = !account.online || !account.ready || !!account.busy;
-  const query = useSocialQuery<{
-    entries: LeaderboardEntry[];
-    day: string | null;
-  }>(
+  const query = useSocialQuery<{ entries: LeaderboardEntry[] }>(
     account,
     `leaderboard?mode=${mode}&scope=${scope}${gameQuery(game.id)}`,
     !!mode,
@@ -105,8 +101,7 @@ export default function LeaderboardPanel({
             <RefreshCw size={16} aria-hidden="true" /> Refresh
           </Button>
         </div>
-        {mode === "daily" && <DailyCountdown className="social-copy" />}
-        {/* Both modes share one query; Base UI keeps an outgoing panel mounted
+        {/* Modes share one query; Base UI keeps an outgoing panel mounted
             through its exit, which would show the new mode's state twice. */}
         {[mode].map((value) => (
           <TabsContent

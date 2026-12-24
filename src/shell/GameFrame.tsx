@@ -31,10 +31,6 @@ const format = (n: number) => n.toLocaleString();
 type GameFrameProps = {
   /** Names the game for screen readers. */
   label: string;
-  /** Top-left caption. Defaults to the mode's name. */
-  modeLabel?: string;
-  /** Top-right corner. */
-  topline?: ReactNode;
   /** Beside the score, for a secondary number. Wrap it in scoreSide. */
   side?: ReactNode;
   /** The board. It gets a square on phones held sideways. */
@@ -55,8 +51,6 @@ type GameFrameProps = {
  * but its content from the shell, so games only fill in the parts they need. */
 export default function GameFrame({
   label,
-  modeLabel,
-  topline,
   side,
   children,
   controls,
@@ -98,9 +92,8 @@ export default function GameFrame({
         <div className="game-topline flex min-h-6 items-center justify-between compact:min-h-4.5 compact:px-0.5 compact:landscape:col-start-2 compact:landscape:row-start-1">
           <div className="mode-label flex items-center gap-2 text-2xs font-semibold tracking-widest text-muted-foreground compact:leading-4.5 compact:tracking-wider">
             <span className="size-1.5 shrink-0 rounded-full bg-accent" />
-            {modeLabel ?? meta.modes[mode]!.toUpperCase()}
+            {meta.modes[mode]!.toUpperCase()}
           </div>
-          {topline}
         </div>
         <div className="grid grid-cols-[1fr_1.3fr_1fr] items-center px-0.5 pt-2 pb-4 compact:h-16 compact:grid-cols-[1fr_1.2fr_1fr] compact:pt-1 compact:pb-2 compact:landscape:col-start-2 compact:landscape:row-start-2">
           <div className={cn(scoreSide, "text-gold")}>
@@ -213,7 +206,6 @@ export default function GameFrame({
                 account={account}
                 game={meta}
                 mode={mode}
-                seed={game.seed}
                 score={game.score}
                 previousBest={previousBest}
               />

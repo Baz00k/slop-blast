@@ -53,9 +53,6 @@ export function loadSettings(): Settings {
     validSettings,
   );
 }
-export function dailySeed(date = new Date()): number {
-  return Number(date.toISOString().slice(0, 10).replaceAll("-", ""));
-}
 export function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0] || 1;
 }

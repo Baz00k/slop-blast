@@ -23,8 +23,8 @@ The app asks for no email address or real name, has no analytics and does not st
 
 ## Ranking trust limits
 
-Verification proves legal placements and server-computed scores, not human play or fair seed selection. Classic accepts client-selected seeds: a modified client can practise a favourable seed or relabel a Challenge/Daily seed as Classic. Enforcing provenance would require server-issued, single-use Classic starts and a defined offline fallback.
+Verification proves legal placements and server-computed scores, not human play or fair seed selection. Classic accepts client-selected seeds: a modified client can practise a favourable seed or relabel a challenge's seed as Classic. Enforcing provenance would require server-issued, single-use Classic starts and a defined offline fallback.
 
 Rules 3 and rules 4 runs share leaderboards and records. Rules 4 deals more rewarding trays, so its scores run higher; no score decreases.
 
-Daily seeds are public and attempts are repeatable. Bots can exploit guaranteed-solvable trays to score indefinitely, then deliberately end the game. There is no bot detection or single-attempt policy. [Deployment abuse controls](deployment.md#abuse-controls-before-public-registration) protect service capacity, not competitive fairness.
+Bots can exploit guaranteed-solvable trays to score indefinitely, then deliberately end the game. There is no bot detection. [Deployment abuse controls](deployment.md#abuse-controls-before-public-registration) protect service capacity, not competitive fairness.

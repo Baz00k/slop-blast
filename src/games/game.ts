@@ -51,7 +51,9 @@ export type Game<R extends BaseRun = BaseRun> = {
   update(run: R, state: unknown): R;
   stateOf(run: R): unknown;
   statsOf(run: R): Record<string, number>;
+  /** Includes retired modes, whose finished games still count. */
   isRanked(mode: string): boolean;
+  isRetired(mode: string): boolean;
   isSeeded(mode: string): boolean;
   /** The save slot, and the storage suffix, of a run. */
   slot(mode: string, seed: number): string;
@@ -86,6 +88,7 @@ export function defineGame<State, Move, R extends BaseRun = Run<State>>(
   const stateOf = (run: R) =>
     (legacy ? run : (run as unknown as Run<State>).state) as State;
   const seeded = (mode: string) => isSeeded(meta, mode);
+  const isRetired = (mode: string) => !!legacy?.retiredModes.includes(mode);
   return {
     id: meta.id,
     meta,
@@ -125,7 +128,9 @@ export function defineGame<State, Move, R extends BaseRun = Run<State>>(
       pack(state as State, { ...run, moves: run.moves + 1 }),
     stateOf,
     statsOf: (run) => core.result(stateOf(run)).stats,
-    isRanked: (mode) => !!replay && meta.rankedModes.includes(mode),
+    isRanked: (mode) =>
+      !!replay && (meta.rankedModes.includes(mode) || isRetired(mode)),
+    isRetired,
     isSeeded: seeded,
     slot: (mode, seed) => (seeded(mode) ? `${mode}:${seed}` : mode),
   };

@@ -27,7 +27,7 @@ All application code, including the production Node server, lives in `src/` and 
 - [`src/shell/`](../src/shell/): the page around the board, shared by every game.
 - [`src/social/`](../src/social/): accounts, sync and leaderboards in the browser.
 - [`src/server/`](../src/server/): the API and database.
-- [`src/routes/`](../src/routes/): pages and addresses. `/`, `/daily` and `/challenge/…` belong to Blast; other games live at `/play/<id>`, and `/` opens the last one played.
+- [`src/routes/`](../src/routes/): pages and addresses. `/` and `/challenge/…` belong to Blast; other games live at `/play/<id>`, and `/` opens the last one played.
 
 Blast's stored data keeps the names it had when it was the only game: no `game` in requests, no prefix on browser keys, and its state saved bare. Other games are named everywhere. Leave this as it is, because installed copies of older releases still depend on it.
 

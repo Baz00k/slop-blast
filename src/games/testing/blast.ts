@@ -9,8 +9,17 @@ import type { ReplayMove } from "../blast/replay";
 import { defineGame } from "../game";
 
 /** Blast with its own state type, for tests that look inside boards, and its
- * parts of the platform under the names those tests use. */
-export const blast = defineGame<GameState, ReplayMove, GameState>(meta, core);
+ * parts of the platform under the names those tests use. The extra mode covers
+ * what Blast itself has none of: ranked games with a save per seed. */
+export const blast = defineGame<GameState, ReplayMove, GameState>(
+  {
+    ...meta,
+    modes: { ...meta.modes, seeded: "Seeded" },
+    rankedModes: [...meta.rankedModes, "seeded"],
+    seededModes: [...meta.seededModes!, "seeded"],
+  },
+  core,
+);
 export const store = gameStore(blast);
 export const {
   loadGame,
@@ -18,7 +27,6 @@ export const {
   loadProof,
   validProof,
   validateSnapshot,
-  initialDailySeed,
   archiveLocal,
   recentArchives,
 } = store;

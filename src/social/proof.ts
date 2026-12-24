@@ -1,7 +1,7 @@
 import { sameRun, validSeed, type BaseRun, type Game } from "../games/game";
 import { emptyRecords, validRecords, type Records } from "../games/records";
 import type { RunProof, SaveSnapshot } from "../social-types";
-import { dailySeed, gameKey, read } from "../storage";
+import { gameKey, read } from "../storage";
 import { clientId } from "./id";
 export const SOCIAL_PREFIX = "slop:social:v1:";
 export type OwnedProof = {
@@ -40,25 +40,11 @@ export function socialKeys(prefix: string): string[] {
     return [];
   }
 }
-function dailyDate(seed: number): number {
-  const day = String(seed);
-  if (!/^\d{8}$/.test(day)) return NaN;
-  const date = Date.parse(
-    `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}T00:00:00Z`,
-  );
-  return Number.isFinite(date) && dailySeed(new Date(date)) === seed
-    ? date
-    : NaN;
-}
 export function proofExpired(value: OwnedProof, now = Date.now()): boolean {
-  if (value.expiresAt !== undefined)
-    return !Number.isFinite(value.expiresAt) || value.expiresAt <= now;
-  // Legacy Daily proofs have no expiry hint; a run cannot outlive seven days
-  // after its issued day. Legacy Classic is retained only for its stored board.
+  // Legacy proofs without an expiry hint are kept only for their stored board.
   return (
-    value.mode === "daily" &&
-    (!Number.isFinite(dailyDate(value.seed)) ||
-      dailyDate(value.seed) + 8 * 86400000 <= now)
+    value.expiresAt !== undefined &&
+    (!Number.isFinite(value.expiresAt) || value.expiresAt <= now)
   );
 }
 export type LocalArchive<R extends BaseRun = BaseRun> = {
@@ -95,7 +81,7 @@ export function gameStore<R extends BaseRun>(game: Game<R>) {
       null,
       (value): value is StoredSession => validSession(value),
     );
-  /** A slot starts with its mode: `classic`, `daily:20261016`. */
+  /** A slot starts with its mode: `classic`, `challenge:711`. */
   const loadGame = (slot: string) =>
     read<R | null>(gameKey(game.id, `game:${slot}`), null, (v): v is R =>
       game.validRun(v, slot.split(":")[0]!),
@@ -150,66 +136,6 @@ export function gameStore<R extends BaseRun>(game: Game<R>) {
       validProof(run, value.proof)
       ? value
       : null;
-  }
-  /** Resume an owed Daily submission across UTC midnight, but leave ordinary
-   * unranked Daily rollover unchanged. Ownership is checked when session loads.
-   */
-  function initialDailySeed(savedSeed?: number, today = dailySeed()): number {
-    if (savedSeed !== undefined && savedSeed <= today) {
-      const saved = loadGame(`daily:${savedSeed}`);
-      if (saved && loadProof("daily", saved)) return savedSeed;
-      // Metadata is only a rollover hint here; MoveJournal performs full replay
-      // validation when the hook resumes it. Keep this module independent of the
-      // journal (which imports the snapshot/archive guards above).
-      const link = readKey<{
-        owner?: unknown;
-        journalId?: unknown;
-        game?: R;
-      }>(`automation:local:daily:${savedSeed}`);
-      if (
-        saved &&
-        typeof link?.owner === "string" &&
-        link.owner &&
-        typeof link.journalId === "string" &&
-        link.game &&
-        sameRun(link.game, saved)
-      ) {
-        const journal = readKey<{
-          owner?: unknown;
-          mode?: unknown;
-          seed?: unknown;
-          eligible?: unknown;
-          state?: R;
-          pending?: unknown;
-          checkpoint?: { completed?: boolean; state?: R };
-        }>(`journal:${link.journalId}`);
-        const binding = readKey<{
-          owner?: unknown;
-          pending?: { snapshot?: Snapshot } | null;
-        }>(`automation:binding:${link.owner}:daily`);
-        const pendingTerminalSave =
-          binding?.owner === link.owner &&
-          binding.pending?.snapshot?.mode === "daily" &&
-          binding.pending.snapshot.game &&
-          sameRun(binding.pending.snapshot.game, saved);
-        if (
-          journal?.owner === link.owner &&
-          journal.mode === "daily" &&
-          journal.seed === savedSeed &&
-          journal.eligible === true &&
-          journal.state &&
-          sameRun(journal.state, saved) &&
-          (!saved.over ||
-            !!journal.pending ||
-            pendingTerminalSave ||
-            journal.checkpoint?.completed !== true ||
-            !journal.checkpoint.state ||
-            !sameRun(journal.checkpoint.state, saved))
-        )
-          return savedSeed;
-      }
-    }
-    return today;
   }
   function validateSnapshot(value: unknown): value is Snapshot {
     if (!value || typeof value !== "object") return false;
@@ -330,7 +256,6 @@ export function gameStore<R extends BaseRun>(game: Game<R>) {
     snapshotOf,
     validProof,
     loadProof,
-    initialDailySeed,
     validateSnapshot,
     archiveLocal,
     recentArchives,

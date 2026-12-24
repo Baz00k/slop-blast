@@ -35,6 +35,7 @@ export const core: GameCore<GameState, ReplayMove> = {
   validateSettings: validAppearance,
   legacy: {
     bareState: true,
+    retiredModes: ["daily"],
     // Clients before rules 4 name no version and keep dealing rules 3 trays.
     unversionedRules: 3,
     exactState: (value) =>

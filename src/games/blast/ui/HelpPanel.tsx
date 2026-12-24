@@ -42,11 +42,6 @@ export default function HelpPanel({ onPlay }: { onPlay: () => void }) {
         remaining pieces.
       </p>
       <p className="my-5 text-xs/relaxed text-muted-foreground">
-        Daily is a shared puzzle with a new challenge each day. Everyone starts
-        with the same three pieces, and identical moves produce identical future
-        trays. Your Classic run stays saved while you play.
-      </p>
-      <p className="my-5 text-xs/relaxed text-muted-foreground">
         Keyboard: Tab to a piece and press Enter. Tab to the grid, use arrow
         keys to find a spot, and Enter to place. Escape deselects.
       </p>

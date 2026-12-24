@@ -30,7 +30,7 @@ describe("game panels", () => {
       expect(markup).toContain(value);
     }
     expect(markup).toContain("Your account records.");
-    expect(markup).toContain("completed, verified Classic and Daily games");
+    expect(markup).toContain("completed, verified Classic games");
     expect(markup).not.toContain("Loading records");
   });
 
@@ -60,7 +60,7 @@ describe("game panels", () => {
       }),
     );
     expect(markup).toContain("Your records on this device.");
-    expect(markup).toContain("Classic, Daily and friend challenges");
+    expect(markup).toContain("Classic and friend challenges");
     expect(markup).not.toContain("unavailable");
   });
 

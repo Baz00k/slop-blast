@@ -72,6 +72,8 @@ The first release that can host several games adds a `game_id` column to runs, s
 
 Migrations commit before the foreign-key check that follows them. If that check stops the app from starting, the database has already been upgraded: go back to the snapshot and the previous image together, never to the previous image alone.
 
+The same release removes Slop Blast's Daily mode. The server still accepts Daily games from browsers that have not updated, and keeps existing Daily scores and saves in the database. Old Daily links open the same game as a challenge, or Classic when they name none.
+
 Each account keeps at most 100 runs across all games. Starting another removes its oldest abandoned one, whichever game it belongs to.
 
 ### One-off upgrade from schema version 4

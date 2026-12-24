@@ -17,7 +17,6 @@ import {
   type GameState,
 } from "../src/games/blast/engine";
 import { MAX_PROGRESS_MOVES } from "../src/games/game";
-import { dailySeed } from "../src/storage";
 import type {
   AccountRecords,
   CloudSave,
@@ -707,9 +706,6 @@ test("a normal signed-in New game saves, resumes after reload and ranks automati
   await expect(board).toBeVisible();
   await expect(actor.page.getByRole("dialog")).toHaveCount(0);
   await expect(
-    board.getByRole("tab", { name: "Classic", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  await expect(
     board
       .getByRole("group", { name: "Players" })
       .getByRole("button", { name: "Friends", exact: true }),
@@ -763,7 +759,7 @@ test("a normal signed-in New game saves, resumes after reload and ranks automati
   expect(await localGame(actor.page)).toEqual(game);
 });
 
-test("Friends and Leaderboards are navigable full screens, keep independent Daily tabs and preserve the board on Back", async ({
+test("Friends and Leaderboards are navigable full screens and preserve the board on Back", async ({
   makeActor,
 }) => {
   const actor = await makeActor();
@@ -792,21 +788,7 @@ test("Friends and Leaderboards are navigable full screens, keep independent Dail
     name: "Leaderboards",
     exact: true,
   });
-  await expect(
-    board.getByRole("tab", { name: "Classic", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  await board.getByRole("tab", { name: "Daily", exact: true }).click();
-  await expect(
-    board.getByRole("tab", { name: "Daily", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  const dailyTabId = await board
-    .getByRole("tab", { name: "Daily", exact: true })
-    .getAttribute("id");
-  expect(dailyTabId).toBeTruthy();
-  await expect(board.getByRole("tabpanel")).toHaveAttribute(
-    "aria-labelledby",
-    dailyTabId!,
-  );
+  await expect(board).toBeVisible();
   await expect(actor.page.getByRole("dialog")).toHaveCount(0);
   expect(await localGame(actor.page)).toEqual(game);
   await actor.page.goBack();
@@ -816,77 +798,14 @@ test("Friends and Leaderboards are navigable full screens, keep independent Dail
   await actor.page.goBack();
   await expect(actor.page.getByRole("grid")).toBeVisible();
   expect(await localGame(actor.page)).toEqual(game);
-  await navigation(actor.page)
-    .getByRole("link", { name: "Daily", exact: true })
-    .click();
-  await expect(actor.page).toHaveURL(/\/daily$/);
-  await expect
-    .poll(() =>
-      actor.page.evaluate(
-        () => JSON.parse(localStorage.getItem("slop:alpha3:session")!).mode,
-      ),
-    )
-    .toBe("daily");
-  await navigation(actor.page)
-    .getByRole("link", { name: "Leaderboards", exact: true })
-    .click();
-  // A navbar visit starts at Classic, independent of the current game mode.
-  await expect(
-    board.getByRole("tab", { name: "Classic", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  await actor.page.goBack();
-  await expect(actor.page.getByRole("grid")).toBeVisible();
-  await expect(actor.page.locator(".mode-label")).toHaveText("DAILY CHALLENGE");
-  expect(await localGame(actor.page)).toEqual(game);
 });
 
-test("signed-in Daily and challenge choices are not replaced by older cloud seeds", async ({
+test("signed-in challenge choices are not replaced by older cloud seeds", async ({
   makeActor,
 }) => {
   test.setTimeout(60_000);
   const actor = await makeActor();
   await register(actor);
-  const yesterday = new Date();
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  const previousDaily = newGame(dailySeed(yesterday));
-  success(
-    await mutate<CloudSave>(
-      actor,
-      "save?mode=daily",
-      {
-        revision: 0,
-        mutationId: randomUUID(),
-        snapshot: { version: 1, mode: "daily", game: previousDaily },
-      },
-      "PUT",
-    ),
-  );
-  await actor.page.goto("/");
-  await expect(actor.page.getByRole("grid")).toBeVisible();
-  await navigation(actor.page)
-    .getByRole("link", { name: "Daily", exact: true })
-    .click();
-  const today = dailySeed();
-  await expect
-    .poll(
-      async () =>
-        success(await read<CloudSave>(actor, "save?mode=daily")).snapshot?.game
-          .seed,
-      { timeout: 15_000 },
-    )
-    .toBe(today);
-  await expect(actor.page.locator(".mode-label")).toHaveText("DAILY CHALLENGE");
-  await expect
-    .poll(() =>
-      actor.page.evaluate(
-        (seed) =>
-          JSON.parse(
-            localStorage.getItem(`slop:alpha3:game:daily:${seed}`) ?? "null",
-          )?.seed,
-        today,
-      ),
-    )
-    .toBe(today);
   for (const seed of [711, 912]) {
     await actor.page.goto(`/challenge/${seed}`);
     await expect(actor.page.getByRole("grid")).toBeVisible();
@@ -908,85 +827,6 @@ test("signed-in Daily and challenge choices are not replaced by older cloud seed
       (entry) => entry.snapshot.game.seed === 711,
     ),
   ).toBe(true);
-});
-
-test("a Classic tab cannot prune another tab's newer Daily journal or offline terminal result", async ({
-  makeActor,
-}) => {
-  test.setTimeout(90_000);
-  const actor = await makeActor();
-  await register(actor);
-  await actor.page.goto("/");
-  await expect(actor.page.getByRole("grid")).toBeVisible();
-  const classic = await localGame(actor.page);
-  expect(classic).not.toBeNull();
-  await expect
-    .poll(async () => (await savedCloud(actor)).snapshot?.game)
-    .toEqual(classic);
-  const dailyPage = await actor.context.newPage();
-  const seed = dailySeed();
-  const key = `slop:alpha3:game:daily:${seed}`;
-  await dailyPage.goto(`/daily?seed=${seed}`);
-  await expect(dailyPage.getByRole("grid")).toBeVisible();
-  let game = newGame(seed);
-  for (let i = 0; i < 3 && !game.over; i++)
-    game = await playGameMove(dailyPage, game, nextMove(game), key);
-  await expect
-    .poll(
-      async () =>
-        success(await read<CloudSave>(actor, "save?mode=daily")).snapshot?.game,
-      { timeout: 15_000 },
-    )
-    .toEqual(game);
-  const linkKey = `slop:social:v1:automation:local:daily:${seed}`;
-  const journalId = await dailyPage.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key)!).journalId,
-    linkKey,
-  );
-  expect(journalId).toBeTruthy();
-  const sweep = () =>
-    actor.page.evaluate(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-      window.dispatchEvent(new Event("online"));
-    });
-  await sweep();
-  await actor.context.setOffline(true);
-  while (!game.over && game.moves < 8)
-    game = await playGameMove(dailyPage, game, nextMove(game), key);
-  await sweep();
-  expect(
-    await dailyPage.evaluate(
-      (key) => JSON.parse(localStorage.getItem(key)!).journalId,
-      linkKey,
-    ),
-  ).toBe(journalId);
-  expect(
-    await dailyPage.evaluate(
-      (id) => localStorage.getItem(`slop:social:v1:journal:${id}`),
-      journalId,
-    ),
-  ).not.toBeNull();
-  while (!game.over && game.moves < 200)
-    game = await playGameMove(dailyPage, game, nextMove(game), key);
-  expect(game.over).toBe(true);
-  await actor.context.setOffline(false);
-  await dailyPage.evaluate(() => window.dispatchEvent(new Event("online")));
-  await sweep();
-  await expect
-    .poll(
-      async () =>
-        success(await read<CloudSave>(actor, "save?mode=daily")).snapshot?.game,
-      { timeout: 20_000 },
-    )
-    .toEqual(game);
-  await expect
-    .poll(
-      async () => success(await read<AccountRecords>(actor, "records")).games,
-      { timeout: 15_000 },
-    )
-    .toBe(1);
-  expect(await localGame(actor.page)).toEqual(classic);
-  expect((await savedCloud(actor)).snapshot?.game).toEqual(classic);
 });
 
 test("passkey login resumes cloud without a chooser and genuine divergence offers only human game choices", async ({

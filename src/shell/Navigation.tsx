@@ -4,7 +4,6 @@ import {
   Crown,
   Grid2X2,
   Settings2,
-  Sun,
   Trophy,
   UserRound,
   Users,
@@ -35,7 +34,6 @@ function NavLink({
   layout: NavLayout;
   to:
     | "/"
-    | "/daily"
     | "/leaderboards"
     | "/friends"
     | "/records"
@@ -123,12 +121,7 @@ export function HeaderPageLink({
 /** The active game's modes. Blast's keep the addresses they always had. */
 function GameLinks({ layout, game }: { layout: NavLayout; game: GameMeta }) {
   if (game.id === DEFAULT_GAME)
-    return (
-      <>
-        <NavLink layout={layout} to="/" icon={Grid2X2} label="Classic" />
-        <NavLink layout={layout} to="/daily" icon={Sun} label="Daily" />
-      </>
-    );
+    return <NavLink layout={layout} to="/" icon={Grid2X2} label="Classic" />;
   const modes = Object.entries(game.modes).filter(
     ([mode]) => !isSeeded(game, mode),
   );

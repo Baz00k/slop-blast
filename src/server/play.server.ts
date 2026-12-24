@@ -55,7 +55,8 @@ function progressMoves(game: Game, value: unknown): asserts value is unknown[] {
     if (!game.validMove(value[offset]))
       fail(400, "Invalid move.", "REPLAY_INVALID");
 }
-/** Accept delayed offline Daily registration, but never future or invalid dates. */
+/** Blast's retired Daily, still played by apps that have not updated. Accept
+ * delayed offline registration, but never future or invalid dates. */
 function dailyDay(seed: number, now: number): string {
   const text = String(seed);
   if (!/^\d{8}$/.test(text)) fail(400, "Invalid Daily seed.", "RUN_INVALID");
@@ -144,7 +145,7 @@ export class PlayService {
     };
     const prior = existing();
     if (prior) return prior;
-    const day = mode === "daily" ? dailyDay(seed, this.now()) : null;
+    const day = game.isRetired(mode) ? dailyDay(seed, this.now()) : null;
     const quotas = this.store.quotas;
     quotas.consume(`play:start:${user.userId}`, 60, 3_600_000, this.now());
     quotas.consume("global:play:start", 600, 60_000, this.now());

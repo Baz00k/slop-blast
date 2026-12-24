@@ -61,16 +61,10 @@ const notice =
   "fixed left-1/2 z-80 flex w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-xs/normal text-foreground shadow-xl";
 
 /** The saved run a target resumes, or a fresh deal. */
-function openRun(
-  store: GameStore,
-  target: Omit<GameTarget, "game">,
-  lastDaily?: number,
-): BaseRun {
+function openRun(store: GameStore, target: Omit<GameTarget, "game">): BaseRun {
   const { game } = store;
   const { mode, rules } = target;
-  const seed =
-    target.seed ??
-    (mode === "daily" ? store.initialDailySeed(lastDaily) : randomSeed());
+  const seed = target.seed ?? randomSeed();
   const saved = store.loadGame(game.slot(mode, seed));
   return saved && (rules === undefined || saved.rulesVersion === rules)
     ? saved
@@ -111,11 +105,7 @@ export default function GameHost({
           : { mode: session?.mode ?? defaultMode(meta) };
     return {
       mode: target.mode,
-      run: openRun(
-        store,
-        target,
-        session?.mode === "daily" ? session.seed : undefined,
-      ),
+      run: openRun(store, target),
     };
   });
   const [headline] = useState(() =>
@@ -210,7 +200,7 @@ export default function GameHost({
     show(nextMode, next);
     setPanel(null);
   }
-  /** Most modes deal a new seed; Daily and challenges replay theirs. */
+  /** Most modes deal a new seed; seeded ones replay theirs. */
   function restart() {
     const seeded = game.isSeeded(mode);
     start(

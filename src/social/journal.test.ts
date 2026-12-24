@@ -1,15 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  MoveJournal,
-  applyMoves,
-  initialDailySeed,
-} from "../games/testing/blast";
+import { MoveJournal, applyMoves } from "../games/testing/blast";
 import { newGame } from "../games/blast/engine";
 import type { PlayCheckpoint } from "../games/testing/blast";
 
-import { readSocial, writeSocial, SOCIAL_PREFIX } from "./proof";
-import { STORAGE_PREFIX } from "../storage";
-import { MemoryStorage, terminal, witnessed } from "./automation-test-support";
+import { readSocial, SOCIAL_PREFIX } from "./proof";
+import { MemoryStorage, witnessed } from "./automation-test-support";
 const long = witnessed(99, 2307);
 beforeEach(() => vi.stubGlobal("localStorage", new MemoryStorage()));
 afterEach(() => {
@@ -28,80 +23,6 @@ function initial(journal: MoveJournal): PlayCheckpoint {
   };
 }
 describe("segmented move journal", () => {
-  it("keeps an account-owned automatic Daily across midnight while guest Daily still rolls forward", () => {
-    const state = newGame(20261016);
-    localStorage.setItem(
-      `${STORAGE_PREFIX}game:daily:20261016`,
-      JSON.stringify(state),
-    );
-    const journal = MoveJournal.fresh("daily", state)!;
-    writeSocial("automation:local:daily:20261016", {
-      owner: null,
-      journalId: journal.meta.id,
-      game: state,
-    });
-    expect(initialDailySeed(20261016, 20261017)).toBe(20261017);
-    journal.meta.owner = "a";
-    journal.persist();
-    writeSocial("automation:local:daily:20261016", {
-      owner: "a",
-      journalId: journal.meta.id,
-      game: state,
-    });
-    expect(initialDailySeed(20261016, 20261017)).toBe(20261016);
-    journal.meta.eligible = false;
-    journal.persist();
-    expect(initialDailySeed(20261016, 20261017)).toBe(20261017);
-  });
-  it("rolls a finished fully acknowledged Daily to today, but retains an owed terminal acknowledgement", () => {
-    const seed = 20261016;
-    const steps = terminal(seed);
-    const journal = MoveJournal.fresh("daily", newGame(seed))!;
-    journal.meta.owner = "a";
-    journal.acknowledge(initial(journal));
-    for (const step of steps)
-      journal.append(step.before, step.after, step.move);
-    const game = steps.at(-1)!.after;
-    localStorage.setItem(
-      `${STORAGE_PREFIX}game:daily:${seed}`,
-      JSON.stringify(game),
-    );
-    writeSocial(`automation:local:daily:${seed}`, {
-      owner: "a",
-      journalId: journal.meta.id,
-      game,
-    });
-    expect(initialDailySeed(seed, 20261017)).toBe(seed);
-    const packet = journal.packet()!;
-    expect(initialDailySeed(seed, 20261017)).toBe(seed);
-    journal.acknowledge({
-      ...initial(journal),
-      revision: 1,
-      state: game,
-      completed: true,
-    });
-    expect(journal.remaining).toBe(0);
-    expect(journal.meta.pending).toBeNull();
-    expect(initialDailySeed(seed, 20261017)).toBe(20261017);
-    // Ranking can be acknowledged before the terminal cloud CAS. Preserve an
-    // ambiguous save's exact identity through rollover until it is settled too.
-    writeSocial("automation:binding:a:daily", {
-      owner: "a",
-      pending: {
-        revision: 0,
-        mutationId: "terminal-save",
-        snapshot: { version: 1, mode: "daily", game },
-      },
-    });
-    expect(initialDailySeed(seed, 20261017)).toBe(seed);
-    writeSocial("automation:binding:a:daily", { owner: "a", pending: null });
-    expect(initialDailySeed(seed, 20261017)).toBe(20261017);
-    // A persisted ambiguous terminal receipt must still be retried. This is
-    // deliberately a metadata-only rollover hint; load() validates its packet.
-    journal.meta.pending = packet;
-    journal.persist();
-    expect(initialDailySeed(seed, 20261017)).toBe(seed);
-  });
   it("records >2000 guest moves from zero, replays on reload, and compacts acknowledged batches without a total cap", () => {
     const journal = MoveJournal.fresh("classic", newGame(99))!;
     for (const { before, after, move } of long)

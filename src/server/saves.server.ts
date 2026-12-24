@@ -23,7 +23,7 @@ export function validateSnapshot(
   if (
     value.version !== (game.legacy ? 1 : 2) ||
     (!game.legacy && value.gameId !== game.id) ||
-    !Object.hasOwn(game.meta.modes, value.mode as string)
+    !hasMode(game, value.mode as string)
   )
     fail(400, "Unsupported save snapshot.", "SAVE_INVALID");
   if (
@@ -51,6 +51,9 @@ export function validateSnapshot(
   }
 }
 
+const hasMode = (game: Game, mode: string) =>
+  Object.hasOwn(game.meta.modes, mode) || game.isRetired(mode);
+
 /** Only Blast has clients old enough to leave out the mode. */
 function saveSlot(games: ServerGames, params: URLSearchParams) {
   const game = requestedGame(games, params.get("game"));
@@ -59,9 +62,7 @@ function saveSlot(games: ServerGames, params: URLSearchParams) {
     [...params.keys()].some((key) => key !== "mode" && key !== "game") ||
     params.getAll("mode").length > 1 ||
     params.getAll("game").length > 1 ||
-    (mode === null
-      ? game.id !== DEFAULT_GAME
-      : !Object.hasOwn(game.meta.modes, mode))
+    (mode === null ? game.id !== DEFAULT_GAME : !hasMode(game, mode))
   )
     fail(400, "Invalid save query.", "INVALID_QUERY");
   return { game, mode };

@@ -80,6 +80,9 @@ export type GameCore<State, Move = never> = {
 export type LegacyCore = {
   /** The state is stored bare: it already carries every BaseRun field. */
   bareState: true;
+  /** Modes no longer offered. Installed apps from before their removal can still
+   * save and rank them, and this app sends finished ones it still holds. */
+  retiredModes: readonly string[];
   /** Rules meant by a request that names none. */
   unversionedRules: number;
   /** Rejects unknown fields in uploaded states. */

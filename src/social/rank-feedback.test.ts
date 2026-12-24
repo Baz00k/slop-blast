@@ -16,10 +16,8 @@ const finish: RankedFinish = {
 };
 function board(
   entries: { id: string; rank: number; score?: number }[],
-  day: string | null = null,
 ): FinishLeaderboard {
   return {
-    day,
     entries: entries.map(({ id, rank, score = finish.score }) => ({
       user: { id, username: id },
       rank,
@@ -34,9 +32,6 @@ function board(
 describe("confirmed ranking feedback", () => {
   it("immediately confirms only the mode and acknowledged score, not a rank", () => {
     expect(savedScoreLabel(finish)).toBe("Classic score saved: 1,234.");
-    expect(savedScoreLabel({ ...finish, mode: "daily" })).toBe(
-      "Daily score saved: 1,234.",
-    );
     expect(rankFeedback(finish)).toEqual({
       detail: "",
       scope: "global",
@@ -109,45 +104,6 @@ describe("confirmed ranking feedback", () => {
     expect(rankFeedback(finish, board([{ id: "other", rank: 1 }])).detail).toBe(
       "",
     );
-  });
-
-  it("never reports a historical Daily finish as today's ranking", () => {
-    const daily = { ...finish, mode: "daily" as const, seed: 20261015 };
-    const today = board(
-      [
-        { id: "me", rank: 1 },
-        { id: "friend", rank: 2 },
-      ],
-      "2026-10-16",
-    );
-    expect(rankFeedback(daily, today, today)).toEqual({
-      detail: "",
-      scope: "global",
-      milestone: false,
-    });
-    expect(rankFeedback({ ...daily, seed: 20261016 }, today, today)).toEqual({
-      detail: "#1 among friends · #1 overall.",
-      scope: "friends",
-      milestone: true,
-    });
-  });
-
-  it("checks each board's Daily boundary independently across midnight", () => {
-    const daily = { ...finish, mode: "daily" as const, seed: 20261016 };
-    expect(
-      rankFeedback(
-        daily,
-        board([{ id: "me", rank: 10 }], "2026-10-16"),
-        board(
-          [
-            { id: "me", rank: 1 },
-            { id: "friend", rank: 2 },
-          ],
-          "2026-10-17",
-        ),
-      ),
-    ).toEqual({ detail: "#10 overall.", scope: "global", milestone: true });
-    expect(rankFeedback(daily, board([{ id: "me", rank: 1 }])).detail).toBe("");
   });
 
   it("ignores invalid ranks and any row outside the actual returned top 50", () => {
