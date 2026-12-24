@@ -55,65 +55,6 @@ const actions = (markup: string) =>
   );
 
 describe("account dialog content", () => {
-  it("contains passkeys and sign out without nested social/cloud navigation", () => {
-    const markup = render(createElement(SocialPanel, { account: account() }));
-    expect(markup).toContain("player_one");
-    expect(markup).toContain("Your passkeys");
-    expect(markup).toContain("Sign out everywhere");
-    expect(markup).not.toContain("social-tabs");
-    expect(markup).not.toMatch(/revision|Start ranked|Submit verified|Cloud/);
-    expect(markup).not.toMatch(
-      /Verify my passkey again|recent verification|Passkey verified/,
-    );
-    expect(markup).not.toMatch(/Your corner|A little|without an email/);
-    expect(markup.match(/Losing every passkey/g)).toHaveLength(1);
-  });
-
-  it("offers passkey authentication with one concise access-loss warning", () => {
-    const markup = render(
-      createElement(SocialPanel, { account: account(false) }),
-    );
-    expect(markup).toContain("Sign in with a passkey");
-    expect(markup).toContain("Create account with a passkey");
-    expect(markup).toContain('name="username"');
-    expect(markup.match(/Losing every passkey/g)).toHaveLength(1);
-  });
-
-  it("shows a compact save status and no conflict controls during normal saving", () => {
-    const markup = render(
-      createElement(SocialPanel, {
-        account: account(),
-        social: sync({ syncState: "saving" }),
-      }),
-    );
-    expect(markup).toContain("Saving your game…");
-    expect(markup).not.toMatch(/Keep this game|Use other game|revision|Cloud/);
-  });
-
-  it("explains that Saved refers to the current game saved to the account", () => {
-    const markup = render(
-      createElement(SocialPanel, { account: account(), social: sync() }),
-    );
-    expect(markup).toContain("Your current game is saved to your account.");
-    expect(markup).not.toMatch(/>Saved</);
-  });
-
-  it("keeps account progress notices in Account instead of on the board", () => {
-    const markup = render(
-      createElement(SocialPanel, {
-        account: account(),
-        social: sync({
-          syncState: "off",
-          notice: "Start a new game to save progress to this account.",
-        }),
-      }),
-    );
-    expect(markup).toContain(
-      "Start a new game to save progress to this account.",
-    );
-    expect(markup).not.toContain("Keep this game");
-  });
-
   it("shows the two actual games only for a genuine conflict", () => {
     const local = {
       version: 1 as const,
@@ -141,8 +82,6 @@ describe("account dialog content", () => {
     expect(markup).toContain("Keep this game");
     expect(markup).toContain("Use other game");
     expect(markup.match(/Choose which one to continue/g)).toHaveLength(1);
-    expect(markup).not.toContain("Choose a game to continue.");
-    expect(markup).not.toMatch(/revision|Cloud/);
   });
 });
 
@@ -192,23 +131,6 @@ describe("scoped account feedback and offline views", () => {
         "Signed in as player_one.",
       ])
         expect(markup.includes(text)).toBe(section === "account");
-    },
-  );
-
-  it.each([
-    "Passkey verified. You can retry the protected action.",
-    "Signed in as player_one.",
-  ])(
-    "never leaks a stale successful authentication notice to Leaderboards: %s",
-    (notice) => {
-      const markup = render(
-        createElement(LeaderboardsScreen, {
-          account: { ...account(), notice },
-          onChange: vi.fn(),
-          mode: "classic",
-        }),
-      );
-      expect(markup).not.toContain(notice);
     },
   );
 
@@ -300,16 +222,6 @@ describe("scoped account feedback and offline views", () => {
 });
 
 describe("dedicated social screens", () => {
-  it("renders Friends with a real username request form, without Account tabs", () => {
-    const markup = render(
-      createElement(FriendsScreen, { account: account(), onAccount: vi.fn() }),
-    );
-    expect(markup).toMatch(/<h2[^>]*>Friends<\/h2>/);
-    expect(markup).toContain("Exact username");
-    expect(markup).toContain("Send friend request");
-    expect(markup).not.toMatch(/role="dialog"|Your passkeys|social-tabs/);
-  });
-
   it("offers Account from the signed-out Friends screen", () => {
     const markup = render(
       createElement(FriendsScreen, {

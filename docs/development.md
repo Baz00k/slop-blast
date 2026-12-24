@@ -49,7 +49,9 @@ For change-selection rules, edit [`scripts/ci-plan.mjs`](../scripts/ci-plan.mjs)
 
 Use `PLAYWRIGHT_SKIP_BUILD=1` only with the build from the same checkout/run. The shared artifact avoids repeated builds; it is not a reusable build cache. The main suite already covers the shared browser specs in Chromium, so the cross-browser config adds the other engines.
 
-Browser downloads follow [Playwright's uncached-install recommendation](https://playwright.dev/docs/ci#caching-browsers): restoration can cost about as much as downloading and cannot restore Linux system dependencies. Measure cache transfer time before adding a browser cache or more shards; extra runners repeat setup and trade runner-minutes for elapsed time.
+Each Playwright worker starts its own server and database ([`e2e/support/test.ts`](../e2e/support/test.ts)), because rate limits and replay verification are process-wide. Desktop Chromium runs every browser test; tag a test `@phone` to also run it at phone size, or `@phone-only` for touch. Test API rules in `src/server/*.test.ts`, and use a browser only for what needs one. To wait for a cloud save, use `syncUntil` in [`automatic.spec.ts`](../e2e/automatic.spec.ts) instead of a timeout that has to outlast the autosave delay.
+
+Browser downloads follow [Playwright's uncached-install recommendation](https://playwright.dev/docs/ci#caching-browsers): restoration can cost about as much as downloading and cannot restore Linux system dependencies. Chromium installs without `--with-deps` because the runner image already has its libraries. Measure cache transfer time before adding a browser cache or more shards; extra runners repeat setup and trade runner-minutes for elapsed time.
 
 For publication changes or partial-publication retries, read [Releases](releases.md).
 

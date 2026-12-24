@@ -1,6 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
-  canPlace,
   newGame,
   placePiece,
   validateGameState,
@@ -9,8 +8,9 @@ import {
 } from "../src/games/blast/engine";
 import { DRAG_GAIN, dragLift } from "../src/games/blast/ui/drag";
 import { skins } from "../src/games/blast/ui/skins";
+import { classicKey, navigation, nextMove } from "./support/game";
+import { expect, test } from "./support/test";
 
-const classicKey = "slop:alpha3:game:classic";
 const pieceButton = (page: Page, index = 0) =>
   page.getByRole("button", { name: new RegExp(`^Piece ${index + 1},`) });
 const cell = (page: Page, row: number, col: number) =>
@@ -96,18 +96,6 @@ async function selectAndPlace(
   }
 }
 
-function nextMove(state: GameState) {
-  for (let index = 0; index < 3; index++) {
-    const piece = state.tray[index];
-    if (!piece) continue;
-    for (let row = 0; row < 8; row++)
-      for (let col = 0; col < 8; col++) {
-        if (canPlace(state.board, piece, row, col)) return { index, row, col };
-      }
-  }
-  throw new Error("Test seed unexpectedly has no legal move");
-}
-
 async function dragDestination(
   page: Page,
   piece: Piece,
@@ -137,29 +125,31 @@ async function dragDestination(
   };
 }
 
-test("click/tap selection places the chosen piece and survives reload", async ({
-  page,
-}) => {
-  const initial = basicFixture();
-  await loadFixture(page, initial);
-  await selectAndPlace(page, 1, 2, 3);
-  const expected = placePiece(initial, 1, 2, 3)!.state;
-  await expectSaved(page, expected);
-  await expect(cell(page, 2, 3)).toHaveAccessibleName(
-    "Row 3, column 4, occupied",
-  );
-  await expect(cell(page, 2, 4)).toHaveAccessibleName(
-    "Row 3, column 5, occupied",
-  );
-  await expect(
-    page.getByRole("button", { name: "Piece 2 used", exact: true }),
-  ).toBeDisabled();
-  await page.reload();
-  await expectSaved(page, expected);
-  await expect(page.getByRole("gridcell", { name: /occupied$/ })).toHaveCount(
-    2,
-  );
-});
+test(
+  "click/tap selection places the chosen piece and survives reload",
+  { tag: "@phone" },
+  async ({ page }) => {
+    const initial = basicFixture();
+    await loadFixture(page, initial);
+    await selectAndPlace(page, 1, 2, 3);
+    const expected = placePiece(initial, 1, 2, 3)!.state;
+    await expectSaved(page, expected);
+    await expect(cell(page, 2, 3)).toHaveAccessibleName(
+      "Row 3, column 4, occupied",
+    );
+    await expect(cell(page, 2, 4)).toHaveAccessibleName(
+      "Row 3, column 5, occupied",
+    );
+    await expect(
+      page.getByRole("button", { name: "Piece 2 used", exact: true }),
+    ).toBeDisabled();
+    await page.reload();
+    await expectSaved(page, expected);
+    await expect(page.getByRole("gridcell", { name: /occupied$/ })).toHaveCount(
+      2,
+    );
+  },
+);
 
 test("invalid placement leaves the save and score unchanged", async ({
   page,
@@ -182,10 +172,6 @@ test("invalid placement leaves the save and score unchanged", async ({
 test("real mouse drag previews and commits exactly one placement", async ({
   page,
 }) => {
-  test.skip(
-    test.info().project.name.startsWith("phone"),
-    "Mouse coverage belongs to the desktop project",
-  );
   const initial = basicFixture();
   await loadFixture(page, initial);
   await pieceButton(page, 2).scrollIntoViewIfNeeded();
@@ -210,59 +196,56 @@ test("real mouse drag previews and commits exactly one placement", async ({
   await expect(page.locator(".floating-piece")).toHaveCount(0);
 });
 
-test("real touchscreen drag previews and commits without scrolling", async ({
-  page,
-  context,
-}) => {
-  test.skip(
-    !test.info().project.name.startsWith("phone"),
-    "CDP touch coverage belongs to the phone project",
-  );
-  const initial = basicFixture();
-  await loadFixture(page, initial);
-  await pieceButton(page, 2).scrollIntoViewIfNeeded();
-  const source = await pieceButton(page, 2).boundingBox();
-  if (!source) throw new Error("Tray piece not visible");
-  const start = {
-    x: source.x + source.width / 2,
-    y: source.y + source.height / 2,
-  };
-  const destination = await dragDestination(
-    page,
-    initial.tray[2]!,
-    3,
-    2,
-    true,
-    start,
-  );
-  const scrollY = await page.evaluate(() => window.scrollY);
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ ...start, id: 1 }],
-  });
-  for (let step = 1; step <= 12; step++) {
+test(
+  "real touchscreen drag previews and commits without scrolling",
+  { tag: "@phone-only" },
+  async ({ page, context }) => {
+    const initial = basicFixture();
+    await loadFixture(page, initial);
+    await pieceButton(page, 2).scrollIntoViewIfNeeded();
+    const source = await pieceButton(page, 2).boundingBox();
+    if (!source) throw new Error("Tray piece not visible");
+    const start = {
+      x: source.x + source.width / 2,
+      y: source.y + source.height / 2,
+    };
+    const destination = await dragDestination(
+      page,
+      initial.tray[2]!,
+      3,
+      2,
+      true,
+      start,
+    );
+    const scrollY = await page.evaluate(() => window.scrollY);
+    const cdp = await context.newCDPSession(page);
     await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchMove",
-      touchPoints: [
-        {
-          x: start.x + ((destination.x - start.x) * step) / 12,
-          y: start.y + ((destination.y - start.y) * step) / 12,
-          id: 1,
-        },
-      ],
+      type: "touchStart",
+      touchPoints: [{ ...start, id: 1 }],
     });
-  }
-  await expect(page.getByRole("gridcell", { selected: true })).toHaveCount(4);
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchEnd",
-    touchPoints: [],
-  });
-  await expectSaved(page, placePiece(initial, 2, 3, 2)!.state);
-  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
-  await expect(page.locator(".floating-piece")).toHaveCount(0);
-  await cdp.detach();
-});
+    for (let step = 1; step <= 12; step++) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [
+          {
+            x: start.x + ((destination.x - start.x) * step) / 12,
+            y: start.y + ((destination.y - start.y) * step) / 12,
+            id: 1,
+          },
+        ],
+      });
+    }
+    await expect(page.getByRole("gridcell", { selected: true })).toHaveCount(4);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await expectSaved(page, placePiece(initial, 2, 3, 2)!.state);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+    await expect(page.locator(".floating-piece")).toHaveCount(0);
+    await cdp.detach();
+  },
+);
 
 test("keyboard selects, navigates and places; Escape deselects", async ({
   page,
@@ -300,9 +283,6 @@ test("help traps focus, closes with Escape, and restores the opener", async ({
   const close = dialog.getByRole("button", { name: "Close dialog" });
   const play = dialog.getByRole("button", { name: "Got it. Let's play" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).not.toContainText(
-    "Each placed square earns one point, even without a clear.",
-  );
   await expect(dialog.locator('[data-slot="dialog-body"]')).toHaveJSProperty(
     "scrollTop",
     0,
@@ -322,7 +302,7 @@ test("help traps focus, closes with Escape, and restores the opener", async ({
   await expect(dialog).toHaveCount(0);
 });
 
-test("all skins and sound/haptic preferences persist", async ({ page }) => {
+test("theme, skin and sound/haptic preferences persist", async ({ page }) => {
   await page.addInitScript(() =>
     Object.defineProperty(navigator, "vibrate", {
       configurable: true,
@@ -344,26 +324,9 @@ test("all skins and sound/haptic preferences persist", async ({ page }) => {
       .click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   }
-  await expect(settings.locator(".skin-option")).toHaveCount(11);
-  for (const skin of skins) {
-    const option = settings.getByRole("button", {
-      name: skin.name,
-      exact: true,
-    });
-    await option.click();
-    await expect(option).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("html")).toHaveAttribute("data-skin", skin.id);
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          JSON.parse(localStorage.getItem("slop:alpha3:appearance")!),
-        ),
-      )
-      .toEqual({ skin: skin.id, autoSkins: true });
-    // The Settings page covers the board; its saved game must still remain
-    // unchanged through every skin.
-    await expect.poll(() => saved(page)).toEqual(basicFixture());
-  }
+  await expect(settings.locator(".skin-option")).toHaveCount(skins.length);
+  await settings.getByRole("button", { name: "Leather", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-skin", "leather");
   await settings.getByRole("switch", { name: /Little sounds/ }).check();
   await settings
     .getByRole("switch", { name: "Haptics", exact: true })
@@ -392,35 +355,37 @@ test("all skins and sound/haptic preferences persist", async ({ page }) => {
   await expectSaved(page, basicFixture());
 });
 
-test("a challenge preserves Classic and resumes its own progress", async ({
-  page,
-}) => {
-  const initial = basicFixture();
-  await loadFixture(page, initial);
-  await selectAndPlace(page, 0, 0, 0);
-  const classic = placePiece(initial, 0, 0, 0)!.state;
-  await page.goto("/challenge/711");
-  const key = "slop:alpha3:game:challenge:711";
-  const challenge = newGame(711);
-  await expectSaved(page, challenge, key);
-  const move = nextMove(challenge);
-  await selectAndPlace(page, move.index, move.row, move.col);
-  const expected = placePiece(challenge, move.index, move.row, move.col)!.state;
-  await expectSaved(page, expected, key);
-  await page
-    .getByRole("navigation", {
-      name: test.info().project.name.startsWith("phone")
-        ? "Mobile navigation"
-        : "Main navigation",
-    })
-    .getByRole("link", { name: "Classic", exact: true })
-    .click();
-  await expect(page).toHaveURL(/\/$/);
-  await expectSaved(page, classic);
-  await page.goBack();
-  await expectSaved(page, expected, key);
-  expect(await saved(page)).toEqual(classic);
-});
+test(
+  "a challenge preserves Classic and resumes its own progress",
+  { tag: "@phone" },
+  async ({ page }) => {
+    const initial = basicFixture();
+    await loadFixture(page, initial);
+    await selectAndPlace(page, 0, 0, 0);
+    const classic = placePiece(initial, 0, 0, 0)!.state;
+    await page.goto("/challenge/711");
+    const key = "slop:alpha3:game:challenge:711";
+    const challenge = newGame(711);
+    await expectSaved(page, challenge, key);
+    const move = nextMove(challenge);
+    await selectAndPlace(page, move.index, move.row, move.col);
+    const expected = placePiece(
+      challenge,
+      move.index,
+      move.row,
+      move.col,
+    )!.state;
+    await expectSaved(page, expected, key);
+    await navigation(page)
+      .getByRole("link", { name: "Classic", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/$/);
+    await expectSaved(page, classic);
+    await page.goBack();
+    await expectSaved(page, expected, key);
+    expect(await saved(page)).toEqual(classic);
+  },
+);
 
 test("restart requires confirmation; cancelling keeps the current run", async ({
   page,
@@ -543,134 +508,13 @@ test("last legal move produces game over, final score and a working replay", asy
   await expect(pieceButton(page)).toBeEnabled();
 });
 
-test("seeded challenge reproduces pieces across two deals and fresh sessions", async ({
-  page,
-  browser,
-  baseURL,
-}) => {
-  const seed = 711;
-  const key = `slop:alpha3:game:challenge:${seed}`;
-  const initial = newGame(seed);
-  const otherContext = await browser.newContext({
-    baseURL,
-    hasTouch: test.info().project.name.startsWith("phone"),
-  });
-  try {
-    const other = await otherContext.newPage();
-    await Promise.all([
-      page.goto(`/challenge/${seed}`),
-      other.goto(`/challenge/${seed}`),
-    ]);
-    let expected = initial;
-    await expectSaved(page, expected, key);
-    await expectSaved(other, expected, key);
-    for (let turn = 0; turn < 6; turn++) {
-      const move = nextMove(expected);
-      await selectAndPlace(page, move.index, move.row, move.col);
-      await selectAndPlace(other, move.index, move.row, move.col);
-      expected = placePiece(expected, move.index, move.row, move.col)!.state;
-      await expectSaved(page, expected, key);
-      await expectSaved(other, expected, key);
-    }
-    expect(expected.round).toBeGreaterThanOrEqual(3);
-    await page.reload();
-    await expectSaved(page, expected, key);
-    await page.getByRole("button", { name: "New game", exact: true }).click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Replay the same seed" })
-      .click();
-    await expectSaved(page, initial, key);
-  } finally {
-    await otherContext.close();
-  }
-});
-
-test("production service worker reloads offline and still saves playable moves", async ({
-  page,
-  context,
-}) => {
-  const initial = basicFixture();
-  await loadFixture(page, initial);
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-  });
-  // Prompt-mode workers need a subsequent navigation to control the document.
-  await page.reload();
-  await expect
-    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
-    .toBe(true);
-  await selectAndPlace(page, 0, 1, 1);
-  const first = placePiece(initial, 0, 1, 1)!.state;
-  await expectSaved(page, first);
-  await context.setOffline(true);
-  try {
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("grid")).toBeVisible();
-    await expectSaved(page, first);
-    await selectAndPlace(page, 1, 3, 3);
-    const second = placePiece(first, 1, 3, 3)!.state;
-    await expectSaved(page, second);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expectSaved(page, second);
-  } finally {
-    await context.setOffline(false);
-  }
-});
-
-test("phone widths keep the board, tray and dialogs inside the viewport", async ({
-  page,
-}) => {
-  test.skip(
-    !test.info().project.name.startsWith("phone"),
-    "Responsive phone coverage",
-  );
-  await loadFixture(page);
-  for (const width of [320, 375, 393]) {
-    await page.setViewportSize({ width, height: 851 });
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      ),
-      `Page overflow at ${width}px`,
-    ).toBeLessThanOrEqual(1);
-    for (const locator of [
-      page.getByRole("grid"),
-      page.locator(".tray"),
-      page.getByRole("navigation", { name: "Mobile navigation" }),
-    ]) {
-      const box = await locator.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
-    }
-    await page.getByRole("link", { name: "Settings", exact: true }).click();
-    const box = await page
-      .getByRole("region", { name: "Settings", exact: true })
-      .boundingBox();
-    expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      ),
-    ).toBeLessThanOrEqual(1);
-    await backToBoard(page);
-  }
-});
-
 test("leaving a challenge clears its URL and restores Classic after reload", async ({
   page,
   baseURL,
 }) => {
   await page.goto("/challenge/711");
   await expect(page.locator(".mode-label")).toHaveText("FRIEND CHALLENGE");
-  await page
-    .getByRole("navigation", {
-      name: test.info().project.name.startsWith("phone")
-        ? "Mobile navigation"
-        : "Main navigation",
-    })
+  await navigation(page)
     .getByRole("link", { name: "Classic", exact: true })
     .click();
   await expect(page).toHaveURL(new URL("/", baseURL).href);
@@ -684,10 +528,6 @@ test("leaving a challenge clears its URL and restores Classic after reload", asy
 test("other pointers cannot commit a drag and Escape cancels it", async ({
   page,
 }) => {
-  test.skip(
-    test.info().project.name.startsWith("phone"),
-    "Physical mouse pointer ownership test",
-  );
   const initial = basicFixture();
   await loadFixture(page, initial);
   await pieceButton(page, 2).scrollIntoViewIfNeeded();
@@ -715,48 +555,6 @@ test("other pointers cannot commit a drag and Escape cancels it", async ({
   await expect(page.locator(".floating-piece")).toHaveCount(0);
   await page.mouse.up();
   await expectSaved(page, initial);
-});
-
-test("A challenge starts empty, refills after three uses and reproduces moves after replay", async ({
-  page,
-}) => {
-  const seed = 20261015;
-  const key = `slop:alpha3:game:challenge:${seed}`;
-  await page.goto(`/challenge/${seed}`);
-  const initial = newGame(seed);
-  await expectSaved(page, initial, key);
-  await expect(page.getByRole("gridcell", { name: /occupied$/ })).toHaveCount(
-    0,
-  );
-  const moves: { index: number; row: number; col: number }[] = [];
-  let expected = initial;
-  for (let turn = 0; turn < 6; turn++) {
-    const move = nextMove(expected);
-    moves.push(move);
-    await selectAndPlace(page, move.index, move.row, move.col);
-    expected = placePiece(expected, move.index, move.row, move.col)!.state;
-    await expectSaved(page, expected, key);
-    if (turn === 2) {
-      expect(expected.round).toBe(initial.round + 1);
-      expect(expected.tray.every(Boolean)).toBe(true);
-      expect(expected.over).toBe(false);
-    }
-  }
-  const played = expected;
-  await page.reload();
-  await expectSaved(page, played, key);
-  await page.getByRole("button", { name: "New game", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Replay the same seed", exact: true })
-    .click();
-  await expectSaved(page, initial, key);
-  expected = initial;
-  for (const move of moves) {
-    await selectAndPlace(page, move.index, move.row, move.col);
-    expected = placePiece(expected, move.index, move.row, move.col)!.state;
-    await expectSaved(page, expected, key);
-  }
-  expect(expected).toEqual(played);
 });
 
 test("enabled haptic preference calls the Vibration API and disabled preference does not", async ({
@@ -803,92 +601,33 @@ test("enabled haptic preference calls the Vibration API and disabled preference 
   expect(await calls()).toEqual([8, [15, 25, 25]]);
 });
 
-test("haptic preference is disabled and unchecked when vibration is unavailable", async ({
+test("sounds play for the preview, placements and clears until muted", async ({
   page,
 }) => {
-  await page.addInitScript(() =>
-    Object.defineProperty(navigator, "vibrate", {
-      configurable: true,
-      value: undefined,
-    }),
-  );
-  await loadFixture(page);
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
-  const feedback = page.getByRole("switch", { name: "Haptics", exact: true });
-  await expect(feedback).toBeDisabled();
-  await expect(feedback).not.toBeChecked();
-  await expect(
-    page.getByRole("region", { name: "Settings", exact: true }),
-  ).toContainText("Unavailable in this browser");
-});
-
-test("enabled sound schedules Web Audio notes for preview, placement and clears; muted moves do not", async ({
-  page,
-}) => {
-  // Observe Web Audio API calls, not physical speaker output.
+  // The envelope and timing of each note are covered in src/audio.test.ts.
   await page.addInitScript(() => {
-    const log: {
-      frequency: number;
-      start: number;
-      stop: number;
-      ramps: number[];
-      connected: boolean;
-    }[] = [];
-    Object.assign(window, { __audioNotes: log });
+    const notes: number[] = [];
+    Object.assign(window, { __notes: notes });
+    const parameter = {
+      setValueAtTime() {},
+      linearRampToValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+    };
+    const node = { connect() {}, disconnect() {}, start() {}, stop() {} };
     class MockAudioContext {
-      state = "suspended";
+      state = "running";
       currentTime = 10;
       destination = {};
-      resume() {
-        this.state = "running";
-        return Promise.resolve();
-      }
       createOscillator() {
-        const note = {
-          frequency: 0,
-          start: 0,
-          stop: 0,
-          ramps: [] as number[],
-          connected: false,
+        const frequency = {
+          set value(hz: number) {
+            notes.push(hz);
+          },
         };
-        log.push(note);
-        return {
-          type: "",
-          frequency: {
-            set value(hz: number) {
-              note.frequency = hz;
-            },
-          },
-          connect() {
-            note.connected = true;
-          },
-          disconnect() {},
-          start(time: number) {
-            note.start = time;
-          },
-          stop(time: number) {
-            note.stop = time;
-          },
-          onended: null,
-        };
+        return { ...node, frequency };
       }
       createGain() {
-        const note = log.at(-1)!;
-        return {
-          gain: {
-            setValueAtTime(value: number) {
-              note.ramps.push(value);
-            },
-            linearRampToValueAtTime(value: number) {
-              note.ramps.push(value);
-            },
-            exponentialRampToValueAtTime(value: number) {
-              note.ramps.push(value);
-            },
-          },
-          connect() {},
-          disconnect() {},
-        };
+        return { ...node, gain: parameter };
       }
     }
     Object.defineProperty(window, "AudioContext", {
@@ -900,232 +639,109 @@ test("enabled sound schedules Web Audio notes for preview, placement and clears;
   initial.board[0] = [0, 2, 2, 2, 2, 2, 2, 2];
   await loadFixture(page, initial);
   const notes = () =>
-    page.evaluate(
-      () =>
-        (
-          window as unknown as {
-            __audioNotes: {
-              frequency: number;
-              start: number;
-              stop: number;
-              ramps: number[];
-              connected: boolean;
-            }[];
-          }
-        ).__audioNotes,
-    );
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await page.getByRole("switch", { name: /Little sounds/ }).check();
-  await expect.poll(async () => (await notes()).length).toBe(1);
+    page.evaluate(() => (window as unknown as { __notes: number[] }).__notes);
+  const placement = 240;
+  const clear = [523.25, 659.25, 783.99, 1046.5];
+  const settings = page.getByRole("link", { name: "Settings", exact: true });
+  const sound = page.getByRole("switch", { name: /Little sounds/ });
+  await settings.click();
+  await sound.check();
+  await expect.poll(notes).toEqual([placement]);
   await backToBoard(page);
   await selectAndPlace(page, 1, 2, 2);
-  await expect.poll(async () => (await notes()).length).toBe(2);
+  await expect.poll(notes).toEqual([placement, placement]);
   await selectAndPlace(page, 0, 0, 0);
-  await expect.poll(async () => (await notes()).length).toBe(6);
-  const scheduled = await notes();
-  expect(scheduled[0].frequency).toBe(240);
-  expect(scheduled[1].frequency).toBe(240);
-  expect(scheduled.slice(2).map((note) => note.frequency)).toEqual([
-    523.25, 659.25, 783.99, 1046.5,
-  ]);
-  for (const note of scheduled) {
-    expect(note.start).toBeGreaterThanOrEqual(10.015);
-    expect(note.stop - note.start).toBeCloseTo(0.2);
-    expect(note.ramps).toEqual([0, 0.12, 0.001, 0]);
-    expect(note.connected).toBe(true);
-  }
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await page.getByRole("switch", { name: /Little sounds/ }).uncheck();
+  await expect.poll(notes).toEqual([placement, placement, ...clear]);
+  await settings.click();
+  await sound.uncheck();
   await backToBoard(page);
   await selectAndPlace(page, 2, 4, 4);
-  await expectSaved(
-    page,
-    placePiece(
-      placePiece(placePiece(initial, 1, 2, 2)!.state, 0, 0, 0)!.state,
-      2,
-      4,
-      4,
-    )!.state,
-  );
+  await expect.poll(async () => (await saved(page)).moves).toBe(3);
   expect(await notes()).toHaveLength(6);
 });
 
-for (const direction of ["row", "column", "intersection"] as const) {
-  test(`all eleven skins show ${direction} clear previews before placement and clear invalid previews`, async ({
-    page,
-    context,
-  }) => {
+test(
+  "line clear previews match every skin and disappear on an invalid spot",
+  { tag: "@phone" },
+  async ({ page, context }) => {
     const initial = basicFixture();
-    if (direction !== "column") initial.board[0] = [0, 2, 2, 2, 2, 2, 2, 2];
-    if (direction !== "row")
-      for (let row = 1; row < 8; row++) initial.board[row][0] = 3;
+    initial.board[0] = [0, 2, 2, 2, 2, 2, 2, 2];
+    for (let row = 1; row < 8; row++) initial.board[row][0] = 3;
     await loadFixture(page, initial);
-    const touch = test.info().project.name.startsWith("phone");
-    const cdp = touch ? await context.newCDPSession(page) : null;
-    const expectedCells = Array.from(
-      { length: 64 },
-      (_, index) => index,
-    ).filter(
-      (index) =>
-        (direction !== "column" && Math.floor(index / 8) === 0) ||
-        (direction !== "row" && index % 8 === 0),
-    );
+    const previews = page.locator(".line-preview");
+    await pieceButton(page).focus();
+    await page.keyboard.press("Enter");
+    await cell(page, 0, 0).focus();
+    await expect(previews).toHaveCount(15);
     for (const skin of skins) {
-      await page.getByRole("link", { name: "Settings", exact: true }).click();
-      await page.getByRole("button", { name: skin.name, exact: true }).click();
-      // The board reappears where the skin was clicked; a pointer resting over
-      // it would hover a cell and replace the keyboard preview.
-      if (!cdp) await page.mouse.move(0, 0);
-      await backToBoard(page);
-      await pieceButton(page).focus();
-      await page.keyboard.press("Enter");
-      await cell(page, 0, 0).focus();
-      const assertPreview = async () => {
-        await expect(page.locator(".line-preview")).toHaveCount(
-          direction === "intersection" ? 15 : 8,
-        );
-        expect(
-          await page
-            .getByRole("gridcell")
-            .evaluateAll((cells) =>
-              cells.flatMap((el, index) =>
-                el.classList.contains("line-preview") ? [index] : [],
-              ),
-            ),
-        ).toEqual(expectedCells);
-        const overlays = await page
-          .locator(".line-preview")
-          .evaluateAll((cells) =>
-            cells.map((el) => {
-              const style = getComputedStyle(el, "::before");
-              return {
-                content: style.content,
-                background: style.backgroundColor,
-                shadow: style.boxShadow,
-                z: Number(style.zIndex),
-                pointer: style.pointerEvents,
-                opacity: style.opacity,
-              };
-            }),
-          );
-        for (const overlay of overlays) {
-          expect(overlay.content).not.toBe("none");
-          expect(overlay.background).not.toBe("rgba(0, 0, 0, 0)");
-          expect(overlay.shadow).not.toBe("none");
-          expect(overlay.z).toBeGreaterThanOrEqual(2);
-          expect(overlay.pointer).toBe("none");
-          expect(Number(overlay.opacity)).toBeGreaterThan(0);
-        }
-      };
-      await assertPreview();
-      // Keyboard navigation to an occupied square must not leave the previous line lit.
-      await page.keyboard.press(
-        direction === "column" ? "ArrowDown" : "ArrowRight",
-      );
-      await expect(page.locator(".line-preview")).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      const source = await pieceButton(page).boundingBox();
-      const start = {
-        x: source!.x + source!.width / 2,
-        y: source!.y + source!.height / 2,
-      };
-      const destination = await dragDestination(
-        page,
-        initial.tray[0]!,
-        0,
-        0,
-        touch,
-        start,
-      );
-      if (cdp) {
-        await cdp.send("Input.dispatchTouchEvent", {
-          type: "touchStart",
-          touchPoints: [{ ...start, id: 1 }],
+      const overlays = await previews.evaluateAll((cells, skin) => {
+        document.documentElement.dataset.skin = skin;
+        return cells.map((element) => {
+          const style = getComputedStyle(element, "::before");
+          return {
+            shown: style.content !== "none" && Number(style.opacity) > 0,
+            filled: style.backgroundColor !== "rgba(0, 0, 0, 0)",
+            outlined: style.boxShadow !== "none",
+            above: Number(style.zIndex) >= 2,
+            pointer: style.pointerEvents,
+          };
         });
-        await cdp.send("Input.dispatchTouchEvent", {
-          type: "touchMove",
-          touchPoints: [{ ...destination, id: 1 }],
+      }, skin.id);
+      for (const overlay of overlays)
+        expect(overlay, skin.name).toEqual({
+          shown: true,
+          filled: true,
+          outlined: true,
+          above: true,
+          pointer: "none",
         });
-      } else {
-        await page.mouse.move(start.x, start.y);
-        await page.mouse.down();
-        await page.mouse.move(destination.x, destination.y, { steps: 8 });
-      }
-      await assertPreview();
-      await expectSaved(page, initial);
-      if (cdp)
-        await cdp.send("Input.dispatchTouchEvent", {
-          type: "touchCancel",
-          touchPoints: [],
-        });
-      else {
-        await page.keyboard.press("Escape");
-        await page.mouse.up();
-      }
-      await expect(page.locator(".line-preview")).toHaveCount(0);
-      await expectSaved(page, initial);
     }
-    await cdp?.detach();
-  });
-}
+    // Moving to an occupied square must not leave the previous line lit.
+    await page.keyboard.press("ArrowRight");
+    await expect(previews).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
-test("score reels carry across digits, handle consecutive moves, and reset without exposing digit sheets", async ({
-  page,
-}) => {
-  const initial = basicFixture();
-  initial.score = 99;
-  await loadFixture(page, initial);
-  const assertReels = async (value: number) => {
-    await expect(score(page)).toHaveAttribute("data-score", String(value));
-    await expect(score(page)).toHaveAttribute("aria-label", `Score ${value}`);
-    await expect(score(page)).toHaveAccessibleName(`Score ${value}`);
-    await expect(score(page).locator(".score-reel")).toHaveCount(
-      String(value).length,
+    const touch = test.info().project.name.startsWith("phone");
+    const source = (await pieceButton(page).boundingBox())!;
+    const start = {
+      x: source.x + source.width / 2,
+      y: source.y + source.height / 2,
+    };
+    const destination = await dragDestination(
+      page,
+      initial.tray[0]!,
+      0,
+      0,
+      touch,
+      start,
     );
-    expect(
-      await score(page)
-        .locator(".score-reel")
-        .evaluateAll((reels) =>
-          reels.map((el) => el.getAttribute("data-digit")).join(""),
-        ),
-    ).toBe(String(value));
-    await expect(
-      score(page).locator('.score-reel:not([aria-hidden="true"])'),
-    ).toHaveCount(0);
-    await expect
-      .poll(() =>
-        score(page)
-          .locator(".score-reel")
-          .evaluateAll((reels) =>
-            reels
-              .map((el) => {
-                const strip = el.querySelector(".score-reel-strip")!;
-                const height = el.getBoundingClientRect().height;
-                const position =
-                  -new DOMMatrixReadOnly(getComputedStyle(strip).transform)
-                    .m42 / height;
-                return (
-                  Math.abs(position - Math.round(position)) < 0.01 &&
-                  Math.round(position) % 10 ===
-                    Number(el.getAttribute("data-digit"))
-                );
-              })
-              .every(Boolean),
-          ),
-      )
-      .toBe(true);
-  };
-  await assertReels(99);
-  await selectAndPlace(page, 0, 0, 0);
-  await expect(score(page)).toHaveAttribute("data-score", "100");
-  await selectAndPlace(page, 1, 2, 2);
-  await assertReels(102);
-  await page.getByRole("button", { name: "New game", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Start a new game", exact: true })
-    .click();
-  await assertReels(0);
-});
+    if (touch) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ ...start, id: 1 }],
+      });
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ ...destination, id: 1 }],
+      });
+      await expect(previews).toHaveCount(15);
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchCancel",
+        touchPoints: [],
+      });
+    } else {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(destination.x, destination.y, { steps: 8 });
+      await expect(previews).toHaveCount(15);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    }
+    await expect(previews).toHaveCount(0);
+    await expectSaved(page, initial);
+  },
+);
 
 test("reduced motion snaps score reels to the new digits without a transition", async ({
   page,

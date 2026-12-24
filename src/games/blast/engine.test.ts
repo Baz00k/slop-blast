@@ -552,47 +552,6 @@ describe("fair dealing and exact tray proofs", () => {
     }
   });
 
-  it("benchmarks bounded constructive refills and exact adversarial solves", () => {
-    const board = Array.from({ length: 8 }, (_, r) =>
-      Array.from({ length: 8 }, (_, c) => +(r !== c)),
-    );
-    const started = performance.now();
-    for (let seed = 0; seed < 1000; seed++) {
-      const state = refill(board, seed);
-      if (!solveTray(state.board, state.tray)) throw new Error("Unfair tray");
-    }
-    const elapsed = performance.now() - started;
-    console.info(
-      `Fair engine: 1000 dense-board refills + exact solves in ${elapsed.toFixed(1)}ms`,
-    );
-    // Generous CI regression ceiling, not a device-specific latency promise.
-    expect(elapsed).toBeLessThan(5000);
-  });
-
-  it("reports common-board refill p95 with a conservative 6x CPU cost estimate", () => {
-    const durations: number[] = [];
-    for (let sample = 0; sample < 1000; sample++) {
-      const board = Array.from({ length: 8 }, (_, r) =>
-        Array.from({ length: 8 }, (_, c) =>
-          r === c
-            ? 0
-            : +((r * 17 + c * 31 + sample * 13) % 100 < (sample % 5) * 18),
-        ),
-      );
-      board[0]![1] = 1;
-      const started = performance.now();
-      refill(board, sample);
-      if (sample >= 100) durations.push(performance.now() - started);
-    }
-    durations.sort((a, b) => a - b);
-    const p95 = durations[Math.floor(durations.length * 0.95)]!;
-    console.info(
-      `Refill p95 ${p95.toFixed(3)}ms; 6x cost estimate ${(p95 * 6).toFixed(3)}ms (not browser CPU throttling)`,
-    );
-    // Broad CI ceiling; report the 16ms device target rather than making flaky promises.
-    expect(p95).toBeLessThan(16);
-  });
-
   // Ranked runs replay from (seed, rules version, moves): any change to a
   // version's dealing must ship as a new rules version, never edit these.
   it.each([

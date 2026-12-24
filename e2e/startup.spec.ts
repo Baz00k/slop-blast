@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { newGame } from "../src/games/blast/engine";
+import { expect, test } from "./support/test";
 
 test.use({ serviceWorkers: "block" });
 

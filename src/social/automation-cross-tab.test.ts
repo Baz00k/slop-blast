@@ -330,7 +330,7 @@ describe("bounded cross-tab retention", () => {
     const id = b.journal!.meta.id;
     const a = tab(server, "seeded", 20261016);
     a.setOwner(null);
-    for (let i = 1; i <= 100; i++)
+    for (let i = 1; i <= MAX_JOURNAL_OUTBOX + 8; i++)
       a.transition("seeded", newGame(20261016 + i), false);
     expect(outbox()).toHaveLength(MAX_JOURNAL_OUTBOX);
     expect(outbox()).toContain(id);

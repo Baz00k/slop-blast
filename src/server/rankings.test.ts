@@ -221,6 +221,11 @@ describe("issued seeds and authoritative scores", () => {
         })
       ).status,
     ).toBe(400);
+    // None of these refusals may consume the run: it could still be submitted.
+    expect(findRun(run.id)).toMatchObject({
+      proofHash: null,
+      submittedAt: null,
+    });
     now = run.expiresAt;
     const expired = await actor.request("POST", "scores", {
       runId: run.id,
