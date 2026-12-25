@@ -64,7 +64,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: nubjs/setup-nub@8c7bade1432a9acf9a7ad169aa7288713d046161 # v0
+      - uses: nubjs/setup-nub@7341d10dc01f2243049abf5e69de75a77128604b # v0
         with:
           nub-version: "0.9.6"
           node-version-file: .nvmrc
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: nubjs/setup-nub@8c7bade1432a9acf9a7ad169aa7288713d046161 # v0
+      - uses: nubjs/setup-nub@7341d10dc01f2243049abf5e69de75a77128604b # v0
         with:
           nub-version: "0.9.6"
           node-version-file: .nvmrc
@@ -139,7 +139,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: nubjs/setup-nub@8c7bade1432a9acf9a7ad169aa7288713d046161 # v0
+      - uses: nubjs/setup-nub@7341d10dc01f2243049abf5e69de75a77128604b # v0
         with:
           nub-version: "0.9.6"
           node-version-file: .nvmrc
